@@ -201,7 +201,8 @@ class ChoreLog:
         """What to save, in seconds. Nothing is dated by who is in ``undated``.
 
         A meal and the note that it is counted are saved or left out together, so that
-        none is counted twice.
+        none is counted twice. What is not dated comes first: between two dated ones
+        it would still say roughly when it was done.
         """
         return {
             "meals": [
@@ -210,10 +211,13 @@ class ChoreLog:
                 if who not in undated
             ],
             "done": {
-                key: [
-                    [day, None if who in undated else at * MOVEMENT_SECONDS]
-                    for day, at, who in times
-                ]
+                key: sorted(
+                    (
+                        [day, None if who in undated else at * MOVEMENT_SECONDS]
+                        for day, at, who in times
+                    ),
+                    key=lambda row: row[1] is not None,
+                )
                 for key, times in self.done.items()
             },
             "eating": {

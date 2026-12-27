@@ -18,7 +18,7 @@ the start of the tick, for the residents not yet asked.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from hashlib import blake2b
 
@@ -56,21 +56,36 @@ FLOOR_PLAY_BASE = 0.4
 FUN_NEEDS = frozenset(("play", "read", "computer", "window"))
 ENERGY_NEEDS = frozenset(("sit", "rest", "nap"))
 NEUTRAL_NEED = 0.7
+# How far each trait, from its middle of 0.5, moves the liking for an activity.
 TASTES = {
-    "calm": {
-        "read": 1.6,
-        "sit": 1.2,
-        "coffee": 1.3,
-        "window": 1.2,
-        "sweep": 1.1,
-        "play": 0.7,
-    },
-    "playful": {"play": 1.5, "computer": 1.4, "sit": 0.8, "read": 0.7},
-    "social": {"sit": 1.35, "coffee": 1.4, "cook": 1.3, "play": 1.1, "computer": 0.8},
+    "read": {"activity": -1.5, "independence": 1.0, "curiosity": 0.6},
+    "sit": {"activity": -1.0, "sociability": 1.0},
+    "play": {"activity": 1.7, "sociability": 0.5},
+    "computer": {"activity": 0.8, "independence": 0.8, "curiosity": 0.4},
+    "coffee": {"activity": -0.6, "sociability": 1.2, "sensitivity": 1.0},
+    "cook": {"sociability": 1.0},
+    "window": {"activity": -0.5, "curiosity": 0.5},
+    "sweep": {"sensitivity": 0.5},
+    "groom": {"sensitivity": 0.5},
 }
+TASTE_BOUNDS = (0.6, 1.6)
 # Two of the same personality still lean a little differently, for good.
 LEANING = (0.6, 1.4)
 PASTIMES = ("sit", "play", "read", "computer")
+# What a resident has done most, over their whole life here, comes a little easier.
+# Meals are left out: they are cooked out of hunger.
+HABITS = (*PASTIMES, "coffee", "window")
+HABIT = 1.2
+# Quarter hours of these before a habit counts in full.
+HABIT_AFTER = 20
+# A friend resting quietly in a room draws, the sociable more than the independent.
+COMPANY = 1.25
+QUIET = frozenset(("sit", "read", "rest", "tired_rest", "drink", "window"))
+# Two things a day are more tempting than usual.
+INTERESTS = 2
+INTEREST = 1.3
+INTERESTING = (*PASTIMES, "window", "coffee", "cook")
+PET_INTERESTING = ("sit", "play", "window", "groom")
 ELSEWHERE = 0.9
 # A room where a presence sensor finds somebody draws a little, when asked for.
 OCCUPIED = 1.2
@@ -141,6 +156,13 @@ class Chooser:
     fun_only: bool = False
     # Something with a time of its own comes up for them shortly.
     expected: bool = False
+    traits: Mapping[str, float] = field(default_factory=dict)
+    # Quarter hours spent on each activity so far.
+    habits: Mapping[str, int] = field(default_factory=dict)
+    # The rooms where a friend was resting as the tick began.
+    company: frozenset[str] = frozenset()
+    # The local day, for what they fancy on it.
+    day: int = 0
 
     @property
     def pet(self) -> bool:
@@ -218,6 +240,9 @@ class Scored:
     taste: float
     distance: float
     noise: float
+    habit: float
+    company: float
+    interest: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,9 +385,9 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if what.activity == "nap":
         if item.kind not in _nap_kinds(who):
             return "not_able"
-        # Lying down takes a whole sofa, whoever it is. Every other place to lie
-        # has one seat, so anybody on it has already made it full.
-        if item.kind == "sofa" and item.id in home.in_use:
+        # Lying down takes the whole of it, whoever it is, and nobody lies down on
+        # a rug somebody is playing on.
+        if item.id in home.in_use:
             return "taken"
         # A blanket that is off warms nobody.
         if item.kind == "electric_blanket" and item.id not in home.warm:
@@ -414,6 +439,47 @@ def _leaning(who: str, activity: str) -> float:
     return high - (high - low) * order.index(activity) / (len(order) - 1)
 
 
+def _taste(who: Chooser, activity: str) -> float:
+    """What their traits and their own favourites make of an activity."""
+    liking = 1 + sum(
+        weight * (who.traits.get(trait, 0.5) - 0.5)
+        for trait, weight in TASTES.get(activity, {}).items()
+    )
+    low, high = TASTE_BOUNDS
+    return max(low, min(high, liking * _leaning(who.id, activity)))
+
+
+def _habit(who: Chooser, activity: str) -> float:
+    """Up to ``HABIT`` for what they have done most; little while there is little."""
+    if activity not in HABITS:
+        return 1.0
+    counts = [max(0, who.habits.get(name, 0)) for name in HABITS]
+    total = sum(counts)
+    if not total:
+        return 1.0
+    share = max(0, who.habits.get(activity, 0)) / max(counts)
+    return 1 + (HABIT - 1) * share * min(1, total / HABIT_AFTER)
+
+
+def _company(who: Chooser, what: Candidate) -> float:
+    """How much a friend resting in that room draws; nobody lies down for company."""
+    if what.room_id not in who.company or what.activity == "nap":
+        return 1.0
+    outgoing = who.traits.get("sociability", 0.5) - who.traits.get("independence", 0.5)
+    return 1 + (COMPANY - 1) * max(0.0, min(1.0, 0.5 + outgoing))
+
+
+def interests(who: Chooser) -> list[str]:
+    """The two things they fancy today, the same all day whatever stands in the home.
+
+    What cannot be done is no candidate, so an interest in it merely has no effect:
+    putting another in its place handed most of its time to that one.
+    """
+    able = PET_INTERESTING if who.pet else INTERESTING
+    order = sorted(able, key=lambda name: _roll(who.id, "interest", who.day, name))
+    return order[:INTERESTS]
+
+
 def score(
     what: Candidate,
     who: Chooser,
@@ -427,8 +493,10 @@ def score(
         base = FLOOR_PLAY_BASE
     need = _need(what.activity, who)
     recent = recency(what.activity, done, now)
-    taste = TASTES.get(who.personality, {}).get(what.activity, 1.0)
-    taste *= _leaning(who.id, what.activity)
+    taste = _taste(who, what.activity)
+    habit = _habit(who, what.activity)
+    company = _company(who, what)
+    interest = INTEREST if what.activity in interests(who) else 1.0
     distance = 1.0 if what.room_id == who.room_id else ELSEWHERE
     if home and what.room_id in home.occupied:
         distance *= OCCUPIED
@@ -437,9 +505,22 @@ def score(
     block = int(now // NOISE_SECONDS)
     noise = 0.75 + 0.5 * _roll(who.id, block, what.activity, seed)
     total = base * need * recent * taste * distance * noise
+    total *= habit * company * interest
     # Two places for the same thing are not always taken in the same order.
     total *= 1 + 1e-3 * _roll(who.id, block, what.furniture_id, what.room_id, seed)
-    return Scored(what, total, base, need, recent, taste, distance, noise)
+    return Scored(
+        what,
+        total,
+        base,
+        need,
+        recent,
+        taste,
+        distance,
+        noise,
+        habit,
+        company,
+        interest,
+    )
 
 
 def note(done: Mapping[str, float], activity: str, now: float) -> dict[str, float]:
@@ -468,6 +549,10 @@ def _ended(current: Choice, who: Chooser, home: Home, now: float) -> str | None:
         return "time"
     if reason := blocked(current, who, home):
         return reason
+    # Once up, nobody goes back to a nap they would not begin now: whoever got up
+    # rested would lie down again the moment they are a little less so.
+    if not carried and current.activity == "nap" and who.energy >= NAP_FROM:
+        return "not_tired"
     if not carried and (
         current.activity in ("window", "groom", "coffee")
         or current.ends - now < RESUME_SECONDS

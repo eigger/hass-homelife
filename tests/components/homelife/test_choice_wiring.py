@@ -1,6 +1,7 @@
 """CHOICE-02-C and D: the selector carrying real days (docs/RESIDENT-CHOICE-DESIGN.md)."""
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -420,9 +421,9 @@ def test_a_chosen_nap_is_over_at_an_alert(hass, monkeypatch):
     runtime, member, now = _napping(hass, monkeypatch)
     runtime.notice_state["hazards"]["binary_sensor.smoke"] = {"room_id": "home"}
     tick = int(now // TICK) + 1
-    assert not runtime._choice_start(member, tick, None, True, False).napping
+    assert not runtime._choice_start(member, tick, None, True, frozenset, False).napping
     runtime.notice_state["hazards"].clear()
-    assert runtime._choice_start(member, tick, None, True, False).napping
+    assert runtime._choice_start(member, tick, None, True, frozenset, False).napping
 
 
 def test_since_when_somebody_lies_is_never_ahead_of_the_clock(hass):
@@ -445,3 +446,55 @@ def test_a_night_both_hot_or_cold_and_dry_or_damp(hass, monkeypatch, value, humi
     )
     line = [d["a"]["activity"] in ASLEEP for d in _live(runtime, (), _at(23), 380)]
     assert sum(a and not b for a, b in zip(line, line[1:], strict=False)) <= 2
+
+
+@pytest.mark.parametrize(
+    ("doing", "seconds", "linked", "drawn"),
+    [
+        ("read", 9000, False, True),
+        ("sleep", 9000, False, False),
+        # Not a friend yet.
+        ("read", 60, False, False),
+        # A dated choice would say that somebody real was at home.
+        ("read", 9000, True, False),
+    ],
+)
+def test_who_draws_whom(hass, doing, seconds, linked, drawn):
+    now = _at(14)
+    a, b = _person("a", energy=90), _person("b", energy=90)
+    a.affinity["b"] = b.affinity["a"] = seconds
+    runtime = _home(hass, [a, b], HOUSE, now - TICK)
+    runtime._lit_rooms = lambda: set(HOUSE)
+    runtime._advance_world(now - TICK)
+    if linked:
+        runtime.family_links["b"] = "person.ben"
+    turns = runtime._activity_turns
+    turns["b"] = replace(turns["b"], key=(doing, "study", *turns["b"].key[2:]))
+    habits = dict(a.habits)
+    runtime._advance_world(now)
+    start = runtime._starts["a"]
+    assert start.company == ({"study"} if drawn else set())
+    # As the tick began, whatever is counted during it.
+    a.habits["read"] = habits.get("read", 0) + 50
+    assert start.habits.get("read", 0) == habits.get("read", 0)
+
+
+def test_no_pet_lies_down_on_a_rug_played_on(hass):
+    """The player has no seat there, so it looked free to whoever came after them."""
+    member, cat = _person("a", energy=90), _person("b", "cat", energy=50)
+    now = _at(12)
+    runtime = _home(hass, [member, cat], {"home": ("rug",)}, now - TICK)
+    runtime._lit_rooms = lambda: {"home"}
+    seen = 0
+    for n in range(400):
+        member.energy, cat.energy = 90, 50
+        member.hunger = cat.hunger = 90
+        views = {v["id"]: v for v in runtime._advance_world(now + n * TICK)}
+        played = views["a"]["activity"] == "play" and views["a"]["furniture_id"]
+        seen += bool(played)
+        assert not (
+            played
+            and views["b"]["activity"] in ASLEEP
+            and views["b"]["furniture_id"] == played
+        ), n
+    assert seen

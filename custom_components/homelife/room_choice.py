@@ -45,6 +45,9 @@ class Start:
     room_id: str
     # What they had lately done.
     done: dict[str, float] = field(default_factory=dict)
+    # What they had done most, and the rooms where a friend was resting.
+    habits: dict[str, int] = field(default_factory=dict)
+    company: frozenset[str] = frozenset()
     # In a nap of their own choosing, which nothing new interrupts.
     napping: bool = False
     # Asleep on the tick before: whoever gets up does so in the room they slept in.
@@ -199,8 +202,13 @@ class ChoiceMixin:
             row.get("fallback") is True,
         )
 
-    def _choice_start(self, member, tick, prior, asleep_before, update_plan) -> Start:
-        """``prior`` is where the last plan before this tick had them, if anywhere."""
+    def _choice_start(
+        self, member, tick, prior, asleep_before, company, update_plan
+    ) -> Start:
+        """``prior`` is where the last plan before this tick had them, if anywhere.
+
+        ``company`` gives the rooms where a friend was resting then.
+        """
         start = self._starts.get(member.id)
         if (
             start
@@ -225,6 +233,9 @@ class ChoiceMixin:
             member.fun,
             room,
             self._done.get(member.id, {}),
+            # Counted on in place as the tick goes by.
+            dict(member.habits),
+            company(),
             napping=bool(
                 asleep_before
                 and held
@@ -302,8 +313,13 @@ class ChoiceMixin:
                 kept[who] = (held.furniture_id, 0)
         return kept
 
-    def _home_seen(self, member, start, rooms, seats, *, lit_rooms, lux, **more):
-        """What one resident finds, with every place already taken left out."""
+    def _home_seen(self, member, start, rooms, seats, *, lit_rooms, lux, picks, **more):
+        """What one resident finds, with every place already taken left out.
+
+        ``picks`` holds the choices of those planned before them on this tick: a rug
+        played on has no seat in ``seats``, but nobody may lie down there.
+        """
+        chosen = {pick.choice.furniture_id for pick in picks.values()}
         spots, full, in_use = [], set(), set()
         held = self._choices.get(member.id)
         # A lamp that goes out on a reader does not take the book away here: wanting
@@ -323,7 +339,7 @@ class ChoiceMixin:
             spots.append(choice.Spot(item.id, item.kind, item.room_id))
             if seats.full(item, member.id):
                 full.add(item.id)
-            if not seats.empty(item, member.id):
+            if item.id in chosen or not seats.empty(item, member.id):
                 in_use.add(item.id)
         seats.decision = decision
         return choice.Home(
@@ -366,6 +382,10 @@ class ChoiceMixin:
             own_bed,
             fun_only,
             expected,
+            member.traits,
+            start.habits,
+            start.company,
+            local_midnight(start.tick * MOVEMENT_SECONDS)[0],
         )
         held = self._choices.get(member.id)
         return choice.choose(who, home, held, start.done, now, seed)
