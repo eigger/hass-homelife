@@ -13,7 +13,12 @@ def evening_lamp(hour):
     return {LIVING} if 17 <= hour < 23 else set()
 
 
+def everyone_finished(works):
+    return {work["author"] for work in works} >= CREATORS
+
+
 async def authors(monkeypatch, seed, start_hour, days, **home):
+    """Who finished something within ``days``; stops once every creator has."""
     works = []
     await run_day(
         monkeypatch,
@@ -21,6 +26,7 @@ async def authors(monkeypatch, seed, start_hour, days, **home):
         start_hour=start_hour,
         days=days,
         works=works,
+        until=everyone_finished,
         extra=PLANTER,
         **home,
     )
@@ -42,3 +48,18 @@ async def test_first_work_with_one_evening_lamp(monkeypatch, seed, start_hour):
         monkeypatch, seed, start_hour, 5, lit=evening_lamp, main_lamp=True
     )
     assert done >= CREATORS
+
+
+async def test_stopping_early_changes_nothing_before_it():
+    """A replay ended by ``until`` is the start of the whole one; unmet, it is whole."""
+
+    async def replay(until):
+        with pytest.MonkeyPatch.context() as patch:
+            return await run_day(patch, start_hour=12, until=until)
+
+    whole = await replay(None)
+    assert await replay(lambda works: False) == whole
+    begun = await replay(bool)
+    for who, steps in begun.items():
+        assert 0 < len(steps) < len(whole[who])
+        assert steps == whole[who][: len(steps)]
