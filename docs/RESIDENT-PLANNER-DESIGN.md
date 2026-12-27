@@ -239,5 +239,5 @@ PR마다 같은 순서로 한다.
 |---|---|---|---|---|---|
 | PLAN-00 | 완료 | [#332](https://github.com/eigger/hass-homelife/pull/332) | 해당 없음(테스트만) | Opus | 없음 |
 | PLAN-CI | 완료 | [#334](https://github.com/eigger/hass-homelife/pull/334) | 해당 없음(CI와 테스트만) | Opus | 백엔드 대기 3회 실측 5분 58초·5분 37초·6분 37초. 목표 6분을 넘은 회차는 러너 속도 차이(같은 묶음이 228초와 368초) 때문. 물리 코어가 2개라 worker를 늘려도 빨라지지 않았다 |
-| PLAN-01 | 완료 | PRLINK | 같은 커밋끼리 284개 상황, 245,782틱에서 차이 0. 결정 대입이 있는 109줄 중 103줄 실행 | Opus | 실행하지 못한 6줄(행동 4, 가구 2)과 이유는 `scripts/compare_plans.py`의 `UNREACHED`. 죽은 코드라는 증명은 아니므로 옮길 때 테스트로 비교한다. 한 틱 계산 시간은 로컬에서 약 3ms |
+| PLAN-01 | 완료 | [#335](https://github.com/eigger/hass-homelife/pull/335) | 같은 커밋끼리 284개 상황, 245,782틱에서 차이 0. 결정 대입이 있는 109줄 중 103줄 실행 | Opus | 실행하지 못한 6줄(행동 4, 가구 2)과 이유는 `scripts/compare_plans.py`의 `UNREACHED`. 죽은 코드라는 증명은 아니므로 옮길 때 테스트로 비교한다. 한 틱 계산 시간은 로컬에서 약 3ms |
 | PLAN-02~10 | 미착수 | | | | |
