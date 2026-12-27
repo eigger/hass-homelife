@@ -307,7 +307,10 @@ def test_cold_first_felt_during_a_nap_is_coped_with_at_once(hass, monkeypatch):
     def choose(who, axis, room_id, *args, **kwargs):
         who.discomfort[axis].update(coping="cold_rest", coping_at=AFTERNOON)
 
-    monkeypatch.setattr(runtime, "_choose_temperature_coping", choose)
+    monkeypatch.setattr(
+        "custom_components.homelife.planner.rules.comfort._choose_temperature_coping",
+        choose,
+    )
     member.discomfort["cold"] = {
         "level": 90.0,
         "active": False,

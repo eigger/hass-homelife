@@ -8,9 +8,13 @@ from custom_components.homelife.apartment import (
     Furniture,
     ResidentMember,
 )
-from custom_components.homelife.planner.const import EMPTY_TANK, REFILL_WATER
+from custom_components.homelife.planner.const import (
+    EMPTY_TANK,
+    REFILL_WATER,
+    THERMOMETER_GLANCE,
+)
 from custom_components.homelife.planner.tick import TANK_PERIOD, TANK_TURNS, _tank_due
-from custom_components.homelife.room_snapshot import THERMOMETER_GLANCE, _ambient_due
+from custom_components.homelife.room_snapshot import _ambient_due
 
 from .test_coping import HOMEBODY, NOON, _by_id, _person, _readings, _runtime
 from .test_humidity_light import _setup

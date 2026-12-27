@@ -123,6 +123,112 @@ def _stuffy(member) -> dict[str, Any] | None:
     return entry if entry and entry["active"] else None
 
 
+def air_values(air, room_id: str) -> dict[str, float | None]:
+    return {
+        metric: air[metric].get(room_id, MISSING).value
+        if air[metric].get(room_id, MISSING).valid
+        else None
+        for metric in METRICS
+    }
+
+
+def feel_air(member, room_id: str, air, now: float) -> bool:
+    """Advance this person's stuffiness; return whether it turned on or off."""
+    if not member.kind.startswith("person_"):
+        return False
+    target = pressure(air_values(air, room_id), bool(_stuffy(member)))
+    if not target and STUFFY not in member.discomfort:
+        return False
+    return feelings.apply_pressures(member, {STUFFY: target}, now)
+
+
+def _fresher_room(member, here: str, air, others, rooms) -> str | None:
+    """A room known to be clearly better, and not too warm, cold, humid or dry."""
+    current = air_values(air, here)
+    bad = causes(current, True)
+    if not bad:
+        return None
+    temperature, humidity = others
+    best: tuple[float, str] | None = None
+    for room_id in sorted(rooms):
+        if room_id == here:
+            continue
+        there = air_values(air, room_id)
+        if any(
+            there[m] is None or there[m] >= CLEAR[m] or current[m] - there[m] < GAIN[m]
+            for m in bad
+        ) or causes({m: v for m, v in there.items() if m not in bad}, False):
+            continue
+        if any(
+            value >= feelings.ACTIVE_ON
+            for felt, readings in (
+                (feelings.temperature_pressures, temperature),
+                (feelings.humidity_pressures, humidity),
+            )
+            for value in felt(
+                readings.get(room_id), member.preferences, member.traits
+            ).values()
+        ):
+            continue
+        gain = sum((current[m] - there[m]) / GAIN[m] for m in bad)
+        if best is None or gain > best[0]:
+            best = (gain, room_id)
+    return best[1] if best else None
+
+
+def cope_with_air(
+    member, room_id: str, tick, can_move: bool, left, moved
+) -> tuple[bool, dict | None]:
+    """Choose on a temporary resident. Return whether it changed and any new hold."""
+    air, now = tick.air_readings, tick.now
+    entry = _stuffy(member)
+    if not entry or (
+        entry.get("coping") and now - entry["coping_at"] < feelings.COPING_HOLD
+    ):
+        return False, None
+    options: dict[str, str | None] = {REST: None}
+    if "pm25" in causes(air_values(air, room_id), True) and (
+        room_id in tick.purifier_rooms
+    ):
+        options[AIR_CLEAN] = None
+    if (
+        can_move
+        and left != entry["since"]
+        and now - moved >= MOVE_COOLDOWN
+        and (
+            target := _fresher_room(
+                member,
+                room_id,
+                air,
+                (tick.temp_readings, tick.humidity_readings),
+                tick.rooms,
+            )
+        )
+    ):
+        options[MOVE_FRESH] = target
+    key = (
+        f"{member.id}:{STUFFY}:{int(entry['since'])}:{int(now // feelings.COPING_HOLD)}"
+    )
+    avoid = entry.get("avoid")
+    if avoid in options and len(options) > 1:
+        del options[avoid]
+    kind = feelings.choose_coping(
+        entry["level"], member.traits, member.coping_value, options, key
+    )
+    entry.update(coping=kind, coping_at=now, refuge=None)
+    for flag in ("learned", "abandoned"):
+        entry.pop(flag, None)
+    entry["ran"] = True
+    if not options[kind]:
+        return True, None
+    return True, {
+        "room_id": options[kind],
+        "origin": room_id,
+        "causes": causes(air_values(air, room_id), True),
+        "at": now,
+    }
+
+
 class AirMixin:
     """Read room air, let people get away from it and show them minding it."""
 
@@ -206,26 +312,6 @@ class AirMixin:
     def _air_readings(self, now: float) -> dict[str, dict[str, Reading]]:
         return {metric: self._room_air_readings(metric, now) for metric in METRICS}
 
-    @staticmethod
-    def _air_values(air, room_id: str) -> dict[str, float | None]:
-        return {
-            metric: air[metric].get(room_id, MISSING).value
-            if air[metric].get(room_id, MISSING).valid
-            else None
-            for metric in METRICS
-        }
-
-    # -- Feeling it and getting away --------------------------------------------------
-
-    def _feel_air(self, member, room_id: str, air, now: float) -> bool:
-        """Advance this person's stuffiness; return whether it turned on or off."""
-        if not member.kind.startswith("person_"):
-            return False
-        target = pressure(self._air_values(air, room_id), bool(_stuffy(member)))
-        if not target and STUFFY not in member.discomfort:
-            return False
-        return feelings.apply_pressures(member, {STUFFY: target}, now)
-
     def _running_purifiers(self, items) -> list:
         """Air purifiers that are really switched on (never a virtual one)."""
         return [
@@ -238,88 +324,6 @@ class AirMixin:
             and state.state == STATE_ON
         ]
 
-    def _fresher_room(
-        self, member, here: str, air, others: list[Mapping[str, Reading]]
-    ) -> str | None:
-        """A room known to be clearly better, and not too warm, cold, humid or dry."""
-        current = self._air_values(air, here)
-        bad = causes(current, True)
-        if not bad:
-            return None
-        temperature, humidity = others
-        best: tuple[float, str] | None = None
-        for room_id in sorted(self.apartment.spaces):
-            if room_id == here:
-                continue
-            there = self._air_values(air, room_id)
-            if any(
-                there[m] is None
-                or there[m] >= CLEAR[m]
-                or current[m] - there[m] < GAIN[m]
-                for m in bad
-            ) or causes({m: v for m, v in there.items() if m not in bad}, False):
-                continue
-            if any(
-                value >= feelings.ACTIVE_ON
-                for felt, readings in (
-                    (feelings.temperature_pressures, temperature),
-                    (feelings.humidity_pressures, humidity),
-                )
-                for value in felt(
-                    readings.get(room_id), member.preferences, member.traits
-                ).values()
-            ):
-                continue
-            gain = sum((current[m] - there[m]) / GAIN[m] for m in bad)
-            if best is None or gain > best[0]:
-                best = (gain, room_id)
-        return best[1] if best else None
-
-    def _cope_with_air(
-        self, member, room_id: str, items, air, others, now: float, can_move: bool
-    ) -> str:
-        """Pick how to get by, at most once per hold; return the room to be in."""
-        entry = _stuffy(member)
-        if not entry or (
-            entry.get("coping") and now - entry["coping_at"] < feelings.COPING_HOLD
-        ):
-            return room_id
-        options: dict[str, str | None] = {REST: None}
-        if "pm25" in causes(self._air_values(air, room_id), True) and (
-            self._running_purifiers(items)
-        ):
-            options[AIR_CLEAN] = None
-        if (
-            can_move
-            and self._air_left.get(member.id) != entry["since"]
-            and now - self._air_moved.get(member.id, -1e12) >= MOVE_COOLDOWN
-            and (target := self._fresher_room(member, room_id, air, others))
-        ):
-            options[MOVE_FRESH] = target
-        key = f"{member.id}:{STUFFY}:{int(entry['since'])}:{int(now // feelings.COPING_HOLD)}"
-        avoid = entry.get("avoid")
-        if avoid in options and len(options) > 1:
-            del options[avoid]
-        kind = feelings.choose_coping(
-            entry["level"], member.traits, member.coping_value, options, key
-        )
-        entry.update(coping=kind, coping_at=now, refuge=None)
-        for flag in ("learned", "abandoned"):
-            entry.pop(flag, None)
-        entry["ran"] = True
-        self._world_dirty = True
-        if not options[kind]:
-            return room_id
-        self._air_holds[member.id] = {
-            "room_id": options[kind],
-            "origin": room_id,
-            "causes": causes(self._air_values(air, room_id), True),
-            "at": now,
-        }
-        self._air_moved[member.id] = now
-        self._air_left[member.id] = entry["since"]
-        return options[kind]
-
     def _air_refuge(self, member, air, now: float) -> str | None:
         """The room a person moved to, while the one they left is not known to be fine.
 
@@ -330,11 +334,9 @@ class AirMixin:
         if not hold or now - hold["at"] > feelings.REFUGE_HOLD:
             return None
         room, origin = hold["room_id"], hold["origin"]
-        if room not in self.apartment.spaces or causes(
-            self._air_values(air, room), False
-        ):
+        if room not in self.apartment.spaces or causes(air_values(air, room), False):
             return None
-        left = self._air_values(air, origin)
+        left = air_values(air, origin)
         known = [left[m] for m in hold["causes"]]
         if None in known:
             return room if now - hold["at"] < feelings.COPING_HOLD else None
@@ -415,7 +417,7 @@ class AirMixin:
         air = self._air_readings(now)
         for plan in due:
             entry = _stuffy(self.apartment.residents[plan["id"]])
-            bad = causes(self._air_values(air, plan["current_room_id"]), True)
+            bad = causes(air_values(air, plan["current_room_id"]), True)
             if not bad:
                 continue
             unit = (
@@ -528,7 +530,7 @@ class AirMixin:
         None when it would not: a purifier takes out dust but no CO2, a plain fan
         takes out no dust, and a window needs the weather and outside air to agree.
         """
-        bad = causes(self._air_values(self._air_readings(now), room_id), True)
+        bad = causes(air_values(self._air_readings(now), room_id), True)
         if not bad:
             return None
         if state.domain == "cover":

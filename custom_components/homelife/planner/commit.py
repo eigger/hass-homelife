@@ -401,3 +401,21 @@ def _activity(home, tick, result, picks, decisions, urgent) -> None:
         if view["seat_index"] is not None
     }
     home._urgent = urgent
+
+
+def comfort(home, member, record) -> None:
+    """Apply the privately calculated episode before the next decision reads it."""
+    if record is None:
+        return
+    member.discomfort = record.discomfort
+    member.refuge = record.refuge
+    member.traits = record.traits
+    member.coping_value = record.coping_value
+    if "events" in record.relationship:
+        member.relationship["events"] = record.relationship["events"]
+    if hold := record.air_hold:
+        home._air_holds[member.id] = hold
+        home._air_moved[member.id] = hold["at"]
+        home._air_left[member.id] = record.discomfort["stuffy"]["since"]
+    if record.dirty:
+        home._world_dirty = True

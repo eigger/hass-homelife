@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "custom_components" / "homelife"
-DECIDER_LINES = 4058
+DECIDER_LINES = 3929
 # How much shorter it may get before the limit has to come down with it.
 SLACK = 30
 FUNCTION_LINES = 150

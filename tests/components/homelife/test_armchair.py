@@ -173,15 +173,15 @@ def test_pets_sit_in_an_armchair_but_never_read_or_doze_there(hass):
 
 
 def test_cold_blanket_coping_uses_the_armchair(monkeypatch, hass):
-    from custom_components.homelife.room_snapshot import SnapshotMixin
+    from custom_components.homelife.planner.rules.comfort import coping_target
 
     items = [
         Furniture("ac", "home", "armchair", 50, 50),
         Furniture("s", "home", "sofa", 20, 20),
     ]
-    assert SnapshotMixin._coping_target("blanket", items) == ("sit", items[0])
+    assert coping_target("blanket", items) == ("sit", items[0])
     only_sofa = [items[1]]
-    assert SnapshotMixin._coping_target("blanket", only_sofa) == ("sit", items[1])
+    assert coping_target("blanket", only_sofa) == ("sit", items[1])
     runtime = _coping_runtime(
         hass, furniture=[items[0]], residents=[_cold_person("a", HOMEBODY)]
     )
