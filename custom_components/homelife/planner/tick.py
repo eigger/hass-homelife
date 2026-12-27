@@ -83,6 +83,9 @@ class Tick:
     settled: bool
     feeding: str | None
     notices: Any
+    # The front door, or None, and the furniture of its room.
+    entry_door: Any
+    entry_items: list
     # Who is home.
     outside: Any
     present: Mapping[str, Any]
@@ -249,6 +252,7 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
     notices = home._notice_context(
         now, weather, local_day, local_clock.hour * 60 + local_clock.minute
     )
+    door = outings.entry_door(home.apartment)
     return Tick(
         now=now,
         **timing,
@@ -281,6 +285,8 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
         settled=settled is not None,
         feeding=feeding,
         notices=notices,
+        entry_door=door,
+        entry_items=home._room_context(door.room_id, lit_rooms)[0] if door else [],
         outside=outside,
         present=present,
         heat_phases=heat_phases,

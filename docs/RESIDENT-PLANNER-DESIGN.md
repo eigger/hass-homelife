@@ -43,6 +43,7 @@
 |---|---|---|
 | `tick.py` | 한 틱의 입력. 시각, 방별 센서 값, 가구, 집에 있는 주민, 직전 계획. 만든 뒤 바뀌지 않는다 | 판단 |
 | `seats.py` | 자리 장부. 지금의 `_Seats`, `_Look` | 행동 선택 |
+| `proposal.py`, `checks.py` | 규칙이 받는 값과 답의 모양, 둘 이상이 쓰는 판정 | 행동 선택 |
 | `decide.py` | 주민 순서와 규칙의 우선순위. 첫 제안을 채택하고 자리를 잡는다 | 행동별 조건 |
 | `rules/*.py` | 행동별 제안 | 상태 변경, 다른 규칙의 결과 수정 |
 | `joint.py` | 행사, 함께 놀기, 공, 반려동물끼리 놀기, 대화, 집 안 사건 | 혼자 하는 행동 |
@@ -52,25 +53,22 @@
 ### 3.2 규칙과 제안
 
 ```python
-class Rule(Protocol):
-    name: str
-
-    def propose(
-        self, tick: Tick, member: Member, seats: SeatsView
-    ) -> Proposal | None: ...
+# 규칙은 함수다. 순서와 함께 decide.py의 RULES에 적는다.
+def rule(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None: ...
 
 
 @dataclass(frozen=True, slots=True)
-class Proposal:
+class Proposal:  # planner/proposal.py
     rule: str  # 정한 규칙. explain_behavior의 이유로도 쓴다
     activity: str
     room_id: str
     target_id: str | None = None
-    seat: int | None = None
+    opening_id: str | None = None  # 서 있을 문
     step: str | None = None  # 여러 단계 행동의 현재 단계
-    open_to_joint: bool = False  # 함께 하는 일이 바꿔도 되는가
-    record: object | None = None  # 확정하면 commit이 남길 기록
+    leisure: bool = False  # 뒤의 소일거리가 바꿀 수 있는 자유 선택
 ```
+
+`Who`는 그 틱에 그 주민에 대해 계산한 값(방, 방의 가구, 급한 욕구 등)이며 읽기 전용이다. 자리 번호(`seat`), 기록(`record`), `open_to_joint` 같은 칸은 처음 필요한 규칙을 옮길 때 더한다. PLAN-04~09 동안 자리 잡기, 예약 확인, 잠자리·식사 보정은 옛 함수가 제안을 받은 뒤에 그대로 한다.
 
 `decide`는 아래 모양을 넘지 않는다.
 
@@ -258,5 +256,7 @@ PR마다 같은 순서로 한다.
 | PLAN-01 | 완료 | [#335](https://github.com/eigger/hass-homelife/pull/335) | 같은 커밋끼리 293개 상황, 248,471틱에서 차이 0. 결정 대입이 있는 109줄 중 103줄 실행 | Opus | 실행하지 못한 6줄(행동 4, 가구 2)과 이유는 `scripts/compare_plans.py`의 `UNREACHED`. 죽은 코드라는 증명은 아니므로 옮길 때 테스트로 비교한다. 장면은 실제 `async_start()`로 시작하고, 화면에 나와야 하는 행동 73개는 `SHOWN`이 지킨다. 한 틱 계산 시간은 로컬에서 약 3ms |
 | PLAN-02a | 완료 | [#336](https://github.com/eigger/hass-homelife/pull/336) | 차이는 읽기와 계획이 다르던 18장면 | Opus | `snapshot()`이 저장된 계획을 읽는다 |
 | PLAN-02b | 완료 | [#337](https://github.com/eigger/hass-homelife/pull/337) | 알림의 말하는 주민만 다름(전체 비교 25장면) | Opus | 읽기 7곳이 저장된 계획을 읽고 `update_plan`이 없다. 알림은 다시 계획하지 않고 마지막 계획으로 말하는 주민을 고른다 |
-| PLAN-03 | 완료 | | 빠른 비교 차이 0(16장면, 2,440틱). 전체 비교는 CI | Opus | 결정 함수 4,402 → 4,085줄. 틱의 입력은 `planner/tick.py`, 자리 장부는 `seats.py`, 기록은 `commit.py`, 화면 데이터는 `present.py`. 틱 도중에 바뀌는 값(식사, 밥그릇 잔량, 뚜껑, 차양, 자리)은 `Tick`에 넣지 않았다 |
-| PLAN-04~10 | 미착수 | | | | |
+| PLAN-03 | 완료 | [#338](https://github.com/eigger/hass-homelife/pull/338) | 빠른 비교 차이 0(16장면, 2,440틱). 전체 비교는 CI | Opus | 결정 함수 4,402 → 4,085줄. 틱의 입력은 `planner/tick.py`, 자리 장부는 `seats.py`, 기록은 `commit.py`, 화면 데이터는 `present.py`. 틱 도중에 바뀌는 값(식사, 밥그릇 잔량, 뚜껑, 차양, 자리)은 `Tick`에 넣지 않았다 |
+| PLAN-04a | 완료 | | 빠른 비교 차이 0(16장면, 2,440틱). 전체 비교는 CI | Opus | 온보딩, 반응, 외출·귀가, 급한 잠·배고픔·심심함이 `planner/rules/`에 있다. 결정 함수 4,085 → 4,058줄 |
+| PLAN-04b | 미착수 | | | | 불편 대응. 온도 → 습도 → 공기 대응은 앞 선택이 옮긴 방에서 다음을 느끼므로 기록을 틱 뒤로 미룰 수 없다. §2의 ‘규칙은 제안만 한다’와 §4의 ‘예외를 더해야 하면 멈춘다’에 걸려 사용자 결정이 필요하다 |
+| PLAN-05~10 | 미착수 | | | | |
