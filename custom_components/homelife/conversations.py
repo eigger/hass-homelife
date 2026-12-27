@@ -21,7 +21,6 @@ class Fact:
 class ConversationTurn:
     """Only the timer's plan may offer new visits. Other evaluations replay them."""
 
-    urgent: set[str] = field(default_factory=set)
     offered: dict[str, Fact] = field(default_factory=dict)
 
 

@@ -157,6 +157,20 @@ PLAN-04~09 동안에는 옮긴 규칙과 남은 함수가 함께 돈다. `decide
 
 ### PLAN-02 · 계획과 읽기 분리
 
+600줄을 넘어 둘로 나눴다. **a**는 저장된 계획(`_plan`, `_read_plan`)과 `snapshot()`이고, **b**는 나머지 읽기와 `update_plan` 삭제다. 아래 표는 사전 점검에서 정리한 재결정 조건이다.
+
+| 변경 | 화면에 반영되는 시점 | 재결정 | b에서 할 일 |
+|---|---|---|---|
+| 새 틱 | `_tick` | 예 | 틱 뒤 발행에서 다시 계획하는 지금 횟수를 유지한다. 틱이 계획 뒤에 역할과 방문을 확정한다 |
+| 집 편집, 상호작용, 가족 연결, 설정 변경 | `_changed` → 발행 | 예 | `_changed` 전에 `_update_requests`를 부르는 3곳(주민 삭제 등)은 옛 계획에서 `KeyError`가 난다 |
+| 위험 센서 | 발행 | 예 | 계획은 `_update_hazards` 뒤, 창문 알림(말하는 주민) 앞 |
+| 조명·기기·센서·날씨·HA 등록 정보 | 발행(5초 간격) | 구독자가 있으면 예 | 구독자가 없으면 지금처럼 계획하지 않고, 필요한 호출자가 만든다 |
+| 사건 시작·끝 | `_changed`, 틱 | 예 | 새 방문 제안은 틱만 한다(`conversation_turn`을 넘기지 않는다) |
+| 대화 | 읽을 때 `annotate` | 아니오 | |
+| 기기 현재 값, 남은 시간, 외형 | `present` | 아니오 | |
+| 재시작·초기화·마지막 주민 삭제 | 호출한 쪽이 계획 | 예 | 저장된 계획을 비운다. 거절되는 공 던지기 승인은 계획을 만들지 않는다 |
+
+
 - `_advance_world`가 만든 계획을 저장하고, 읽기용으로 `_evaluate_residents`를 부르는 8곳(`room.py` 3곳, `room_notices.py`, `room_lighting.py`, `room_requests.py`, `room_residents.py`, `room_snapshot.py`)이 그것을 쓰게 한다.
 - 소포 자리 찾기(`parcel_candidates`)와 대화의 급한 주민(`conversation_turn.urgent`)처럼 읽기에서 따로 계산하던 값은 계획 결과에 넣는다.
 - `update_plan` 인자와 49개 조건을 없앤다.
@@ -241,4 +255,5 @@ PR마다 같은 순서로 한다.
 | PLAN-00 | 완료 | [#332](https://github.com/eigger/hass-homelife/pull/332) | 해당 없음(테스트만) | Opus | 없음 |
 | PLAN-CI | 완료 | [#334](https://github.com/eigger/hass-homelife/pull/334) | 해당 없음(CI와 테스트만) | Opus | 백엔드 대기 3회 실측 5분 58초·5분 37초·6분 37초. 목표 6분을 넘은 회차는 러너 속도 차이(같은 묶음이 228초와 368초) 때문. 물리 코어가 2개라 worker를 늘려도 빨라지지 않았다 |
 | PLAN-01 | 완료 | [#335](https://github.com/eigger/hass-homelife/pull/335) | 같은 커밋끼리 293개 상황, 248,471틱에서 차이 0. 결정 대입이 있는 109줄 중 103줄 실행 | Opus | 실행하지 못한 6줄(행동 4, 가구 2)과 이유는 `scripts/compare_plans.py`의 `UNREACHED`. 죽은 코드라는 증명은 아니므로 옮길 때 테스트로 비교한다. 장면은 실제 `async_start()`로 시작하고, 화면에 나와야 하는 행동 73개는 `SHOWN`이 지킨다. 한 틱 계산 시간은 로컬에서 약 3ms |
-| PLAN-02~10 | 미착수 | | | | |
+| PLAN-02a | 완료 | | 빠른 비교 차이 0 | Opus | `snapshot()`이 저장된 계획을 읽는다. 나머지 읽기 7곳과 `update_plan` 삭제는 b |
+| PLAN-02b~10 | 미착수 | | | | |

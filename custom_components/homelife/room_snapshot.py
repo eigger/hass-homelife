@@ -2,6 +2,7 @@
 
 import math
 import zlib
+from copy import deepcopy
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -2187,8 +2188,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             return activity, None, room_windows[0]
         return (activity, None, item) if window else (activity, item, None)
 
-    def _watch_bird(self, scene, awake, urgent, plans, update_plan):
-        """Offer two free spots after all ordinary claims. Reads only show confirmed roles."""
+    def _watch_bird(self, scene, awake, urgent, plans, confirms):
+        """Offer two free spots after ordinary claims. Only a tick takes on a new watcher."""
         home = self.apartment
         win = home.openings.get(scene.target)
         if not win or win.room_id != scene.room or win.kind != "window":
@@ -2221,7 +2222,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 or plan["player"]["reaction"]
                 or plan["furniture_id"]
                 or plan["activity"] not in ("rest", "window", "play", "groom")
-                or (not update_plan and member.id not in roles)
+                or (not confirms and member.id not in roles)
                 or (
                     member.kind == "cat"
                     and distance(plan, spots[0]) > CAT_NOTICE_DISTANCE
@@ -2300,9 +2301,27 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         for key, cycle in self._cycles.items():
             cycle.commit(owners.get(key), now)
 
-    def _plan_residents(self, now: float) -> list[dict[str, Any]]:
+    def _plan_residents(self, now: float, lit_rooms=None) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
-        return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
+        lit_rooms = self._lit_rooms() if lit_rooms is None else lit_rooms
+        return self._evaluate_residents(now, lit_rooms, update_plan=True)
+
+    def _read_plan(self, now: float) -> list[dict[str, Any]]:
+        """The stored plan as a copy of its own, with each resident as they are now.
+
+        The plan is not made again, so reading it changes nothing.
+        """
+        plan, urgent = self._plan
+        views = deepcopy(plan)
+        for view in views:
+            # Mood and memories settle after a view is made.
+            member = self.apartment.residents[view["id"]]
+            fresh = self._member_view(member)
+            # The plan's "comfort" is its own word for the room, not the need.
+            del fresh["comfort"]
+            view.update(fresh, needs=self._needs_view(member))
+        self.conversations.annotate(views, urgent, now)
+        return views
 
     def _night_of(self, now: float) -> int:
         """The night a moment belongs to: from one local noon to the next."""
@@ -2323,6 +2342,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             self._night_sleep = {}
         self._night_sleep[resident_id] = self._night_of(now)
 
+    @staticmethod
+    def _needs_view(member) -> dict[str, int]:
+        return {
+            need: round(getattr(member, need))
+            for need in ("energy", "hunger", "fun", "comfort")
+        }
+
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
     ) -> list[dict[str, Any]]:
@@ -2333,8 +2359,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         if not self.apartment.residents:
             self._throw = None
             return []
-        self._advance_world(now)
-        plans = self._evaluate_residents(now, lit_rooms, update_plan=False)
+        self._advance_world(now, lit_rooms=lit_rooms)
+        plans = self._read_plan(now)
         for plan in plans:
             creativity.scene_view(self.apartment, plan)
         if throw:
@@ -2382,13 +2408,16 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
     ) -> list[dict[str, Any]]:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
+            if update_plan:
+                self._plan = ([], set())
+            self._urgent = set()
             return []
         if update_plan:
             self._advance_yard(now)
         # The sensors of every room are grouped from the bindings once per evaluation.
         self._bound_cache = self._bound_by_room()
         try:
-            return self._evaluate_all(
+            result = self._evaluate_all(
                 now,
                 lit_rooms,
                 update_plan=update_plan,
@@ -2399,6 +2428,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             )
         finally:
             self._bound_cache = None
+        if update_plan:
+            self._plan = (deepcopy(result), self._urgent)
+        return result
 
     def _evaluate_all(
         self,
@@ -6356,12 +6388,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     "memory_recall": self._recall_memory(member)
                     if daily_talk
                     else None,
-                    "needs": {
-                        "energy": round(member.energy),
-                        "hunger": round(member.hunger),
-                        "fun": round(member.fun),
-                        "comfort": round(member.comfort),
-                    },
+                    "needs": self._needs_view(member),
                 }
             )
             if (
@@ -6744,7 +6771,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     urgent,
                     result,
                     scene,
-                    update_plan,
+                    event_tick,
                     now,
                 )
             if (
@@ -6760,14 +6787,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     result,
                     now,
                     scene=scene,
-                    commit=update_plan,
+                    commit=event_tick,
                 )
             if (
                 scene.kind == "bird"
                 and scene.phase == "active"
                 and scene.transition <= now < scene.ends
             ):
-                self._watch_bird(scene, awake, urgent, result, update_plan)
+                self._watch_bird(scene, awake, urgent, result, event_tick)
             checkpoint(decisions, scene.kind + "_event", result)
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
@@ -6880,9 +6907,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 for view in result
                 if view["seat_index"] is not None
             }
-        if conversation_turn is not None:
-            conversation_turn.urgent = urgent
-        elif not update_plan:
+        self._urgent = urgent
+        if conversation_turn is None and not update_plan:
             self.conversations.annotate(result, urgent, now)
         return result
 

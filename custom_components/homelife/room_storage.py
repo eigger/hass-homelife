@@ -86,6 +86,8 @@ class StorageMixin:
         self._cycles = {}
         self._device_edges = {}
         self._media = {}
+        # The last plan and who in it cannot stop to talk.
+        self._plan, self._urgent = ([], set()), set()
         self._device_recent = {}
         self._device_positions = {}
         self._device_starts = {}
