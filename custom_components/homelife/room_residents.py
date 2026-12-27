@@ -209,6 +209,7 @@ class ResidentsMixin:
         )
         # A pet or a robot cannot stay linked to a person.
         self._sync_family()
+        self._settle_snow(resident_id)
         self._yard_visits.pop(resident_id, None)
         self._changed(dt_util.utcnow().timestamp())
 

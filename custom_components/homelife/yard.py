@@ -204,6 +204,7 @@ class YardMixin(YardLifeMixin):
                 or not self._yard_may_stay(member, now)
             ):
                 self._stop_yard_garden(who, now)
+                self._settle_snow(who)
                 del self._yard_visits[who]
                 self._yard_rest[who] = now + REST_SECONDS
         self._advance_yard_tasks(yard, now, slot)

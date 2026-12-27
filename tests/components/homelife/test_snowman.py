@@ -558,3 +558,62 @@ def test_a_clock_that_goes_back_melts_nothing(hass, monkeypatch):
     assert home.figure["melt"] == before
     home.tick()
     assert before <= home.figure["melt"] < 1
+
+
+def _rain(home):
+    home.weather("rainy", -1)
+
+
+def _hazard(home):
+    home.runtime.notice_state["hazards"] = {"binary_sensor.gas": {}}
+
+
+def _hungry(home):
+    home.home.residents[home.ids[0]].hunger = 5.0
+
+
+def _removed(home):
+    home.runtime.async_remove_resident(home.ids[-1])
+
+
+@pytest.mark.parametrize("people", [("Anna", "Ben"), ("Anna",)])
+@pytest.mark.parametrize("seconds", [MOVEMENT_SECONDS, 0], ids=["next", "during"])
+@pytest.mark.parametrize("stop", [_rain, _hazard, _hungry, _removed])
+def test_nothing_shown_of_a_step_is_lost_when_it_is_broken_off(
+    hass, monkeypatch, people, seconds, stop
+):
+    """Every step, broken off for every reason, at its end or while it is acted."""
+    if stop is _removed and len(people) == 1:
+        pytest.skip("nobody is left")
+    for shown in range(len(snowman.PAIR_STEPS)):
+        home = Home(hass, monkeypatch, people=("Zed", *people))
+        home.home.residents[home.ids[0]].kind = "robot"
+        home.ids = home.ids[1:]
+        home.start()
+        for _ in range(shown):
+            home.tick()
+        step = next(iter(home.views().values()))["shared_step"]
+        stop(home)
+        home.tick(seconds, rest=False)
+        assert not home.builders(), (shown, step)
+        # The step on screen counts: warming the hands is not one of building.
+        assert home.figure["built"] == min(snowman.BUILD, shown), (shown, step)
+
+
+def test_a_clock_set_back_brings_the_builders_in(hass, monkeypatch):
+    home = Home(hass, monkeypatch)
+    home.start()
+    home.tick()
+    home.tick()
+    built = home.figure["built"]
+    home.tick(-3600)
+    assert not home.builders() and not home.views()
+    assert home.figure["built"] >= built
+
+
+def test_snow_over_a_home_with_no_yard_is_not_noted(hass, monkeypatch):
+    home = Home(hass, monkeypatch)
+    home.home.remove_space(home.out)
+    for _ in range(3):
+        home.tick()
+    assert "snowman" not in home.runtime._storage_data()

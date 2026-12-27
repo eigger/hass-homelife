@@ -1,4 +1,5 @@
 // The snowman (PLAY-03) as it is drawn: two people, their hands and the snow between them.
+import { liveStateSignature, structureSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -10,12 +11,14 @@ import { scenes } from "./motion-audit/scenes.mjs";
 import { createStage, FRAME } from "./motion-audit/stage.mjs";
 
 const scene = (id) => scenes.find((item) => item.id === id);
-const PAIRS = ["shared_snow_roll_base+snow_roll_head", "shared_snow_lift_a+snow_lift_b", "shared_snow_trim_a+snow_trim_b"];
-const ALONE = ["shared_snow_roll_alone", "shared_snow_shape_head", "shared_snow_trim_alone"];
+const PAIRS = ["base_a+snow_base_b", "head_a+snow_head_b", "lift_a+snow_lift_b", "trim_a+snow_trim_b"]
+  .map((name) => `shared_snow_${name}`);
+const ALONE = ["base", "head", "trim"].map((name) => `shared_snow_${name}_alone`);
+const HATS = ["beanie", "bucket", "straw"];
 
 // Walks them to their places, then looks at the snow and at them every tenth of a second.
-function watch(id, seconds, look) {
-  const stage = createStage(scene(id), "person_casual");
+function watch(id, seconds, look, resident = "person_casual") {
+  const stage = createStage(scene(id), resident);
   try {
     stage.plan(false);
     for (let i = 0; i < 30; i++) stage.step();
@@ -31,31 +34,70 @@ function watch(id, seconds, look) {
   }
 }
 
-// How far each hand of one resident is from where the model asks it to be.
-function reach(group, info) {
-  const role = info.seatIndex ? "b" : "a";
-  return [0, 1].map((hand) => handSocket(info.group.userData.rig, hand).getWorldPosition(new THREE.Vector3())
-    .distanceTo(group.localToWorld(new THREE.Vector3(...group.userData.contacts[`${role}${hand}`]))));
+// The ball the two have their hands on: the lower one while it is rolled, else the upper.
+function held(data, id) {
+  const kind = data.state.solo ? "solo" : "pair", set = data.sizes[kind];
+  const which = id.includes("base") ? 0 : 1, ball = which ? set.head : set.base;
+  return { set, lower: RADII[kind][0] * set.base.scale.x, upper: RADII[kind][1] * set.head.scale.x, ball,
+    radius: RADII[kind][which] * ball.scale.x };
 }
 
-test("a hand is on the snow, and the other one next to it", () => {
+const points = new WeakMap();
+// Every third vertex of a head, in the world.
+function skin(info) {
+  const { head } = info.group.userData.rig;
+  let list = points.get(head);
+  if (!list) {
+    list = [];
+    head.traverse((mesh) => {
+      const at = mesh.isMesh && mesh.visible && mesh.geometry.attributes.position;
+      if (at) for (let i = 0; i < at.count; i += 3) list.push([mesh, new THREE.Vector3().fromBufferAttribute(at, i)]);
+    });
+    points.set(head, list);
+  }
+  return list.map(([mesh, at]) => at.clone().applyMatrix4(mesh.matrixWorld));
+}
+
+test("both hands of both are on the snow", () => {
   for (const id of [...PAIRS, ...ALONE]) {
-    watch(id, 10, ({ time, group, infos }) => {
-      for (const info of infos) {
-        const [near, far] = reach(group, info).sort((a, b) => a - b);
-        assert.ok(near <= 0.1, `${id} ${time.toFixed(1)}: ${near.toFixed(3)}`);
-        assert.ok(far <= 0.16, `${id} ${time.toFixed(1)}: ${far.toFixed(3)}`);
+    watch(id, 10, ({ time, group, data, infos }) => {
+      const { ball, radius } = held(data, id);
+      const centre = ball.getWorldPosition(new THREE.Vector3());
+      for (const info of infos) for (const hand of [0, 1]) {
+        const gap = handSocket(info.group.userData.rig, hand).getWorldPosition(new THREE.Vector3()).distanceTo(centre) - radius;
+        assert.ok(gap <= 0.05 && gap >= -0.02, `${id} ${time.toFixed(1)} hand ${hand}: ${gap.toFixed(3)}`);
       }
     });
   }
 });
 
-test("the heads of the two pass each other", () => {
+test("no head goes into the snow or what it wears", () => {
+  // The glasses reach furthest forward of all the looks.
+  for (const id of [...PAIRS, ...ALONE]) {
+    for (const [hat, resident] of [...HATS.map((one) => [one, "person_casual"]), ["beanie", "person_glasses"]]) {
+      watch(id, 10, ({ time, data, infos }) => {
+        const { set, lower, upper } = held(data, id);
+        data.state.hat = hat;
+        set.head.updateWorldMatrix(true, true);
+        const balls = [[set.base, lower], [set.head, upper]].filter(([ball]) => ball.visible)
+          .map(([ball, radius]) => [ball.getWorldPosition(new THREE.Vector3()), radius]);
+        const worn = set.hats[hat].visible ? new THREE.Box3().setFromObject(set.hats[hat]) : null;
+        for (const info of infos) for (const at of skin(info)) {
+          for (const [centre, radius] of balls) {
+            assert.ok(at.distanceTo(centre) > radius - 0.015, `${id} ${time.toFixed(1)}: in the snow`);
+          }
+          assert.ok(!worn?.containsPoint(at), `${id} ${hat} ${time.toFixed(1)}: in the hat`);
+        }
+      }, resident);
+    }
+  }
+});
+
+test("the heads of the two are apart", () => {
   for (const id of PAIRS) {
     watch(id, 10, ({ time, infos }) => {
       const [a, b] = infos.map((info) => new THREE.Box3().setFromObject(info.group.userData.rig.head));
-      const apart = Math.max(b.min.x - a.max.x, a.min.x - b.max.x, b.min.z - a.max.z, a.min.z - b.max.z);
-      assert.ok(apart > 0, `${id} ${time.toFixed(1)}: ${apart.toFixed(3)}`);
+      assert.ok(!a.intersectsBox(b), `${id} ${time.toFixed(1)}`);
     });
   }
 });
@@ -63,21 +105,19 @@ test("the heads of the two pass each other", () => {
 test("the snow rests on the ground and on itself, never through", () => {
   for (const id of [...PAIRS, ...ALONE]) {
     watch(id, 10, ({ time, data }) => {
-      const kind = data.state.solo ? "solo" : "pair", [R, r] = RADII[kind], set = data.sizes[kind];
-      const lower = R * set.base.scale.x, upper = r * set.head.scale.x, at = `${id} ${time.toFixed(1)}`;
+      const { set, lower, upper } = held(data, id), at = `${id} ${time.toFixed(1)}`;
       assert.ok(Math.abs(set.base.position.y - lower - 0.006) < 1e-6, at);
       if (!set.head.visible) return;
-      assert.ok(set.head.position.y - upper >= 0.005, at);
       // Seated, the upper ball is pressed a little into the lower one and no further.
-      const least = seated(lower, upper) - (0.006 + lower);
-      assert.ok(set.base.position.distanceTo(set.head.position) >= Math.min(least, lower + upper) - 1e-3, at);
+      const apart = set.base.position.distanceTo(set.head.position);
+      assert.ok(apart >= seated(lower, upper) - 0.006 - lower - 1e-3, at);
     });
   }
 });
 
 test("a ball turns as far as it rolls", () => {
   let last = null, rolled = 0;
-  watch("shared_snow_roll_base+snow_roll_head", 6, ({ data }) => {
+  watch("shared_snow_base_a+snow_base_b", 6, ({ data }) => {
     const { base } = data.sizes.pair, now = [base.position.x, base.rotation.z];
     const radius = RADII.pair[0] * base.scale.x;
     if (last) {
@@ -87,7 +127,7 @@ test("a ball turns as far as it rolls", () => {
     last = now;
   });
   assert.ok(rolled > 0.05);
-  assert.ok(grown(0) < grown(1) && grown(3) === 1);
+  assert.ok(grown(0) < grown(1) && grown(2) === 1);
 });
 
 test("what is left of a melted one lies on the ground", () => {
@@ -113,4 +153,14 @@ test("the choices offered are those the server takes", () => {
     assert.ok(source.includes(`${part.toUpperCase()}S = (${values.map((value) => `"${value}"`).join(", ")})`)
       || (part === "scarf" && source.includes(`SCARVES = (${values.map((value) => `"${value}"`).join(", ")})`)), part);
   }
+});
+
+test("what becomes of it is put on the model without building the house again", () => {
+  const room = (snow) => ({ apartment: { spaces: [], furniture_sizes: {},
+    event_props: [{ id: "event_prop_snowman", kind: "snowman", room_id: "yard", x: 50, y: 50, snow }] } });
+  const one = room({ built: 2, melt: 0, hat: "beanie" }), two = room({ built: 3, melt: 0.01, hat: "straw" });
+  assert.equal(structureSignature(one), structureSignature(two));
+  assert.notEqual(liveStateSignature(one), liveStateSignature(two));
+  // Coming and going still builds it.
+  assert.notEqual(structureSignature(one), structureSignature({ apartment: { spaces: [], furniture_sizes: {} } }));
 });

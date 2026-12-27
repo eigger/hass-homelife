@@ -143,13 +143,18 @@ const PAIR = [0, 1];
 function snowHands(side, lean, lift, reach, beat) {
   const wide = side === "a" ? 0.035 : 0.09;
   return {
-    pose: pose([lean, 0, 0], [0.16, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.6, -0.6]),
+    pose: pose([lean, 0, 0], [0.16, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.6, -0.6], { kneel: true }),
     reach: [{ hand: 1, on: "furniture", contact: `${side}1`, at: [wide, lift, reach] },
       { hand: 0, on: "furniture", contact: `${side}0`, at: [-wide, lift, reach] }],
+    // Kneeling upright: leaning in would bring the two heads together over the snow.
+    upright: true,
     cycle: { beats: [[beat, 2.4], ["hold", 0.6]] },
-    simple: simple(0.2, both(-1), both(0.05), { rate: 2, busy: true }),
+    simple: simple(0.2, both(-1), both(0.15), { rate: 2, busy: true }),
   };
 }
+
+// How far a kneeling knee is bent.
+const KNEEL_BEND = 2.5;
 
 export const POSES = {
   // At the computer (seated): typing leans in with both hands on the keys, gaming holds a pad close
@@ -1315,21 +1320,22 @@ export const POSES = {
   // fro, the upper one lifted on together, shaped and dressed, and then looked at. The hands go to
   // the contacts of the model (scene/snowman.js), which move with the snow.
   shared_snow_warm: {
-    pose: pose([0.08, 0, 0], [0.12, 0, 0], [[-0.9, 0], [-0.9, 0]], [-1.2, -1.2]),
+    pose: pose([0.08, 0, 0], [0.12, 0, 0], [[-0.9, 0], [-0.9, 0]], [-1.2, -1.2], { kneel: true }),
     reach: [{ hand: 1, on: "self", at: [0.018, 0.232, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.232, 0.095] }],
     upright: true,
     cycle: { beats: [["warm", 2], ["clap", 1.2], ["blow", 1.4]] },
     simple: simple(0.1, both(-1.1), both(0.05), { rate: 3, busy: true }),
   },
-  shared_snow_roll_base: snowHands("a", 0.8, 0.1, 0.14, "stir_pieces"),
-  shared_snow_roll_head: snowHands("b", 0.8, 0.1, 0.14, "stir_pieces"),
-  shared_snow_lift_a: snowHands("a", 0.6, 0.27, 0.11, "knead"),
-  shared_snow_lift_b: snowHands("b", 0.6, 0.27, 0.11, "knead"),
-  shared_snow_shape_head: snowHands("a", 0.6, 0.2, 0.07, "knead"),
-  shared_snow_trim_a: snowHands("a", 0.55, 0.22, 0.04, "knead"),
-  shared_snow_trim_b: snowHands("b", 0.55, 0.22, 0.04, "knead"),
+  shared_snow_base_a: snowHands("a", 0.1, 0.1, 0.14, "stir_pieces"),
+  shared_snow_base_b: snowHands("b", 0.1, 0.1, 0.14, "stir_pieces"),
+  shared_snow_head_a: snowHands("a", -0.04, 0.25, 0.07, "knead"),
+  shared_snow_head_b: snowHands("b", -0.04, 0.25, 0.07, "knead"),
+  shared_snow_lift_a: snowHands("a", -0.05, 0.27, 0.11, "knead"),
+  shared_snow_lift_b: snowHands("b", -0.05, 0.27, 0.11, "knead"),
+  shared_snow_trim_a: snowHands("a", -0.02, 0.22, 0.04, "knead"),
+  shared_snow_trim_b: snowHands("b", -0.02, 0.22, 0.04, "knead"),
   shared_snow_admire: {
-    pose: pose([-0.03, 0, 0], [0.04, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1]),
+    pose: pose([-0.2, 0, 0], [0.04, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1], { kneel: true }),
     reach: [{ hand: 1, on: "self", at: [0.018, 0.2, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.2, 0.095] }],
     upright: true,
     cycle: { beats: [["bask", 3], ["clap", 1.2], ["hold", 0.9]] },
@@ -1371,7 +1377,7 @@ export const POSES = {
     simple: simple(-0.1, both(-1.2), both(0.04), { rate: 3, busy: true, prop: { at: [0, 0.2, 0.14] } }),
   },
   shared_tree_admire: {
-    pose: pose([-0.04, 0, 0], [-0.22, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1]),
+    pose: pose([-0.04, 0, 0], [-0.22, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1], { kneel: true }),
     reach: [{ hand: 1, on: "self", at: [0.018, 0.2, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.2, 0.095] }],
     upright: true,
     cycle: { beats: [["bask", 3], ["clap", 1.2], ["hold", 0.9]] },
@@ -2023,7 +2029,7 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   if (sitting && p.kneel) rig.legs.forEach((leg, i) => {
     leg.rotation.x = -1.5 - tilt;
     leg.rotation.z = i ? 0.2 : -0.2;
-    rig.knees[i].rotation.x = 2.5;
+    rig.knees[i].rotation.x = KNEEL_BEND;
   });
   if (entry.glad) for (const eye of rig.eyes ?? []) {
     if (!eye.happy) continue;

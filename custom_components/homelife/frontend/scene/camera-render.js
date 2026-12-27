@@ -12,6 +12,7 @@ import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import { alignMeal } from "./meal-motion.js";
 import { alignCup } from "./cup-motion.js";
 import { blendPose } from "./pose-blend.js";
+import { groundKneeler } from "./arm-ik.js";
 import { plantFeet } from "./foot-steps.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
@@ -556,13 +557,18 @@ export class SceneCameraRenderMethods {
             info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
             info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
             if (rig?.step) climbStep(info, pose, blend, this.worldOrigin);
-            for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
+            for (const [i, leg] of (info.kneelY == null ? rig?.legs ?? [] : []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
             for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
             if (blend === 1) {
               info.arrivalPose = null;
               rig?.step?.position.set(0, 0, 0);
             }
           }
+        }
+        // Down into the snow and up again the legs fold and unfold in the pose's own cross-fade, so
+        // the body's height follows the feet instead of a clock of its own.
+        if (info.kneelY != null && (info.arrivalPose || info.departPose) && rig?.knees?.length) {
+          groundKneeler(info.group, rig, info.kneelY);
         }
         if (rig?.remote) aimRemote(rig);
         // Blending, gestures and seating can all move the socket after the pose.

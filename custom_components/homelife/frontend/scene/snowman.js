@@ -1,6 +1,7 @@
-// The snowman (PLAY-03): two balls of snow rolled, lifted one onto the other and dressed. The model
-// stands in the yard as an event prop, and the builders stand on either side of it, facing each
-// other. The server says how far it has got and how much has melted; what moves while somebody is
+// The snowman (PLAY-03): a ball of snow rolled, a second one made and lifted onto it, and then
+// dressed. The model stands in the yard as an event prop, and the builders kneel on either side of
+// it, facing each other, with their hands on the same ball. Standing they could not: their arms are
+// shorter than their heads are round. The server says how far it has got and how much has melted; what moves while somebody is
 // at it is worked out here, and their hands follow contact points that move with the snow.
 import * as THREE from "../vendor/three.module.min.js";
 import { adder } from "./holiday.js";
@@ -14,24 +15,23 @@ const HAT_COLORS = { beanie: "#c8404b", bucket: "#5b86b8", straw: "#d9b46a" };
 const SCARF_COLORS = { red: "#c8404b", blue: "#4f7fc0", green: "#4d8a5f" };
 
 const FLOOR = 0.006;
-export const SEAT = 0.32;
-// The two stand a little to either side of the line between them, so that their heads pass each
-// other when both bend over. One alone builds in front of where the first stands.
-export const ASIDE = 0.16;
+export const SEAT = 0.22;
 // Radii of the lower and upper ball, for two builders and for one.
-export const RADII = { pair: [0.15, 0.12], solo: [0.135, 0.105] };
-// Where the balls are rolled, side by side, before one goes on the other.
-const BASE_AT = { pair: -0.1, solo: -0.09 }, HEAD_AT = 0.13;
-const ROCK = 0.025, ROCK_PACE = 2.2;
-const LIFT = 2, CARRY = 4, LET_GO = 7, PUT_ON = 3;
-const GROWN = 3, LIFTED = 4, DRESSED = 5, FACED = 6;
+export const RADII = { pair: [0.14, 0.1], solo: [0.14, 0.095] };
+// Where the shoulders of one kneeling at a seat are: how far in from the seat, up and to each side.
+const KNEEL = FLOOR + 0.065;
+const SHOULDER = { in: 0.012, up: 0.265, out: 0.115 };
+const ROCK = 0.02, ROCK_PACE = 2.2;
+// Seconds of the lift: up from where it was packed, a moment there, then pressed into place.
+const UP = [0.3, 1.8], DOWN = [2.6, 4.2], LOOSE = 0.012, RAISE = 0.02, PUT_ON = 3;
+const LOWER_DONE = 2, UPPER_DONE = 3, LIFTED = 4, FACED = 5, DRESSED = 6;
 
 const smooth = (u) => u * u * (3 - 2 * u);
 const ramp = (s, from, to) => smooth(Math.max(0, Math.min(1, (s - from) / (to - from))));
 const ball = (r, detail = 18) => new THREE.SphereGeometry(r, detail, Math.round(detail * 0.75));
 
-// How big a ball is after so many ticks of rolling: never smaller than a fist.
-export const grown = (built) => 0.75 + 0.25 * Math.min(GROWN, Math.max(0, built)) / GROWN;
+// How big the lower ball is after so many ticks of rolling: never smaller than a fist.
+export const grown = (built) => 0.75 + 0.25 * Math.min(LOWER_DONE, Math.max(0, built)) / LOWER_DONE;
 // The height of the upper ball's middle once it sits on the lower one.
 export const seated = (base, head) => FLOOR + base * 1.86 + head * 0.82;
 
@@ -59,7 +59,7 @@ function hats(add, r) {
       add(new THREE.CylinderGeometry(r * 0.55, r * 0.72, r * 0.85, 18), color, 0, r * 1.2, 0, hat);
       add(new THREE.CylinderGeometry(r * 0.82, r * 0.86, r * 0.14, 20), color, 0, r * 0.78, 0, hat);
     } else {
-      add(new THREE.CylinderGeometry(r * 1.2, r * 1.2, r * 0.08, 24), color, 0, r * 0.78, 0, hat);
+      add(new THREE.CylinderGeometry(r * 1.05, r * 1.05, r * 0.08, 24), color, 0, r * 0.78, 0, hat);
       add(new THREE.CylinderGeometry(r * 0.56, r * 0.66, r * 0.5, 18), color, 0, r * 1.05, 0, hat);
       add(new THREE.CylinderGeometry(r * 0.665, r * 0.67, r * 0.14, 18), SCARF_COLORS.red, 0, r * 0.9, 0, hat);
     }
@@ -98,7 +98,7 @@ export function buildSnowman(ctx, group) {
   const add = adder(ctx, group);
   const data = group.userData.snowman = { state: null };
   // Trodden snow where it is made.
-  add(new THREE.CylinderGeometry(0.3, 0.32, 0.002, 30), SHADE, 0, FLOOR - 0.001, 0);
+  add(new THREE.CylinderGeometry(0.34, 0.36, 0.002, 30), SHADE, 0, FLOOR - 0.001, 0);
   const figure = data.figure = new THREE.Group();
   group.add(figure);
   const sizes = {};
@@ -141,39 +141,27 @@ export function buildSnowman(ctx, group) {
   group.add(data.left);
   // Where the hands of the two go; moved with the snow.
   group.userData.contacts = { a0: [-0.15, 0.2, 0.05], a1: [-0.15, 0.2, -0.05], b0: [0.15, 0.2, -0.05], b1: [0.15, 0.2, 0.05] };
-  const residentSeats = [1, -1].map((side) => ({ x: -side * SEAT, y: 0, z: -side * ASIDE, yaw: side * Math.PI / 2 }));
+  const residentSeats = [1, -1].map((side) => ({ x: -side * SEAT, y: KNEEL, z: 0, yaw: side * Math.PI / 2 }));
   animateSnowman(group, [], 0, false);
   return { liveTarget: null, height: 0.42, residentAnchor: residentSeats[0], residentSeats };
 }
 
 const WHOLE = { built: FACED, solo: false, melt: 0, gone: false, hat: "beanie", scarf: "red", nose: "carrot" };
-const STEP = /^snow_(roll_base|roll_head|lift|shape_head|trim|warm|admire)/;
-const PHASES = ["warm", "roll_base", "shape_head", "lift", "trim", "admire"];
+const STEP = /^snow_(warm|base|head|lift|trim|admire)/;
+const PHASES = ["warm", "base", "head", "lift", "trim", "admire"];
 
-// Hands on a ball from the side they stand on (-1 left, 1 right), one to each side of it: on top
-// of a ball that is pushed along the ground, on the near side of one that is up high, and there
-// somewhat round toward where they stand. Each is [near, up, spread, round] in radii.
-const PUSH = [0.55, 0.75, 0.4, 0], SIDE = [0.75, -0.2, 0.25, 0.55];
-function hold(contacts, role, x, y, z, r, [near, up, spread, round]) {
+// Hands on a ball, each where it is nearest to its own shoulder; `role` a kneels at -x, b at +x.
+function hold(contacts, role, at, r) {
   const way = role === "a" ? -1 : 1;
   for (const hand of [0, 1]) {
+    const from = [way * (SEAT - SHOULDER.in), SHOULDER.up, (hand ? -1 : 1) * -way * SHOULDER.out];
+    const to = [from[0] - at.x, from[1] - at.y, from[2] - at.z];
+    const length = Math.hypot(...to);
     const point = contacts[`${role}${hand}`];
-    point[0] = x + way * r * near;
-    point[1] = y + r * up;
-    point[2] = z + way * r * round + (hand ? -1 : 1) * -way * r * spread;
+    point[0] = at.x + to[0] / length * r;
+    point[1] = at.y + to[1] / length * r;
+    point[2] = at.z + to[2] / length * r;
   }
-}
-
-function mix(contacts, role, from, u) {
-  for (const hand of [0, 1]) {
-    const point = contacts[`${role}${hand}`];
-    for (let i = 0; i < 3; i++) point[i] = from[hand][i] + (point[i] - from[hand][i]) * u;
-  }
-}
-
-const before = [[0, 0, 0], [0, 0, 0]];
-function keep(contacts, role) {
-  for (const hand of [0, 1]) for (let i = 0; i < 3; i++) before[hand][i] = contacts[`${role}${hand}`][i];
 }
 
 // `users` have arrived at this snowman; `data.state` is what the server says of it.
@@ -182,8 +170,7 @@ export function animateSnowman(group, users, time, motion) {
   const state = data.state ?? WHOLE;
   let phase = null;
   for (const info of users) {
-    const own = STEP.exec(info.sharedStep ?? "")?.[1];
-    const name = own === "roll_head" ? "roll_base" : own;
+    const name = STEP.exec(info.sharedStep ?? "")?.[1];
     if (name && (!phase || PHASES.indexOf(name) > PHASES.indexOf(phase))) phase = name;
   }
   const seconds = stepSeconds(data, phase, time, motion);
@@ -203,7 +190,6 @@ export function animateSnowman(group, users, time, motion) {
   const size = 1 - 0.65 * state.melt;
   data.figure.scale.setScalar(size);
   data.figure.position.y = FLOOR * (1 - size);
-  data.figure.position.z = data.left.position.z = state.solo ? -ASIDE : 0;
 
   // The balls swell to their new size rather than jump to it.
   const aim = grown(built);
@@ -211,75 +197,39 @@ export function animateSnowman(group, users, time, motion) {
     : data.size + Math.max(-0.004, Math.min(0.004, aim - data.size));
   data.kind = kind;
   const lower = R * data.size;
-  const headGrown = state.solo ? 0.4 + 0.6 * Math.max(0, Math.min(2, built - GROWN)) / 2 : data.size;
+  // The second ball is packed on top of the first, and grows there.
+  const made = state.solo ? Math.min(2, Math.max(0, built - UPPER_DONE)) / 2
+    : built >= UPPER_DONE ? 1 : phase === "head" ? ramp(s, 0, 8) : 0;
+  const headGrown = built >= LIFTED && !state.solo ? 1 : 0.75 + 0.25 * made;
   const upper = r * headGrown;
   set.base.scale.setScalar(data.size);
   set.head.scale.setScalar(headGrown);
+  set.head.visible = built >= UPPER_DONE || (phase === "head" && built >= LOWER_DONE);
 
-  const lifting = phase === "lift";
-  let baseX = state.solo ? BASE_AT.solo : built >= LIFTED ? 0 : BASE_AT.pair;
-  let headX = state.solo ? baseX : built >= LIFTED ? 0 : HEAD_AT;
-  let headY = state.solo || built >= LIFTED ? seated(lower, upper) : FLOOR + upper;
-  let baseZ = state.solo || built >= LIFTED ? 0 : -ASIDE;
-  let headZ = -baseZ;
-  if (lifting && !state.solo) {
-    // Up first, over the lower ball while that is rolled into the middle, and then down on it.
-    const raise = ramp(s, 0.2, 1.4), slide = ramp(s, 0.7, LIFT + 0.4), down = ramp(s, LIFT + 0.4, CARRY);
-    const high = seated(lower, upper) + 0.02;
-    baseX = BASE_AT.pair * (1 - slide);
-    headX = HEAD_AT * (1 - slide);
-    headY = FLOOR + upper + (high - FLOOR - upper) * raise + (seated(lower, upper) - high) * down;
-    baseZ = -ASIDE * (1 - slide);
-    headZ = ASIDE * (1 - slide);
-  }
-  const rocking = phase === "roll_base" && motion ? Math.sin(time * ROCK_PACE) * ROCK : 0;
-  set.base.position.set(baseX + rocking, FLOOR + lower, baseZ);
+  // Until it is lifted and pressed into place it only rests on the top of the lower one.
+  const home = seated(lower, upper), rest = home + LOOSE;
+  let headY = state.solo || built >= LIFTED ? home : rest;
+  if (phase === "lift" && !state.solo) headY = rest + RAISE * ramp(s, ...UP) - (LOOSE + RAISE) * ramp(s, ...DOWN);
+  const rocking = phase === "base" && motion ? Math.sin(time * ROCK_PACE) * ROCK : 0;
+  set.base.position.set(rocking, FLOOR + lower, 0);
   set.base.rotation.set(0, 0, -rocking / lower);
-  // Alone there is no second ball until the lower one is done.
-  const second = !state.solo && built < LIFTED && !lifting ? rocking : 0;
-  set.head.position.set(headX + second, headY, headZ);
-  set.head.rotation.set(0, 0, -second / upper);
-  if (state.solo) set.head.visible = built >= GROWN || phase === "shape_head";
+  set.head.position.set(0, headY, 0);
 
-  const trimming = phase === "trim" && s > PUT_ON;
-  const dressed = built >= DRESSED || (trimming && built >= LIFTED);
-  const faced = built >= FACED || (trimming && built >= DRESSED);
+  // Its face goes on while their hands are still on it; the hat and the scarf only once both sit
+  // back to look, out of the way of the brim.
+  const faced = built >= FACED || (phase === "trim" && s > PUT_ON && built >= LIFTED);
+  const dressed = built >= DRESSED;
   for (const [part, chosen] of [[set.hats, state.hat], [set.scarves, state.scarf]]) {
     for (const [name, one] of Object.entries(part)) one.visible = dressed && name === chosen;
   }
   for (const [name, one] of Object.entries(set.noses)) one.visible = faced && name === state.nose;
   set.face.visible = set.trim.visible = faced;
 
+  if (!["base", "head", "lift", "trim"].includes(phase)) return;
   const { contacts } = group.userData;
-  if (!["roll_base", "lift", "shape_head", "trim"].includes(phase)) return;
-  const headAt = set.head.position, baseAt = set.base.position;
-  const onHead = (role, grip, dx = 0, dy = 0) => hold(contacts, role, headAt.x + dx, headAt.y + dy, headAt.z, upper, grip);
-  const onBase = (role) => hold(contacts, role, baseAt.x, baseAt.y, baseAt.z, lower, PUSH);
-  if (phase === "roll_base") {
-    onBase("a");
-    onHead("b", PUSH);
-  } else if (lifting) {
-    // One rolls the lower ball in while the other raises the upper one, then both carry it.
-    onBase("a");
-    keep(contacts, "a");
-    // Low on the ground it is held from above, and from its sides once it is up.
-    const raised = ramp(s, 0.2, LIFT);
-    const grip = PUSH.map((value, i) => value + (SIDE[i] - value) * raised);
-    onHead("a", grip);
-    mix(contacts, "a", before, ramp(s, LIFT, LIFT + 0.8));
-    onHead("b", grip);
-    // And then they let go, hands coming back a little toward each of them.
-    const off = ramp(s, LET_GO, LET_GO + 1);
-    if (off > 0) for (const role of ["a", "b"]) onHead(role, SIDE, (role === "a" ? -1 : 1) * 0.02 * off, -0.01 * off);
-  } else if (phase === "shape_head" || phase === "trim") {
-    // Patting it round, or putting something on: the hands come and go.
-    for (const role of ["a", "b"]) {
-      const pat = motion ? Math.max(0, Math.sin(time * 3 + (role === "a" ? 0 : Math.PI))) * 0.018 : 0;
-      onHead(role, SIDE, role === "a" ? -pat : pat, pat);
-    }
-  }
-  for (const point of Object.values(contacts)) {
-    for (let i = 0; i < 3; i++) point[i] *= size;
-    point[2] += data.figure.position.z;
+  const low = phase === "base";
+  for (const role of ["a", "b"]) {
+    hold(contacts, role, (low ? set.base : set.head).position, low ? lower : upper);
+    if (size !== 1) for (const hand of [0, 1]) for (let i = 0; i < 3; i++) contacts[`${role}${hand}`][i] *= size;
   }
 }

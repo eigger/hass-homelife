@@ -9022,9 +9022,9 @@ test("the memory book has its own tab with cards, rewards and the wallpapers the
       assert.equal(await bookTab.evaluate((tab) => tab.getRootNode().activeElement === tab), true);
       assert.equal(await drawer.locator(".journal-list").isHidden(), true);
 
-      assert.equal(await book.locator(".book-card").count(), 44);
-      assert.equal(await book.locator(".book-card.unseen").count(), 43);
-      assert.match(await book.locator(".book-progress").textContent(), /1.*44|44.*1/);
+      assert.equal(await book.locator(".book-card").count(), 45);
+      assert.equal(await book.locator(".book-card.unseen").count(), 44);
+      assert.match(await book.locator(".book-progress").textContent(), /1.*45|45.*1/);
       const seen = book.locator('[data-card="kimjang"]');
       assert.match(await seen.textContent(), ko ? /김장.*함께: 모리, <b>Nabi<\/b>/ : /Kimjang.*With Mori, <b>Nabi<\/b>/);
       assert.equal(await seen.locator("b").count(), 0);

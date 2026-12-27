@@ -122,8 +122,8 @@ const WALK_TURN_RATE = 7.5;
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "snow_warm", "snow_roll_base", "snow_roll_head", "snow_lift_a", "snow_lift_b", "snow_shape_head", "snow_trim_a", "snow_trim_b", "snow_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push", "camp_lamp", "camp_unroll", "camp_shadow", "camp_guess", "camp_dim", "frame_look", "frame_hold", "frame_return"]);
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, PLAY_TENT, ...TABLES]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "snow_warm", "snow_base_a", "snow_base_b", "snow_head_a", "snow_head_b", "snow_lift_a", "snow_lift_b", "snow_trim_a", "snow_trim_b", "snow_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push", "camp_lamp", "camp_unroll", "camp_shadow", "camp_guess", "camp_dim", "frame_look", "frame_hold", "frame_return"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, PLAY_TENT, SNOWMAN, ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -1364,6 +1364,8 @@ export class SceneCharacterMethods {
       }
       built.departPose = !down && !off && !backOn && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
+      // The builders of a snowman kneel on the ground: how low, while they get down and while they get up.
+      built.kneelY = sitting && furniture?.kind === SNOWMAN ? built.baseY : built.departPose ? was?.kneelY ?? null : null;
       built.group.position.set(initial.x - cx, built.departPose || (built.arrivalPose && body) ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
       if (down) built.group.position.copy(body.position);
       if (!appears) keepShift(built, shifts, initial, goal, Boolean(down), this.worldOrigin);

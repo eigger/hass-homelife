@@ -56,23 +56,23 @@ PROPS_LEFT = 86400
 REST_SECONDS = 1800
 
 # Ticks of rolling, of lifting or shaping the head, and of decorating.
-ROLL = 3
 BUILD = 6
 # What each of the two does tick by tick, and the same for one alone.
 PAIR_STEPS = (
     ("snow_warm", "snow_warm"),
-    *(("snow_roll_base", "snow_roll_head"),) * ROLL,
+    *(("snow_base_a", "snow_base_b"),) * 2,
+    ("snow_head_a", "snow_head_b"),
     ("snow_lift_a", "snow_lift_b"),
     *(("snow_trim_a", "snow_trim_b"),) * 2,
     ("snow_admire", "snow_admire"),
 )
 SOLO_STEPS = (
     "snow_warm",
-    "snow_roll_base",
-    "snow_roll_base",
-    "snow_roll_base",
-    "snow_shape_head",
-    "snow_shape_head",
+    "snow_base_a",
+    "snow_base_a",
+    "snow_base_a",
+    "snow_head_a",
+    "snow_head_a",
     "snow_trim_a",
     "snow_admire",
 )
@@ -327,7 +327,7 @@ class SnowmanMixin:
         """Melt, clear away and go on with the snowman; plan ticks only."""
         snow = self._snow
         sky, celsius, since = self._snow_weather()
-        if sky == "snowy" and now - since >= SNOW_SECONDS:
+        if yard is not None and sky == "snowy" and now - since >= SNOW_SECONDS:
             ready = now + READY_SECONDS
             # Saved now and then, not on every tick of a long snowfall.
             if ready - snow["ready"] > 600:
@@ -371,7 +371,24 @@ class SnowmanMixin:
         self.apartment.props.pop(PROP, None)
         self._world_dirty = True
 
+    def _settle_snow(self, who: str) -> None:
+        """Count what a builder's visit has shown, before it is taken away.
+
+        A tick that was being acted out is counted as done, so that nothing the screen
+        showed of it goes back.
+        """
+        task = (self._yard_visits.get(who) or {}).get("task") or {}
+        figure = self._snow["figure"]
+        if task.get("name") != SNOW_TASK or not figure or figure["done"] is not None:
+            return
+        # The first tick shown is warming the hands.
+        built = min(BUILD, task["from"] + len(self._snow_trail) - 1)
+        if built > figure["built"]:
+            figure["built"] = built
+            self._world_dirty = True
+
     def _end_snow_visit(self, who: str, now: float) -> None:
+        self._settle_snow(who)
         self._yard_visits.pop(who, None)
         self._yard_rest[who] = now + REST_SECONDS
 
@@ -510,6 +527,8 @@ class SnowmanMixin:
                 self._world_dirty = True
         if (
             figure is None
+            # A clock set back would leave them out until it has caught up.
+            or slot < task["start"]
             or not self._snow_may_be_out(now)
             or set(session) != set(task["pair"])
             or slot >= task["start"] + len(task["steps"])

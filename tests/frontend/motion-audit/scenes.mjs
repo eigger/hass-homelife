@@ -266,11 +266,11 @@ for (const [a, b] of [["frame_look", "frame_look"], ["frame_hold", "frame_listen
 
 // The snowman (PLAY-03) as the server says it stands during each step, for two and for one.
 const snow = (built, solo = false) => ({ room: "yard", extra: { snow: { built, solo, melt: 0, gone: false, hat: "straw", scarf: "blue", nose: "carrot" } } });
-for (const [a, b, built] of [["snow_warm", "snow_warm", 0], ["snow_roll_base", "snow_roll_head", 1], ["snow_lift_a", "snow_lift_b", 3],
-  ["snow_trim_a", "snow_trim_b", 4], ["snow_admire", "snow_admire", 6]]) pair("snowman", a, b, snow(built));
-for (const [step, built, key] of [["snow_shape_head", 3], ["snow_roll_base", 1, "snow_roll_alone"], ["snow_trim_a", 5, "snow_trim_alone"]]) {
+for (const [a, b, built] of [["snow_warm", "snow_warm", 0], ["snow_base_a", "snow_base_b", 1], ["snow_head_a", "snow_head_b", 2],
+  ["snow_lift_a", "snow_lift_b", 3], ["snow_trim_a", "snow_trim_b", 4], ["snow_admire", "snow_admire", 6]]) pair("snowman", a, b, snow(built));
+for (const [step, built, name] of [["snow_base_a", 1, "base"], ["snow_head_a", 3, "head"], ["snow_trim_a", 5, "trim"]]) {
   solo(`shared_${step}`, "snowman", { activity: "play", shared_step: step, seat_index: 0, shared_id: "it" }, PERSON,
-    { ...snow(built, true), id: key ? `shared_${key}` : `shared_${step}` });
+    { ...snow(built, true), id: `shared_snow_${name}_alone` });
 }
 
 // Activities with a name that has no body to look at.
