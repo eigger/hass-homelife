@@ -228,6 +228,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "assigned_room_id": member.room_id,
             "current_room_id": plan["current_room_id"],
             "activity": stored(plan["activity"]),
+            "idle_step": plan.get("idle_step"),
             "furniture_id": plan.get("furniture_id"),
             "opening_id": plan.get("opening_id"),
             "event_id": plan.get("event_id"),
@@ -275,6 +276,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "activity": outings.FAMILY_AWAY
             if outings.real_stage(member, now)
             else outings.AWAY,
+            "idle_step": None,
             "furniture_id": None,
             "opening_id": None,
             "event_id": None,

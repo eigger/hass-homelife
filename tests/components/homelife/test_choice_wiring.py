@@ -1,14 +1,17 @@
 """CHOICE-02-C and D: the selector carrying real days (docs/RESIDENT-CHOICE-DESIGN.md)."""
 
+import json
 import math
 from dataclasses import replace
 
 import pytest
 
 from custom_components.homelife import choice
-from custom_components.homelife.diagnostic_world import _shelter
+from custom_components.homelife.diagnostic_world import _shelter, observe, query
+from custom_components.homelife.paper import paper_sites
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import _Seats
+from custom_components.homelife.world_events import Scene
 
 from .choice_engine import _place
 from .test_coping import RUNNER
@@ -557,3 +560,106 @@ def test_all_of_a_resident_reaches_the_score(hass):
             assert one.company == (1.25 if one.candidate.room_id == "home" else 1)
     # The day moves on, and what they fancy with it.
     assert {one.interest for one in seen["sit"]} == {1.0, 1.3}
+
+
+# --- what the diagnostics tell of leisure without furniture -------------------------
+
+
+def _told(runtime, now):
+    """The views of a tick, and what both tools say of each: the same ``idle_step``."""
+    runtime._lit_rooms = lambda: {"home"}
+
+    def saved():
+        return json.dumps({**runtime._storage_data(), "saved_at": None}, default=str)
+
+    decisions = {}
+    plans = runtime._advance_world(now, event_tick=True, decisions=decisions)
+    before = saved()
+    sample = observe(runtime, now, plans, decisions)
+    told = {}
+    for view in plans:
+        who = {"resident_id": view["id"]}
+        seen = query(sample, "get_resident", who)
+        record = query(sample, "explain_behavior", who)
+        assert seen["idle_step"] == record["plan"]["idle_step"] == view["idle_step"]
+        assert seen["activity"] == record["selected"] == record["plan"]["activity"]
+        told[view["id"]] = seen, record
+    assert saved() == before
+    return {view["id"]: view for view in plans}, told
+
+
+def _idling(runtime, who, activity, now):
+    runtime._choices[who] = choice.Choice(
+        activity, "home", None, None, now - 60, now + 600, now - TICK, 0
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "activity"),
+    [
+        ("person_casual", "stretch"),
+        ("person_casual", "stroll"),
+        ("person_casual", "muse"),
+        ("person_casual", "floor_sit"),
+        ("cat", "look_around"),
+    ],
+)
+def test_what_a_rest_is_spent_on_is_told(hass, kind, activity):
+    now = _at(12)
+    member = _person("a", kind, energy=90)
+    runtime = _home(hass, [member], {"home": ("fridge",)}, now - TICK)
+    _idling(runtime, "a", activity, now)
+    _, told = _told(runtime, now)
+    seen, record = told["a"]
+    assert (seen["activity"], seen["idle_step"]) == ("rest", activity)
+    assert record["checks"][-1] == {"reason": "idle_step", "idle_step": activity}
+
+
+def test_a_plain_rest_is_told_as_nothing_more(hass):
+    now = _at(12)
+    runtime = _home(hass, [_person("a", energy=90)], {"home": ("fridge",)}, now - TICK)
+    runtime._choices["a"] = choice.Choice(
+        "rest", "home", None, None, now - 60, now + 600, now - TICK, 0
+    )
+    runtime._pick = lambda *args, **kwargs: choice.Pick(runtime._choices["a"])
+    _, told = _told(runtime, now)
+    seen, record = told["a"]
+    assert (seen["activity"], seen["idle_step"]) == ("rest", None)
+    assert all(c["reason"] != "idle_step" for c in record["checks"])
+
+
+@pytest.mark.parametrize("called", [False, True])
+def test_an_event_takes_the_place_of_what_a_rest_is_spent_on(hass, called):
+    now = _at(12)
+    member = _person("a", "cat", energy=90)
+    runtime = _home(hass, [member], {"home": ("desk",)}, now - TICK)
+    home = runtime.apartment
+    _idling(runtime, "a", "look_around", now)
+    if called:
+        note, _ = next(paper_sites(home, home.furniture["desk0"], None))
+        scene = Scene("0" * 16, "paper", "home", "desk0", note, now - 60, now + 360, 1)
+        scene.phase = "active"
+        runtime.events.active.append(scene)
+    _, told = _told(runtime, now)
+    seen, record = told["a"]
+    assert seen["activity"] == "rest"
+    assert bool(seen["event_id"]) is bool(record["plan"]["event_id"]) is called
+    assert seen["idle_step"] == (None if called else "look_around")
+
+
+def test_a_game_with_a_pet_takes_its_place_too(hass):
+    start = _at(12)
+    members = [_person("a", energy=90), _person("b", "cat", energy=90)]
+    runtime = _home(hass, members, {"home": ("cat_wand",)}, start - TICK)
+    played = alone = 0
+    for n in range(40):
+        now = start + n * TICK
+        _idling(runtime, "a", "floor_sit", now)
+        _idling(runtime, "b", "stroll", now)
+        views, told = _told(runtime, now)
+        if views["a"].get("pet_step"):
+            played += 1
+            assert [told[who][0]["idle_step"] for who in "ab"] == [None, None]
+        elif told["a"][0]["idle_step"]:
+            alone += 1
+    assert played and alone

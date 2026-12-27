@@ -61,7 +61,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 |---|---|---|
 | MCP-01 | `get_diagnostics()` | 스키마 버전, 활성 기능, 수집 준비 여부와 마지막 수집 시각. 첫 사본 전에도 준비 상태를 반환 |
 | MCP-02 | `get_world(query?, room_id?)` | 방·주민·가구의 ID, 표시명, 종류와 위치 요약 |
-| MCP-02 | `get_resident(resident_id)` | 배정 방, 현재 방, 활동, 목표물, 욕구와 반응, 피난 정보(`shelter`: 떠나온 방, 이유, 시작 시각. 가족과 연결된 주민은 시각을 비운다) |
+| MCP-02 | `get_resident(resident_id)` | 배정 방, 현재 방, 활동, 가구 없는 여가의 종류(`idle_step`), 목표물, 욕구와 반응, 피난 정보(`shelter`: 떠나온 방, 이유, 시작 시각. 가족과 연결된 주민은 시각을 비운다) |
 | MCP-02 | `get_events(room_id?, kind?)` | 진행 사건의 단계·대상·만료 시각과 기록된 재발 제한 |
 | MCP-02 | `get_memories(resident_id?, since?)` | 보존된 일지와 기억의 종류·시각·관련 ID, 실제 조회 범위 |
 | MCP-02 | `get_relationships(resident_id)` | 상대 ID, 기록된 관계와 최근 교류 요약 |
@@ -123,6 +123,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 `explain_behavior`는 정상 틱마다 주민별로 한 번 기록한다. `decision_id`를 생략하면 최신 결정이 나온다. 과거 결정을 조회할 때 응답의 `revision`과 `observed_at`은 조회한 사본 기준이며 `decided_at`은 결정 당시 시각이다. 진단 해제·초기화·언로드 시 이력을 지운다.
 
 - `evaluation_order`는 해당 틱의 주민 평가 순서(1부터)다. `checks`는 실제로 거친 선택, 자원 제약, 짝짓기와 사건 배정에 따른 변경을 순서대로 담는다. 예를 들어 `urgent_sleep`은 수면 우선, `seats_full`은 빈 좌석 없음, `continue_fetch`는 이전 추격에 이은 물어오기다. `keep_ball_step`은 같은 슬롯에서 기존 단계를 유지한 경우다.
+- `get_resident`와 `plan`의 `idle_step`은 가구 없이 쉬며 하는 일이다. `stretch`(스트레칭), `stroll`(방 안 걷기), `muse`(생각에 잠기기), `floor_sit`(바닥에 앉기), `look_around`(둘러보기) 중 하나이며 `activity`는 `rest` 그대로다. 평범한 휴식이거나 행사·놀이가 자리를 대신했거나 외출 중이면 null이다.
 - `selected`와 `plan`은 최종 계획의 활동과 대상·짝·사건을 보여 준다. LIFE-07 투척 중인 반려동물의 `display_override`에는 임시 놀이 표시 후보를 담는다. 화면용 재검증을 실행하지 않으므로 `applied`는 `not_observed`다. 다른 경우에는 null이다.
 - 아래는 WE-05 예약으로 공이 제외된 결정에서 일부 필드만 발췌한 예다.
 

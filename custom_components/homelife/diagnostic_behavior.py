@@ -8,6 +8,7 @@ MAX_CHECKS = 16
 MAX_DECISIONS = 8
 _PLAN_FIELDS = (
     "activity",
+    "idle_step",
     "current_room_id",
     "furniture_id",
     "opening_id",

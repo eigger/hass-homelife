@@ -6769,6 +6769,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
         self._show_idle(picks, result)
+        checkpoint(decisions, "idle_step", result)
         if update_plan:
             finished = chore_log.commit(
                 [

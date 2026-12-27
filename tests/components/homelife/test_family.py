@@ -541,6 +541,7 @@ async def test_diagnostics_keep_no_time_of_a_person(house):
         collect()
 
     assert "mori" not in runtime.decision_history and ben in runtime.decision_history
+    shown = {}
     for sample in samples:
         assert sample is not None
         views = json.loads(sample.payload)
@@ -551,7 +552,8 @@ async def test_diagnostics_keep_no_time_of_a_person(house):
         with pytest.raises(HomeAssistantError, match="trace_unavailable"):
             query(sample, "explain_behavior", {"resident_id": "mori"})
         assert query(sample, "explain_behavior", {"resident_id": ben})
-        assert query(sample, "get_resident", {"resident_id": "mori"})
+        mori = query(sample, "get_resident", {"resident_id": "mori"})
+        shown.setdefault(mori["activity"], set()).add(mori["idle_step"])
         for name in ("get_world", "get_occupancy", "get_daily_summary"):
             query(sample, name, {})
         copies = DebugClones()
@@ -569,6 +571,11 @@ async def test_diagnostics_keep_no_time_of_a_person(house):
                 "seed": 1,
             },
         )
+    # Nothing is told of what they do on the way out, away or on the way in.
+    on_the_way = {k: v for k, v in shown.items() if k.startswith("family_")}
+    assert on_the_way == {
+        k: {None} for k in ("family_leave", "family_away", "family_return")
+    }
     saved = json.dumps(runtime._storage_data(), default=str)
     assert "family_leave" not in saved and "family_return" not in saved
 
