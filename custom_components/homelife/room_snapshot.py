@@ -124,6 +124,7 @@ from .planner.const import (
 )
 from .planner.proposal import Who
 from .planner.rules import comfort as comfort_rule
+from .planner.rules import meals as meal_rule
 from .planner.rules import sleep as sleep_rule
 from .planner.seats import _Look, _Seats
 from .planner.sleep_places import Places
@@ -164,15 +165,6 @@ WINDOW_STAND_BACK = 0.55
 # Allow the widest resident (fox) to turn and watch without overlapping a peer.
 WATCH_RADIUS = 0.25
 CAT_NOTICE_DISTANCE = 1.6
-
-
-# What a resident does at a computer; the order starts differently per personality.
-COFFEE_SEATS = ("armchair", "sofa", "chair", "dining_table")
-
-
-def _coffee_stage(slot: int) -> str:
-    """Only an even slot may start a cup. The next slot finishes it."""
-    return "brew" if slot % 2 == 0 else "sip"
 
 
 # Getting ready at a full-length mirror: three plan ticks, always in this order.
@@ -3035,26 +3027,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 nap_held = not urgent_sleep
                 urgent_sleep = True
 
-            # The previous displayed brew is the only source of a sip.
-            # A visit, a skipped tick, or a restored activity alone cannot make one.
-            brew = self._coffee_brews.get(member.id)
-            machine = (
-                self.apartment.furniture.get(brew[1])
-                if brew
-                and brew[0] == slot_base - 1
-                and slot % 2 == 1
-                and member.planned_activity == "coffee"
-                else None
+            machine = meal_rule.brew_machine(
+                tick, member, slot, self._coffee_brews.get(member.id)
             )
-            if machine and (
-                machine.kind != "coffee_machine"
-                or machine.room_id != brew[2]
-                or machine.room_id not in space_ids
-            ):
-                machine = None
-
-            def continuing_coffee(items, machine=machine):
-                return machine is not None and machine in items
 
             # Getting ready: this tick is a step of the resident's turn at a
             # mirror. A turn starts at its first step; the later steps only
@@ -3175,16 +3150,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 wants_wash = wants_mirror = wants_toilet = False
             elif start.napping:
                 wants_wash = wants_mirror = wants_toilet = False
-            elif machine and not (
-                pinned
-                or reaction
-                or urgent_sleep
-                or urgent_food
-                or urgent_fun
-                or member.refuge
-                or air_refuge
-                or refuge_ended
-                or routine in ("cook", "sleep")
+            elif meal_rule.sip_visit(
+                machine, member, pinned=pinned, reaction=reaction, urgent_sleep=urgent_sleep,
+                urgent_food=urgent_food, urgent_fun=urgent_fun, air_refuge=air_refuge,
+                refuge_ended=refuge_ended, routine=routine,
             ):
                 current_room_id = machine.room_id
                 sipping = True
@@ -3520,7 +3489,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
                     self._resident_device_reaction(items, windows, now)
-                    or continuing_coffee(items)
+                    or meal_rule.sipping(machine, items)
                     or (
                         not lit
                         and dark_bedtime
@@ -3658,7 +3627,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     items, windows, _ = self._room_context(room_id, lit_rooms)
                     return bool(
                         self._resident_device_reaction(items, windows, now)
-                        or continuing_coffee(items)
+                        or meal_rule.sipping(machine, items)
                     )
 
                 if (
@@ -3850,6 +3819,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 dark_sleep_below=dark_sleep_below,
                 washing=mirror is not None or basin is not None,
                 routine=routine,
+                machine=machine,
             )
             proposal = decide.first(tick, who, seats, vacuum=vacuum)
             if proposal:
@@ -3868,16 +3838,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         self._coping_abandoned(member, climate_axis)
                     coping = {"axis": climate_axis, "kind": proposal.coping_kind}
             else:
-                if routine == "cook":
-                    reason = "routine"
-                    # The reservation pass below finds a free cooking spot.
-                    activity = routine
-                elif continuing_coffee(room_items):
-                    reason = "continue_coffee"
-                    # The sip continues the brew of the previous tick: it is not a
-                    # fresh pick, and does not need the machine to be free.
-                    activity = "coffee"
-                elif toilet_target is not None:
+                if toilet_target is not None:
                     reason = "toilet"
                     activity, target_item = "toilet", toilet_target
                     seats.take(target_item, member.id)
@@ -4654,51 +4615,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             coffee_stage = None
             beside_machine = None
             if activity == "coffee":
-                # Resolved before darkness coping, like the computer's desk read,
-                # so whatever replaces coffee is judged like any other activity.
-                coffee_stage = _coffee_stage(slot)
-                machine = next(
-                    (
-                        item
-                        for item in room_items
-                        if item.kind == "coffee_machine"
-                        and not seats.full(item, member.id)
-                    ),
-                    None,
-                )
-                seat = None
-                if coffee_stage == "sip":
-                    seat = next(
-                        (
-                            item
-                            for kind in COFFEE_SEATS
-                            for item in room_items
-                            if item.kind == kind and not seats.full(item, member.id)
-                        ),
-                        None,
-                    )
-                if seat is not None:
-                    # The cup is carried to a free seat, claimed through the ledger.
-                    target_item = seat
-                    seat_index = seats.take(seat, member.id)
-                elif machine is not None:
-                    # Brewing, or finishing the cup beside the machine.
-                    target_item = machine
-                    seats.take(machine, member.id)
-                elif coffee_stage == "sip" and (
-                    beside_machine := next(
-                        (i for i in room_items if i.kind == "coffee_machine"), None
-                    )
-                ):
-                    # Someone else brews: finish the cup at a spot next to it.
-                    target_item = None
-                else:
-                    # Defensive: with no free machine have a plain drink elsewhere.
-                    activity, target_item, coffee_stage = (
-                        feelings.DRINK_ACTIVITY,
-                        None,
-                        None,
-                    )
+                cup = meal_rule.coffee(tick, replace(who, room_id=current_room_id, items=room_items), seats)
+                activity, coffee_stage, beside_machine = cup.activity, cup.step, cup.record
+                target_item = self.apartment.furniture.get(cup.target_id)
+                if target_item is not None:
+                    seat = seats.take(target_item, member.id)
+                    if target_item.kind != "coffee_machine":
+                        seat_index = seat
 
             if activity == REFILL_BOWL and target_item is not None:
                 # One pourer at a bowl; taken, the resident just does something else.

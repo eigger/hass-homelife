@@ -27,6 +27,7 @@ class Who:
     washing: bool = False
     help_robot: Any = None
     routine: str | None = None
+    machine: Any = None
 
 
 @dataclass(frozen=True, slots=True)

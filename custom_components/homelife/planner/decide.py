@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from .proposal import Proposal, SeatsView, Who
-from .rules import comfort, devices, fixed, sleep, urgent
+from .rules import comfort, devices, fixed, meals, sleep, urgent
 from .tick import Tick
 
 # The only place the priority is written. What no rule here answers is still
@@ -20,6 +20,8 @@ RULES = (
     sleep.dark,
     devices.vacuum_help,
     sleep.routine,
+    meals.routine,
+    meals.continuing_coffee,
 )
 
 
