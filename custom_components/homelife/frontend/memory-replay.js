@@ -11,7 +11,7 @@ const DEFAULT_LOOK = { kind: "person_casual", color: "#6c92b8" };
 // skipped, because not much happens before (a fire that has not caught, a tree with no ornament).
 export const STEP_SKIP = {
   fire_light: 5, fire_bank: 6, camp_lamp: 2, camp_pack: 6, tree_hang: 3.5, tree_pass: 3.5,
-  tree_light: 1.5, gift_open: 6, kimjang_rub: 2, kimjang_pack: 2, cake_light: 1.5,
+  tree_light: 1.5, gift_open: 6, snow_lift_a: 2, snow_lift_b: 2, snow_trim_a: 2.5, snow_trim_b: 2.5, kimjang_rub: 2, kimjang_pack: 2, cake_light: 1.5,
   birthday_soup: 6, cake_eat: 6, pyeongsang_eat: 4, pyeongsang_slice: 1.5,
 };
 
@@ -38,6 +38,10 @@ export const SHARED_STAGES = {
     ["tree_light", "tree_admire"]], ["tree_hang", "tree_hang", "tree_star", "tree_light"], { season: "winter", hour: 16 }),
   gifts: shared("gift_boxes", "living", [["gift_give", "gift_give"], ["gift_open", "gift_open"], ["gift_show", "gift_clap"],
     ["gift_hug", "gift_tidy"]], null, { season: "winter", hour: 11 }),
+  snowman: shared("snowman", "yard", [["snow_warm", "snow_warm"], ["snow_roll_base", "snow_roll_head"],
+    ["snow_lift_a", "snow_lift_b"], ["snow_trim_a", "snow_trim_b"], ["snow_admire", "snow_admire"]],
+  ["snow_warm", "snow_roll_base", "snow_roll_base", "snow_roll_base", "snow_shape_head", "snow_shape_head", "snow_trim_a",
+    "snow_admire"], { season: "winter", hour: 11 }),
   pyeongsang: shared("pyeongsang", "living", [["pyeongsang_slice", "pyeongsang_wait"], ["pyeongsang_eat", "pyeongsang_eat"],
     ["pyeongsang_fan", "pyeongsang_cool"], ["pyeongsang_nap", "pyeongsang_lull"], ["pyeongsang_stretch", "pyeongsang_tidy"]], null,
   { season: "summer", hour: 15 }),
@@ -132,6 +136,16 @@ const STRAY_SPOT = { x: 70, y: 38 };
 const PARCEL_STAND = 0.52;
 const PARCEL_SPOTS = [[0, -PARCEL_STAND], [0.75, -0.2]];
 const OPEN_SPOTS = [{ x: 40, y: 64 }, { x: 60, y: 64 }];
+// How much of the snowman stands during each step, when two build it and when one does.
+const SNOW_BUILT = { warm: 0, roll_base: 2, roll_head: 2, lift_a: 3, lift_b: 3, shape_head: 4, trim_a: 5, trim_b: 5, admire: 6 };
+
+// The snowman as it was during these steps, dressed as the record says ("hat|scarf|nose|solo").
+function snowAt(cast, alone, chosen) {
+  const [hat, scarf, nose, solo] = String(chosen ?? "beanie|red|carrot|").split("|");
+  const built = Math.max(0, ...cast.map((part) => SNOW_BUILT[part.shared_step?.slice(5)] ?? 0));
+  return { built, solo: solo === "solo" || alone, melt: 0, gone: false, hat, scarf, nose };
+}
+
 const ROOM_SIZE = { width: 4, height: 3 };
 const WINDOW_ID = "replay_window";
 const HOURS_DEFAULT = 13;
@@ -341,6 +355,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
         furniture: pieces.map((item) => ({
           ...item, room_id: room.id,
           ...(item.kind === "christmas_tree" && { trimmed: trimmedFrom >= 0 && index > trimmedFrom }),
+          ...(item.kind === "snowman" && { snow: snowAt(cast, actors.length < 2, extra.snow) }),
         })),
       },
     };

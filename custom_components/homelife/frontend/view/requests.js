@@ -12,6 +12,10 @@ import { options } from "./catalog.js";
 import { PET_KINDS } from "./residents.js";
 
 const NOTICE_MS = 15_000;
+// The same choices as ../../snowman.py.
+export const SNOWMAN_PARTS = {
+  hat: ["beanie", "bucket", "straw"], scarf: ["red", "blue", "green"], nose: ["carrot", "pinecone", "button"],
+};
 const DEFER_LABEL = { "30m": "requestLater30", "1h": "requestLater1h", tonight: "requestLaterTonight" };
 const REASON_LABEL = { not_now: "requestDeclineNotNow", i_like_it: "requestDeclineLike" };
 
@@ -30,8 +34,43 @@ export class ViewRequestMethods {
     });
   }
 
+  // The snowman that stands in the yard may be dressed by hand; what is not chosen, its
+  // builders choose.
+  refreshSnowman() {
+    const host = this.find(".snowman-card");
+    if (!host) return;
+    const { copy, room } = this;
+    const snow = room?.apartment?.event_props?.find((item) => item.snow)?.snow;
+    host.hidden = !copy || !snow || snow.gone || !this.live || this.editing || this.viewingMode || !this.manageWorks;
+    if (host.hidden) return;
+    const signature = `${this.language}:${this.pending}:${Object.keys(SNOWMAN_PARTS).map((part) => snow[part])}`;
+    if (host.dataset.signature === signature) return;
+    host.dataset.signature = signature;
+    const title = document.createElement("summary");
+    title.textContent = copy.snowmanTitle;
+    const hint = document.createElement("p");
+    hint.textContent = copy.snowmanHint;
+    const fields = Object.entries(SNOWMAN_PARTS).map(([part, values]) => {
+      const label = document.createElement("label");
+      const select = document.createElement("select");
+      select.dataset.snowmanPart = part;
+      select.disabled = this.pending;
+      for (const value of values) select.add(new Option(copy[`snowman_${value}`], value, false, value === snow[part]));
+      select.addEventListener("change", async () => {
+        await this.request("decorate_snowman", { [part]: select.value });
+        this.refreshSnowman();
+      });
+      label.append(copy[`snowman${part[0].toUpperCase()}${part.slice(1)}`], select);
+      return label;
+    });
+    host.replaceChildren(title, hint, ...fields);
+    this.overlayCache = null;
+    this.wake();
+  }
+
   // Active requests with answer buttons, plus a short notice once one has ended well or been declined.
   refreshRequests() {
+    this.refreshSnowman();
     const host = this.find(".resident-requests");
     const { copy, room } = this;
     if (!host) return;

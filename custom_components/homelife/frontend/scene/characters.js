@@ -12,6 +12,7 @@ import { addHolidayProp } from "./holiday.js";
 import { addYutProp } from "./yutnori.js";
 import { addBirthdayProp } from "./birthday.js";
 import { addChristmasProp, CHRISTMAS_TREE, GIFT_BOXES } from "./christmas.js";
+import { SNOWMAN } from "./snowman.js";
 import { addWarmSeatProp, FIREPLACE, ONDOL_NOOK } from "./warm-seats.js";
 import { addMildSeatProp, AZALEA_POT, HAMMOCK } from "./mild-seats.js";
 import { addCampPhotoProp, PHOTO_FRAME, PLAY_TENT } from "./camp-photo.js";
@@ -121,7 +122,7 @@ const WALK_TURN_RATE = 7.5;
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push", "camp_lamp", "camp_unroll", "camp_shadow", "camp_guess", "camp_dim", "frame_look", "frame_hold", "frame_return"]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "snow_warm", "snow_roll_base", "snow_roll_head", "snow_lift_a", "snow_lift_b", "snow_shape_head", "snow_trim_a", "snow_trim_b", "snow_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push", "camp_lamp", "camp_unroll", "camp_shadow", "camp_guess", "camp_dim", "frame_look", "frame_hold", "frame_return"]);
 const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, PLAY_TENT, ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
@@ -574,6 +575,7 @@ export class SceneCharacterMethods {
       if (item.shade_open != null) hung?.shade?.(item.shade_open);
       if (item.energy) this.furnitureGroups?.get(item.id)?.group.userData.energy?.(item.energy);
       if (item.memo_notes != null) this.furnitureGroups?.get(item.id)?.group.userData.memo?.(item.memo_notes);
+      if (item.snow && hung?.snowman) hung.snowman.state = item.snow;
       if (item.lid_open != null) {
         const jars = this.furnitureGroups?.get(item.id)?.group.userData.jangdok;
         if (jars) jars.lidOpen = item.lid_open;
@@ -755,7 +757,7 @@ export class SceneCharacterMethods {
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket", "pyeongsang", HAMMOCK].includes(furniture?.kind))
         || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box", JANGDOKDAE].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
-        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, HAMMOCK, PHOTO_FRAME, ...PARTY_STANDS].includes(furniture?.kind))
+        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, SNOWMAN, HAMMOCK, PHOTO_FRAME, ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall

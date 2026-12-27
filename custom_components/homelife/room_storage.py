@@ -151,6 +151,7 @@ class StorageMixin:
         self._reset_visitors()
         self._reset_nest()
         self._reset_yard()
+        self._reset_snowman()
         self._night_sleep = {}  # who -> the night they have already slept in
         self._cooking = {}  # who -> the meal under way (see meals.py)
         self._meal_turns = {}  # who -> meals begun, so the food rotates
@@ -251,6 +252,7 @@ class StorageMixin:
         self.lamp_hidden = bool(saved.get("lamp_hidden", False))
         remount_fixtures(apartment, self._placed_lamp())
         self._prop_days = event_props.restore(apartment, saved.get("event_props"))
+        self._restore_snowman(saved.get("snowman"))
         self.events = WorldEvents.restore(
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )
@@ -409,4 +411,6 @@ class StorageMixin:
         }
         if props := event_props.dump(self.apartment, self._prop_days):
             data["event_props"] = props
+        if snow := self._snowman_data():
+            data["snowman"] = snow
         return data

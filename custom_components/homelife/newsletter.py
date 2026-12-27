@@ -57,6 +57,8 @@ _RANKS = {
                 "resident_birthday_cake_alone",
                 "resident_tree_trim",
                 "resident_tree_trim_alone",
+                "resident_snowman",
+                "resident_snowman_alone",
                 "resident_gifts",
             ),
             0,

@@ -2,6 +2,7 @@ export function residentOutfit(member) {
   if (!member.kind?.startsWith("person_")) return null;
   // For the whole holiday or first birthday, also on a cold day.
   if (/^(seollal|chuseok|holiday|yut|dol)_/.test(member.shared_step ?? "")) return "hanbok";
+  if (/^snow_/.test(member.shared_step ?? "")) return "coat";
   if (member.activity === "cook") return "apron";
   if (member.activity === "sleep" || member.activity === "nap") return "pajamas";
   return member.comfort === "cold" || member.discomfort?.cold?.active === true ? "coat" : null;

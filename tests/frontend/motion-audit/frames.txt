@@ -12,3 +12,12 @@ look_around/robot
 look_around/mori
 look_around/cat
 look_around/dog
+# The snowman (PLAY-03)
+shared_snow_warm/person_casual
+shared_snow_roll_base+snow_roll_head/person_casual
+shared_snow_lift_a+snow_lift_b/person_casual
+shared_snow_trim_a+snow_trim_b/person_casual
+shared_snow_admire/person_casual
+shared_snow_roll_alone/person_casual
+shared_snow_shape_head/person_casual
+shared_snow_trim_alone/person_casual

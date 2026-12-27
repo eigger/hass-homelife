@@ -41,6 +41,7 @@ Residents gradually adapt their preferred temperature to fresh, real room readin
 - Out there residents look after the jars (covering them for rain), plants and planter, use the bench, hammock and azaleas by the same season and daily rules, and meet the stray cat; rain and snow show on the pieces.
 - People and Mori who are out sometimes sweep the yard. For cleaning, living rooms, bedrooms, kitchens and hallways get a cordless vacuum; bathrooms and the yard get a brush.
 - When the only planter box stands in the yard, gardening projects are grown and harvested there, and whoever is out looks at a plant or planter linked to a soil-moisture sensor.
+- **Snowman**: after more than 30 minutes of snow, on a winter day when it has stopped or eased (9:00–16:00, -10 to 3 °C, no safety notice), two people (or one, building a smaller one) make a snowman on free ground in the yard. If something else comes up, the balls stay and are finished later. An admin can pick the hat, scarf and nose in the **Dress the snowman** card; what is not picked, the builders choose. Above 0 °C it melts with the temperature (about two days at 5 °C) and its things stay for a day. At most three a winter, three days apart.
 
 ## Residents and memories
 

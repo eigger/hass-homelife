@@ -21,6 +21,7 @@ from . import (
     kimjang,
     outings,
     pyeongsang,
+    snowman,
     together,
     yutnori,
 )
@@ -345,6 +346,9 @@ class ResidentsMixin:
         home = self.apartment
         lamp = self._placed_lamp()
         for key, item in list(home.props.items()):
+            # The snowman is laid out and cleared away by its own rules (snowman.py).
+            if key == snowman.PROP:
+                continue
             space = home.spaces.get(item.room_id)
             if (
                 space

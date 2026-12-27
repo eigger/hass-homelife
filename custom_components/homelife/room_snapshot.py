@@ -42,6 +42,7 @@ from . import (
     pet_care,
     pet_devices,
     pyeongsang,
+    snowman,
     together,
     water_heater,
     yutnori,
@@ -53,6 +54,7 @@ from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
     OPENING_KINDS,
+    PROP_SIZES,
     ROOM_SIZES,
 )
 from .appliances import (
@@ -112,6 +114,7 @@ from .signals import (
     mailbox_usable,
     thermostat_action,
 )
+from .snowman import SnowmanMixin
 from .sofa_ball import plan_ball
 from .welcome import ACTIONS as WELCOME_ACTIONS
 from .world_events import Opportunity
@@ -1587,7 +1590,7 @@ def _copied(value):
     return value
 
 
-class SnapshotMixin(ChoiceMixin, YardMixin):
+class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
     """Building the state snapshot sent to the frontend."""
 
     @staticmethod
@@ -7378,7 +7381,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
         data["yard_only_furniture"] = sorted(YARD_ONLY)
         if self.apartment.yard is not None:
             data["yard_furniture"] = sorted(YARD_FURNITURE)
-        data["furniture_sizes"] = FURNITURE_SIZES
+        data["furniture_sizes"] = {**FURNITURE_SIZES, **PROP_SIZES}
         data["opening_kinds"] = list(OPENING_KINDS)
         area_registry = (
             self._room_area_registry()
@@ -7590,6 +7593,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
         if self.apartment.props:
             data["event_props"] = [
                 {k: getattr(item, k) for k in ("id", "kind", "room_id", "x", "y")}
+                | ({"snow": self._snowman_view()} if item.id == snowman.PROP else {})
                 for item in self.apartment.props.values()
             ]
         for item in data["residents"]:

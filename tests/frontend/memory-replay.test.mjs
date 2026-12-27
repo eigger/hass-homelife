@@ -31,10 +31,13 @@ test("every card of the book can be staged", () => {
 });
 
 test("the usual steps of the shared events are those the server plans", () => {
-  const source = ["kimjang", "birthday", "holidays", "christmas", "pyeongsang", "yutnori", "comforts"].map(python).join("\n");
+  // Compared without the line breaks the formatter puts into a long tuple.
+  const flat = (text) => text.replace(/\s+/g, "").replace(/,\)/g, ")");
+  const source = flat(["kimjang", "birthday", "holidays", "christmas", "pyeongsang", "yutnori", "comforts", "snowman"]
+    .map(python).join("\n"));
   for (const [id, stage] of Object.entries(SHARED_STAGES)) {
-    for (const [a, b] of stage.steps) assert.ok(source.includes(`("${a}", "${b}")`), `${id}: ${a}, ${b}`);
-    if (stage.alone) assert.ok(source.includes(`(${stage.alone.map((step) => `"${step}"`).join(", ")})`), `${id} alone`);
+    for (const [a, b] of stage.steps) assert.ok(source.includes(`("${a}","${b}")`), `${id}: ${a}, ${b}`);
+    if (stage.alone) assert.ok(source.includes(`(${stage.alone.map((step) => `"${step}"`).join(",")})`), `${id} alone`);
     assert.ok(source.includes(`"${stage.piece}"`), stage.piece);
   }
 });
