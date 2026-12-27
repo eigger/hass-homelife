@@ -1,0 +1,47 @@
+# Every PR runs the tests with the same ids and start time. A fault that only other ones
+# bring out (#308) is looked for here, on a schedule, without holding a PR back.
+# A failed run is repeated with: pytest tests/components/homelife --seed N
+name: Test seeds
+'on':
+  schedule:
+  - cron: 41 2 * * 2
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed to run again (empty draws three new ones)
+        type: string
+permissions:
+  contents: read
+jobs:
+  seeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      seeds: ${{ steps.draw.outputs.seeds }}
+    steps:
+    - id: draw
+      env:
+        SEED: ${{ inputs.seed }}
+      run: |
+        if [ -n "$SEED" ]; then
+          seeds="[$((10#$SEED))]"
+        else
+          seeds="[$((RANDOM + 1)),$((RANDOM + 1)),$((RANDOM + 1))]"
+        fi
+        echo "seeds=$seeds" | tee -a "$GITHUB_OUTPUT"
+  tests:
+    name: seed ${{ matrix.seed }}
+    needs: seeds
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(needs.seeds.outputs.seeds) }}
+        shard: [1, 2, 3]
+    uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
+    with:
+      domain: homelife
+      python-versions: '["3.14"]'
+      requirements: requirements_test.txt
+      test-profile: ha
+      ha-components: frontend http light lovelace panel_custom websocket_api
+      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --shard ${{ matrix.shard }}/3 --seed ${{ matrix.seed }}
