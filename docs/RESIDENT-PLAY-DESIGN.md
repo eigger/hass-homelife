@@ -440,5 +440,5 @@ PLAY 작업 ID는 아니다. 사용자가 본 두 증상의 원인과 고친 것
 | PLAY-00 | 완료 | [#306](https://github.com/eigger/hass-homelife/pull/306) | 단위 테스트와 CI | PR 설명 | PR 설명 | 기준 목록 1,475건의 원인 확인과 수정, 섞인 종류의 둘 장면, 의상별 검사 |
 | PLAY-01 | 완료 | [#307](https://github.com/eigger/hass-homelife/pull/307) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 메인 등이 꺼진 거실의 조리 속도, 실제 집 확인 |
 | PLAY-02 | 완료 | [#310](https://github.com/eigger/hass-homelife/pull/310) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 실제 집 확인, 대피 중 반복 청소 |
-| PLAY-03 | 완료 | PR_LINK | 서버·화면 테스트, 동작 검사(새 결함 0), CI | PR 설명 | PR 설명 | 실제 집 확인. 들어 올릴 때·꾸밀 때 바깥쪽 손은 눈덩이에서 약 0.1 떨어진다(팔 길이) |
+| PLAY-03 | 완료 | [#328](https://github.com/eigger/hass-homelife/pull/328) | 서버·화면 테스트, 동작 검사(새 결함 0), CI | PR 설명 | PR 설명 | 실제 집 확인. 들어 올릴 때·꾸밀 때 바깥쪽 손은 눈덩이에서 약 0.1 떨어진다(팔 길이) |
 | PLAY-04~21 | 미착수 | | | | | 다음은 PLAY-04 |
