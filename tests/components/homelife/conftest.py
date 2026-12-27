@@ -28,6 +28,29 @@ async def entry(hass):
     return config_entry
 
 
-def pytest_collection_modifyitems(items):
-    """Start the longest simulations first, so parallel workers do not wait for one at the end."""
+def _shard(value):
+    """``N/COUNT`` as two numbers; one that would run no test at all is refused."""
+    n, count = (int(part) for part in value.split("/"))
+    if not 1 <= n <= count:
+        raise ValueError(value)
+    return n, count
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--shard", type=_shard, metavar="N/COUNT", help="run every COUNTth test, from N"
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Start the longest simulations first, so parallel workers do not wait for one at the end.
+
+    CI jobs share the tests: dealt out in turn, the slow ones of a file are shared too.
+    """
     items.sort(key=lambda item: item.get_closest_marker("timeout") is None)
+    if shard := config.getoption("--shard", None):
+        n, count = shard
+        config.hook.pytest_deselected(
+            items=[item for i, item in enumerate(items) if i % count != n - 1]
+        )
+        items[:] = items[n - 1 :: count]
