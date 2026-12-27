@@ -1,6 +1,6 @@
 """Share the tests between CI jobs by the time they take.
 
-``shard_weights.json`` holds the seconds of the tests that take five or more, keyed by
+``shard_weights.json`` holds the seconds of the tests that take three or more, keyed by
 ``file.py::name``. CI prints the thirty slowest (``--durations=30``); copy them here when the
 jobs drift apart. A test that is not listed counts as ``DEFAULT``.
 """
