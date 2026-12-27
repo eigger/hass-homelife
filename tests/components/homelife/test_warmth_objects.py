@@ -8,7 +8,7 @@ from custom_components.homelife.apartment import (
     Furniture,
     ResidentMember,
 )
-from custom_components.homelife.room_snapshot import _ambient_due
+from custom_components.homelife.planner.device_inputs import _ambient_due
 from custom_components.homelife.routine import advance_needs
 
 from .test_climate_objects import KOCOM, SYSTEM_AC, _capture, _one, _quiet_runtime

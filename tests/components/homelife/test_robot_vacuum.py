@@ -13,9 +13,9 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.appliances import vacuum_phase
+from custom_components.homelife.planner.device_inputs import _ambient_due
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_choice import Start
-from custom_components.homelife.room_snapshot import _ambient_due
 
 from .test_routine import _set_temps
 

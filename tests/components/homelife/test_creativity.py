@@ -622,9 +622,8 @@ def test_a_waiting_first_work_does_not_silence_the_devices(hass, monkeypatch):
         )
         asked = []
         monkeypatch.setattr(
-            runtime,
-            "_member_device_reaction",
-            lambda member, items, windows, now, seats: asked.append(now),
+            "custom_components.homelife.planner.rules.devices._member_device_reaction",
+            lambda readings, member, items, windows, now, seats: asked.append(now),
         )
         for now in range(noon, noon + 7200, 55):
             runtime._plan_residents(now)

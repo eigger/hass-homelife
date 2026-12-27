@@ -26,6 +26,7 @@ from .const import (
     REFILL_WATER,
     WASHBASIN,
 )
+from .device_inputs import Readings, notice_context
 
 # A tank with no real state is seen to in TANK_TURNS turns of two plan slots in every
 # TANK_PERIOD turns (about twice a day, see the air objects in room_snapshot.py).
@@ -88,6 +89,10 @@ class Tick:
     # Whether the day of the lids had been settled before this plan.
     settled: bool
     feeding: str | None
+    apartment: Any
+    devices: Readings
+    welcoming: bool
+    welcome_cast: Any
     notices: Any
     # The front door, or None, and the furniture of its room.
     entry_door: Any
@@ -265,8 +270,8 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
             dt_util.as_local(datetime.fromtimestamp(slot_base * MOVEMENT_SECONDS, UTC))
         )
     )
-    notices = home._notice_context(
-        now, weather, local_day, local_clock.hour * 60 + local_clock.minute
+    notices = notice_context(
+        home, now, weather, local_day, local_clock.hour * 60 + local_clock.minute
     )
     door = outings.entry_door(home.apartment)
     return Tick(
@@ -312,6 +317,10 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
         lid_day=lid_day,
         settled=settled is not None,
         feeding=feeding,
+        apartment=home.apartment,
+        devices=Readings(home),
+        welcoming=home._welcome.active(now),
+        welcome_cast=home._welcome.cast,
         notices=notices,
         entry_door=door,
         entry_items=home._room_context(door.room_id, lit_rooms)[0] if door else [],

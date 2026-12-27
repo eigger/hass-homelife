@@ -9,7 +9,7 @@ import pytest
 from custom_components.homelife import device_reactions as devices
 from custom_components.homelife.apartment import Furniture, ResidentMember
 from custom_components.homelife.device_roles import resolve
-from custom_components.homelife.room_snapshot import _ambient_due
+from custom_components.homelife.planner.device_inputs import _ambient_due
 
 from .helpers import evaluate
 from .test_appliance_objects import NOON, _scene, _watch_time
@@ -360,3 +360,20 @@ def test_cover_follows_light(hass, monkeypatch):
     assert plans(r, NOON + 8)[0]["activity"] == "window"
     transition(r, "cover.shade", "closing", NOON + 10)
     assert not plans(r, NOON + 11)[0]["shade_eyes"]
+
+
+def test_notice_proposal_leaves_the_seat_free_until_accepted():
+    from custom_components.homelife.planner.rules import devices as rules
+    from custom_components.homelife.planner.seats import _Seats
+
+    bell = SimpleNamespace(id="bell", kind="doorbell")
+    who = SimpleNamespace(
+        member=_person("a", HOMEBODY), items=[bell], room_id="home", device_turn=True
+    )
+    tick = SimpleNamespace(notices={"ring": {"bell"}})
+    seats = _Seats()
+    proposal = rules.notice(tick, who, seats)
+    assert (proposal.activity, proposal.target_id) == ("answer_door", "bell")
+    assert seats.empty(bell)
+    seats.take(bell, "b", whole=True)
+    assert rules.notice(tick, who, seats) is None
