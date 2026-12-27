@@ -64,6 +64,62 @@ jobs:
       pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --durations=30 --shard ${{ matrix.shard }}/6
       expected-ha-version: 2026.9.3
 
+  # Refactors of the planner (docs/RESIDENT-PLANNER-AGENT.md) play the same homes on the
+  # base commit and on this one, six jobs side by side, and then check that every deciding
+  # line was run. Not a required check: a PR that is meant to change behaviour shows it here.
+  compare:
+    name: compare plans
+    needs: changes
+    if: &compared >-
+      github.event_name == 'pull_request' && needs.changes.outputs.backend != 'false' &&
+      contains(github.event.pull_request.title, 'PLAN-')
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: eigger/hass-repo-standards/actions/python-environment@d428ba5e0ef532cfad95d20a767d5f9553dd2855
+      with:
+        domain: homelife
+        python-version: '3.14'
+        requirements: requirements_test.txt
+        test-profile: ha
+        ha-components: frontend http light lovelace panel_custom websocket_api
+    - run: python scripts/compare_plans.py "$BASE" --shard ${{ matrix.shard }}/6 --coverage coverage
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: plan-coverage-${{ matrix.shard }}
+        path: coverage
+  compare_coverage:
+    name: compare plans coverage
+    needs: [changes, compare]
+    if: *compared
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.14'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: plan-coverage-*
+        path: coverage
+    - run: python scripts/compare_plans.py "$BASE" --report coverage
+
   # A skipped reusable workflow emits only its caller name. Keep the four
   # protected contexts visible, including when the HA calls are skipped.
   current_lint:

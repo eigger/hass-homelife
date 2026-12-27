@@ -35,7 +35,13 @@ def backend_changed(base: str) -> bool:
                 return True
             continue
         if path.startswith(
-            ("custom_components/", "tests/", "requirements")
+            (
+                "custom_components/",
+                "scripts/compare_plans.py",
+                "scripts/planner_map.py",
+                "tests/",
+                "requirements",
+            )
         ) or path in {
             "pyproject.toml",
             "hacs.json",
