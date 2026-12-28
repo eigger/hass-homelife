@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { CYCLE } from "../tests/frontend/motion-audit/audit.mjs";
-import { sceneResidents, sceneWorld, scenes } from "../tests/frontend/motion-audit/scenes.mjs";
+import { photoScenes, sceneResidents, sceneWorld, scenes } from "../tests/frontend/motion-audit/scenes.mjs";
 
 const [out = "frames", ...asked] = process.argv.slice(2);
 const list = asked.length ? asked
@@ -19,7 +19,7 @@ const list = asked.length ? asked
     .split("\n").map((line) => line.replace(/#.*/, "").trim()).filter(Boolean);
 const wanted = list.map((entry) => {
   const [id, kind] = entry.split("/");
-  const scene = scenes.find((one) => one.id === id);
+  const scene = [...scenes, ...photoScenes].find((one) => one.id === id);
   if (!scene) throw new Error(`Unknown scene: ${id}`);
   if (kind && !scene.kinds.includes(kind)) throw new Error(`${id} has no kind ${kind}: ${scene.kinds.join(", ")}`);
   return { scene, kind: kind ?? scene.kinds[0] };
@@ -57,6 +57,7 @@ async function sheet({ scene, kind }) {
     const view = document.querySelector("homelife-panel").diorama;
     const named = (residents) => residents.map((one) => ({ name: one.id, ...one, player: { bond: 0, can_interact: true, ...one.player } }));
     state.season = "summer";
+    state.event_time = Date.now() / 1000;
     state.lamp = { ...state.lamp, hidden: true };
     state.apartment = { ...state.apartment, ...world, bindings: {}, labels: {},
       lights: [{ id: "l1", room_id: "r", x: 92, y: 8, entity_id: null, on: true, state: "on", name: null, brightness: null, rgb_color: null }],
@@ -85,8 +86,14 @@ async function sheet({ scene, kind }) {
     };
     window.stage = {
       now: performance.now(), busy: false,
+      greet() {
+        renderer.viewerGreeting = { id: "p", start: this.now, duration: 2500, wave: true };
+      },
       plan(residents) {
-        state.apartment.residents = named(residents);
+        const at = renderer.photoClock + this.now / 1000;
+        state.apartment.residents = named(residents).map((one) => one.photo_pose ? {
+          ...one, photo_pose: { ...one.photo_pose, at, until: at + 2 },
+        } : one);
         publish();
         view.stop();
       },
@@ -123,9 +130,12 @@ async function sheet({ scene, kind }) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(1000);
 
+  const photo = scene.extra.photo === true;
+  const work = photo ? 3.75 : WORK;
+  const tail = photo ? (scene.extra.next ? 3.5 : 1.5) : AFTER;
   const times = [];
-  for (let at = -BEFORE; at <= WORK + AFTER + 1e-9; at += STEP) times.push(at);
-  const png = await page.evaluate(({ times, staged, cell, columns, step, work, title }) => {
+  for (let at = -BEFORE; at <= work + tail + 1e-9; at += STEP) times.push(at);
+  const png = await page.evaluate(({ times, staged, cell, columns, step, work, title, extra, photo }) => {
     const rows = Math.ceil(times.length / columns);
     const canvas = document.createElement("canvas");
     canvas.width = columns * cell;
@@ -140,8 +150,14 @@ async function sheet({ scene, kind }) {
     window.stage.step(3);
     let busy = false, left = false;
     times.forEach((at, i) => {
+      if (extra.greeting && [-0.5, 1, 3.25].includes(at)) window.stage.greet();
       if (!busy && at >= 0) { window.stage.plan(staged.busy); busy = true; }
-      if (!left && at >= work) { window.stage.plan(staged.rest); left = true; }
+      if (photo && at === 3) window.stage.plan(staged.busy);
+      if (!left && at >= work) {
+        window.stage.plan(extra.next ? staged.rest.map((one) => one.id === "p"
+          ? { ...one, activity: extra.next, furniture_id: "it", furniture_kind: extra.nextPiece, seat_index: 0 } : one) : staged.rest);
+        left = true;
+      }
       const x = (i % columns) * cell, y = 24 + Math.floor(i / columns) * cell * 2;
       window.stage.shoot(context, x, y);
       context.fillStyle = "#000a";
@@ -154,7 +170,7 @@ async function sheet({ scene, kind }) {
       window.stage.step(step);
     });
     return canvas.toDataURL("image/png").split(",")[1];
-  }, { times, staged, cell: CELL, columns: COLUMNS, step: STEP, work: WORK,
+  }, { times, staged, cell: CELL, columns: COLUMNS, step: STEP, work, photo, extra: scene.extra,
     title: `${scene.id} / ${kind} — front above, side below, every ${STEP} s` });
   const file = join(out, `${scene.id}-${kind}.png`);
   await writeFile(file, Buffer.from(png, "base64"));

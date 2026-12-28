@@ -221,6 +221,37 @@ function sightEvents(sight, room, actors, now, index, box) {
   return { active: [{ ...base, ...event }], traces: [] };
 }
 
+/** The shutter's kept tableau, including every resident in the photographed room. */
+export function buildPhotoReplay(record, sizes = {}) {
+  if (!record?.room || !Number.isFinite(record.at) || !Number.isFinite(record.angle)) return { problem: "photo" };
+  const room = { ...record.room, x: 0, y: 0, lit: record.lit };
+  const actors = record.actors;
+  const residents = actors.map(({ photo_pose: pose, ...actor }) => ({
+    ...actor, current_room_id: room.id,
+    ...(pose && { photo_pose: { kind: pose, angle: record.angle } }),
+  }));
+  const props = record.furniture.filter((item) => item.snow != null);
+  const furniture = record.furniture.filter((item) => item.snow == null);
+  const snapshot = (now) => ({
+    id: room.id, season: record.season, event_time: now, traces: [], environment: {},
+    lamp: { id: "replay_lamp", room_id: room.id, hidden: true, state: "off" },
+    events: { active: record.events ?? [], traces: [] },
+    apartment: {
+      theme: "korean-apartment", spaces: [room], doors: [], bindings: {}, labels: {}, works: [],
+      openings: record.openings.map((opening) => ({ ...opening, room_id: room.id })),
+      furniture: furniture.map((item) => ({ ...item, room_id: room.id })),
+      event_props: props.map((item) => ({ ...item, room_id: room.id })),
+      rotations: Object.fromEntries(record.furniture.map((item) => [item.id, item.rotation])),
+      furniture_sizes: sizes, residents,
+      lights: room.lit ? [{ id: "photo_light", room_id: room.id, state: "on", x: 50, y: 50 }] : [],
+    },
+  });
+  return {
+    actors, room, at: record.at, angle: record.angle, photo: true,
+    light: new Date(record.at * 1000), steps: [{ snapshot, skip: 0 }],
+  };
+}
+
 /**
  * The play of one card, or { problem } when it cannot be shown faithfully.
  *

@@ -388,6 +388,7 @@ export class ViewRefreshMethods {
 
     this.refreshLiveResident();
     this.refreshJournalDrawer();
+    this.refreshPhotoShutter();
     this.syncStageButtons();
     if (this.editing || this.rendererFailed) {
       this.find(".object-history").hidden = !showObjectEdit || (!this.undoMoves.length && !this.redoMoves.length);

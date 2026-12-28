@@ -110,6 +110,12 @@ export const dioramaLayout = `
           <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
           <ul class="journal-list"></ul>
           <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
+          <section class="shared-photo-album" aria-labelledby="shared-photo-title">
+            <h3 id="shared-photo-title" data-diorama-text="sharedPhotoTitle" tabindex="-1"></h3>
+            <p class="album-note" data-diorama-text="sharedPhotoNote"></p>
+            <p class="shared-photo-album-status" role="status"></p>
+            <ul class="shared-photo-list"></ul>
+          </section>
           <div class="album-head"><strong data-diorama-text="albumTitle"></strong><button type="button" data-diorama-action="capture-photo" data-diorama-text="capturePhoto"></button></div>
           <p class="album-note" data-diorama-text="albumLocalNote"></p>
           <p class="album-status" role="status"></p>
@@ -121,6 +127,8 @@ export const dioramaLayout = `
         <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
         <span class="throw-preview" hidden aria-hidden="true">⚾</span>
         <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
+          <output class="photo-shutter-status" role="status"></output>
+          <button type="button" data-diorama-action="take-shared-photo" data-diorama-label="sharedPhotoTake" data-diorama-title="sharedPhotoTake" hidden>${hudIcon("camera")}</button>
           <button type="button" class="throw-ball" data-diorama-title="throwBall" data-diorama-label="throwBall" aria-pressed="false" hidden>⚾</button>
           <span class="throw-hint" data-diorama-text="throwBall" role="status"></span>
           <button type="button" data-diorama-action="zoom-in" data-diorama-label="zoomIn" data-diorama-title="zoomIn">${hudIcon("zoomIn")}</button>

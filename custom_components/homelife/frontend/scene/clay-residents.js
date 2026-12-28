@@ -165,6 +165,18 @@ function mergeData(list) {
   }
   return out;
 }
+// Created on receipt of the pose only. Both digits share a single mesh at the
+// hand socket, and the renderer's pool owns its geometry even when detached.
+export function photoFingers(ctx, rig) {
+  const geometry = ctx.pool.getDetailGeometry("photo-peace", () => wrap(mergeData(
+    [-1, 1].map((side) => new THREE.CapsuleGeometry(0.0055, 0.023, 3, 6)
+      .rotateZ(side * 0.31).translate(side * 0.009, -0.023, 0)),
+  )));
+  const fingers = new THREE.Mesh(geometry, plainMat(ctx, rig.hands[1].userData.skin, 0.66));
+  fingers.castShadow = true;
+  return fingers;
+}
+
 const tinted = (geo, color) => {
   geo.userData.color = color;
   return geo;

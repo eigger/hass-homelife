@@ -2,7 +2,7 @@
 // canvas of its own, so the live home is neither touched nor redrawn; both are thrown away, with
 // their WebGL context, when the window closes.
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
-import { buildReplay } from "./memory-replay.js";
+import { buildPhotoReplay, buildReplay } from "./memory-replay.js";
 import { residentActivityKey } from "./resident-thought.js";
 import { kimchiPhase } from "./scene/meal-motion.js";
 import * as THREE from "./vendor/three.module.min.js";
@@ -44,12 +44,14 @@ export class MemoryPlayer {
     return this.dialog.querySelector(selector);
   }
 
-  async open(cardId) {
+  async open(cardId, photo = false) {
     const { view } = this;
-    const card = view.room?.memory_book?.cards?.[cardId];
+    const card = photo ? view.room?.photos?.find((entry) => entry.id === cardId)
+      : view.room?.memory_book?.cards?.[cardId];
     if (!card || this.isOpen) return;
     const token = ++this.token;
     this.cardId = cardId;
+    this.photo = photo;
     view.stop();
     this.bind();
     this.describe(card);
@@ -58,14 +60,20 @@ export class MemoryPlayer {
     this.find(".replay-close").focus();
     let record;
     try {
-      record = await view.readMemoryScene(cardId);
-    } catch {
-      if (token === this.token) this.say(view.copy.replayFailed);
+      record = await (photo ? view.readPhoto(cardId) : view.readMemoryScene(cardId));
+    } catch (error) {
+      if (token === this.token) this.say(photo && error?.message === "photo_missing"
+        ? view.copy.photo_missing : view.copy.replayFailed);
       return;
     }
     if (token !== this.token) return;
+    if (photo && !view.room?.photos?.some((entry) => entry.id === cardId)) {
+      this.say(view.copy.photo_missing);
+      return;
+    }
     const world = view.world;
-    const replay = buildReplay(cardId, record ?? null, card, { residents: world?.residents, sizes: world?.furniture_sizes });
+    const replay = photo ? buildPhotoReplay(record, world?.furniture_sizes)
+      : buildReplay(cardId, record ?? null, card, { residents: world?.residents, sizes: world?.furniture_sizes });
     if (replay.problem) {
       this.say(view.copy.replayUnknown);
       return;
@@ -112,16 +120,17 @@ export class MemoryPlayer {
     const replay = this.replay;
     const people = (replay?.actors ?? card.who ?? []).map((who) =>
       (who.id === "mori" && who.name === "Mori" ? copy.residentName : who.name));
-    this.find(".replay-badge").textContent = copy.replayBadge;
-    this.find(".replay-title").textContent = copy[`card_${this.cardId}`];
-    this.find(".replay-meta").textContent = [view.bookDate(replay?.at ?? card.last),
+    this.find(".replay-badge").textContent = this.photo ? copy.sharedPhotoTitle : copy.replayBadge;
+    this.find(".replay-title").textContent = this.photo ? card.name || copy.sharedPhotoTitle : copy[`card_${this.cardId}`];
+    this.find(".replay-meta").textContent = [view.bookDate(replay?.at ?? card.at ?? card.last),
       people.length ? copy.bookWith.replace("{names}", people.join(", ")) : ""].filter(Boolean).join(" · ");
-    this.find(".replay-note").textContent = [copy.replayNow,
+    this.find(".replay-note").textContent = this.photo ? copy.sharedPhotoReplayNote : [copy.replayNow,
       replay?.approximate ? copy[replay.keptRoom ? "replayApproxAction" : "replayApproxRoom"] : ""].filter(Boolean).join(" ");
     this.find(".replay-again").textContent = copy.replayAgain;
     this.find(".replay-close").textContent = copy.replayClose;
     this.find(".replay-again").disabled = !replay;
-    this.find(".replay-progress").hidden = !replay;
+    this.find(".replay-progress").hidden = !replay || this.photo;
+    this.find(".replay-again").hidden = this.photo;
   }
 
   say(message) {
@@ -231,6 +240,11 @@ export class MemoryPlayer {
     this.draw(0);
     this.draw(0, 0.5);
     this.find(".replay-stage").classList.remove("fading");
+    if (replay.photo) {
+      this.playing = false;
+      this.say("");
+      return;
+    }
     const progress = this.find(".replay-progress");
     progress.max = replay.steps.length;
     progress.value = index + 1;
@@ -276,7 +290,7 @@ export class MemoryPlayer {
     const still = this.view.reducedMotion.matches;
     const skip = replay.steps[this.index].skip * 1000;
     const now = ahead === null && this.shown === 0 ? this.stepStart : this.stepStart + skip + this.shown;
-    renderer.render(now, ahead ?? dt, !still);
+    renderer.render(now, ahead ?? dt, !still && !replay.photo);
   }
 
   advance() {
@@ -298,7 +312,11 @@ export class MemoryPlayer {
 
   // The two of them and what they use, as large as fits.
   frameCamera() {
-    const { renderer } = this;
+    const { renderer, replay } = this;
+    if (replay.photo) {
+      renderer.focusRoom(replay.room.id);
+      return this.settleCamera(renderer.targetPhi, renderer.targetRadius, replay.angle);
+    }
     const focus = this.replay.steps[this.index ?? 0].focus;
     if (focus === "wide") {
       // The whole house with the sky behind it: rain, snow or a rainbow.
@@ -371,6 +389,7 @@ export class MemoryPlayer {
   close({ focus = true } = {}) {
     if (!this.isOpen) return;
     const cardId = this.cardId;
+    const photo = this.photo;
     this.token++;
     this.destroyStage();
     this.unbind();
@@ -379,6 +398,6 @@ export class MemoryPlayer {
     const { view } = this;
     view.overlayCache = null;
     view.wake();
-    if (focus) view.find(`[data-replay="${cardId}"]`)?.focus();
+    if (focus) view.find(`[data-${photo ? "photo-replay" : "replay"}="${CSS.escape(cardId)}"]`)?.focus();
   }
 }

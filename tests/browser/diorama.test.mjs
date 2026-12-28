@@ -9073,6 +9073,129 @@ test("the memory book has its own tab with cards, rewards and the wallpapers the
   }
 });
 
+test("the live shutter keeps a room in the shared album and reopens it after edits", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const panel = page.locator("homelife-panel");
+    const shutter = panel.getByRole("button", { name: "Take a 3D photo" });
+    await shutter.waitFor();
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const panel = document.querySelector("homelife-panel");
+      const card = document.querySelector("homelife-card");
+      const original = panel._hass.callWS;
+      const id = "test_photo";
+      const actors = ["peace", "wave", "together", null].map((photo_pose, i) => ({
+        id: `person_${i}`, kind: "person_casual", name: `Old name ${i}`, color: "#b38170",
+        activity: i === 3 ? "sleep" : "rest", x: 18 + i * 19, y: 60, photo_pose,
+      }));
+      const record = {
+        id, at: 1700000000, angle: 0.5, season: "winter", lit: true,
+        room: { id: "kitchen", kind: "kitchen", name: "Original kitchen", width: 5, height: 4 },
+        furniture: [], openings: [], actors,
+      };
+      window.photoRequests = [];
+      panel._hass.callWS = async function (message) {
+        if (message.type === "homelife/take_photo") {
+          window.photoRequests.push(message);
+          if (state.photos?.length) throw new Error("photo_album_full");
+          state.photos = [{ id, at: record.at, name: record.room.name }];
+          state.event_time = Date.now() / 1000;
+          state.apartment.residents = actors.map(({ photo_pose, ...actor }) => ({
+            ...actor, current_room_id: message.room_id,
+            ...(photo_pose && { photo_pose: { kind: photo_pose, angle: message.angle,
+              at: state.event_time, until: state.event_time + 2 } }),
+          }));
+          publish();
+          return { id };
+        }
+        if (message.type === "homelife/read_photo") return structuredClone(record);
+        if (message.type === "homelife/delete_photo") {
+          state.photos = [];
+          publish();
+          return true;
+        }
+        return original.call(this, message);
+      };
+      localStorage.setItem("homelife.album.v1", JSON.stringify([{ at: 1700000000000, data: "data:image/jpeg;base64,QUJD" }]));
+      panel.diorama.selectRoom("kitchen");
+      panel.diorama.focusRoomView("kitchen");
+      card.renderer?.setTopView(true);
+    });
+    await shutter.click();
+    await panel.locator(".photo-shutter-status").getByText("Saved to Shared 3D photos in the Journal.").waitFor();
+    const request = await page.evaluate(() => window.photoRequests[0]);
+    assert.equal(request.room_id, "kitchen");
+    assert.ok(Number.isFinite(request.angle));
+    await page.waitForFunction(() => {
+      const panel = document.querySelector("homelife-panel"), card = document.querySelector("homelife-card");
+      return [panel.diorama.renderer, card.renderer].every((scene) =>
+        scene?.residentGroups.get("person_0")?.photoPose?.kind === "peace");
+    });
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.residents = [];
+      state.apartment.spaces = state.apartment.spaces.filter((space) => space.id !== "kitchen");
+      publish();
+    });
+
+    await shutter.click();
+    await panel.locator(".shared-photo-album-status").getByText(/shared album is full/i).waitFor();
+    const row = panel.locator(".shared-photo-list li").first();
+    assert.match(await row.textContent(), /\d+:\d{2}:\d{2}/);
+    await row.getByRole("button", { name: /Original kitchen/ }).first().click();
+    const dialog = panel.locator(".replay-dialog");
+    await dialog.locator(".replay-stage canvas").waitFor();
+    await page.waitForFunction(() => {
+      const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
+      return player.renderer?.residentGroups.size === 4 && player.playing === false;
+    });
+    assert.equal(await dialog.locator(".replay-title").textContent(), "Original kitchen");
+    assert.equal(await dialog.locator(".replay-again").isHidden(), true);
+    assert.match(await dialog.locator(".replay-meta").textContent(), /Old name 0, Old name 1, Old name 2, Old name 3/);
+    assert.deepEqual(await page.evaluate(() => {
+      const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
+      return [...player.renderer.residentGroups.values()].map((info) => info.photoPose?.kind ?? info.activity);
+    }), ["peace", "wave", "together", "sleep"]);
+    await dialog.locator(".replay-close").click();
+    assert.equal(await panel.locator(".album-photos img").count(), 1);
+    await row.getByRole("button", { name: /Delete photo/ }).click();
+    await panel.locator(".confirm-dialog-ok").click();
+    await row.waitFor({ state: "detached" });
+    assert.equal(await panel.locator(".album-photos img").count(), 1);
+
+    // A deletion from another screen may come in while a read is still in flight.
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const hass = document.querySelector("homelife-panel")._hass;
+      const original = hass.callWS.bind(hass);
+      state.photos = [{ id: "test_photo", at: 1700000000, name: "Original kitchen" }];
+      hass.callWS = (message) => message.type !== "homelife/read_photo" ? original(message)
+        : new Promise((resolve) => { window.finishPhotoRead = () => { void original(message).then(resolve); }; });
+      publish();
+    });
+    await row.getByRole("button", { name: /Original kitchen/ }).first().click();
+    await dialog.waitFor();
+    await page.waitForFunction(() => Boolean(window.finishPhotoRead));
+    await page.evaluate(() => {
+      window.fixture.state.photos = [];
+      window.fixture.publish();
+      window.finishPhotoRead();
+    });
+    await dialog.getByText("That photo is no longer in the shared album.").waitFor();
+    assert.equal(await dialog.locator("canvas").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("a memory card plays its scene apart from the live home and gives it back", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

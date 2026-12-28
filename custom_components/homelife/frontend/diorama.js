@@ -33,7 +33,7 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, readMemoryScene, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
+  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
@@ -41,6 +41,7 @@ export class DioramaView {
     this.requestError = requestError;
     this.awaySummary = awaySummary;
     this.readMemoryScene = readMemoryScene;
+    this.readPhoto = readPhoto;
     this.memoryPlayer = new MemoryPlayer(this);
     this.listLights = listLights;
     this.listEntities = listEntities;
@@ -464,6 +465,7 @@ export class DioramaView {
     this.cancelScenePreparation();
     this.stopResidentForecast();
     clearTimeout(this.requestNoticeTimer);
+    clearTimeout(this.photoStatusTimer);
     this.requestNoticeTimer = undefined;
     this.requestSettingsToken = (this.requestSettingsToken ?? 0) + 1;
     this.requestSettingsLoading = false;
@@ -691,6 +693,7 @@ export class DioramaView {
   resetWorldView(roomId) {
     this.memoryPlayer?.close({ focus: false });
     clearTimeout(this.requestNoticeTimer);
+    clearTimeout(this.photoStatusTimer);
     this.requestNoticeTimer = undefined;
     this.requestNotices?.clear();
     this.requestNoticesSeen?.clear();
@@ -1106,6 +1109,7 @@ export class DioramaView {
     catch (error) { if (gl.isContextLost()) return; throw error; }
     if (this.world && !this.firstFrameRendered) {
       this.firstFrameRendered = true;
+      this.refreshPhotoShutter();
       this.updateLoadingProgress();
     }
     this.visit?.frame(this.renderer, this.firstFrameRendered && this.live && !this.editing && !this.viewingMode &&

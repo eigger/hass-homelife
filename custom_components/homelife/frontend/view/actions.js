@@ -167,6 +167,9 @@ export class ViewActionMethods {
     if (!button) return;
     const action = button.dataset.dioramaAction;
     if (action === "replay-card") { await this.memoryPlayer.open(button.dataset.replay); return; }
+    if (action === "replay-photo") { await this.memoryPlayer.open(button.dataset.photoReplay, true); return; }
+    if (action === "take-shared-photo") { await this.takeSharedPhoto(); return; }
+    if (action === "remove-shared-photo") { await this.removeSharedPhoto(button.dataset.photoId); return; }
     if (action === "replay-again") { this.memoryPlayer.again(); return; }
     if (action === "close-replay") { this.memoryPlayer.close(); return; }
     // Pointer presses already stepped the camera on pointerdown; keyboard clicks have no detail.

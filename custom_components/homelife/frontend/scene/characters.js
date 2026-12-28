@@ -39,6 +39,7 @@ import { residentPace, residentPhase, smoothProgress } from "./resident-animatio
 import { carryPoseBlend } from "./pose-blend.js";
 import { carryFeet } from "./foot-steps.js";
 import { buildCharacterModel } from "./character-models.js";
+import { photoFingers } from "./clay-residents.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
@@ -567,7 +568,12 @@ export class SceneCharacterMethods {
     }
     // Re-reading a cached snapshot must never rewind a reaction.
     if (Number.isFinite(room.event_time)) {
-      this.expressionClock = Math.max(this.expressionClock ?? -Infinity, room.event_time - performance.now() / 1000);
+      const offset = room.event_time - performance.now() / 1000;
+      this.expressionClock = Math.max(this.expressionClock ?? -Infinity, offset);
+      if (this.photoClockAt !== room.event_time) {
+        this.photoClockAt = room.event_time;
+        this.photoClock = offset;
+      }
     }
     for (const item of world.furniture ?? []) {
       const hung = this.furnitureGroups?.get(item.id)?.group.userData;
@@ -600,6 +606,10 @@ export class SceneCharacterMethods {
           : prop.kind === "ball" ? (prop.phase === "returning" ? "cheer" : "paw")
           : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
         info.mood = member.mood;
+        info.photoPose = member.photo_pose ?? null;
+        if (info.photoPose?.kind === "peace" && rig.hands?.[1]) {
+          rig.peaceFingers ??= photoFingers(this, rig);
+        }
         const sighting = witnessedEvent(member, room);
         info.greetingBird = sighting?.live && sighting.kind === "bird" &&
           sighting.room === member.current_room_id && sighting.room === info.currentRoomId

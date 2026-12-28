@@ -39,7 +39,10 @@ export function createStage(scene, kind) {
     scene, kind, ctx, world, now: 100_000, residents: [], busy: false,
     plan(busy, patch = {}) {
       stage.busy = busy;
-      stage.residents = sceneResidents(scene, kind, busy).map((one) => ({ ...one, ...patch }));
+      stage.residents = sceneResidents(scene, kind, busy).map((one) => ({
+        ...one, ...patch,
+        ...(one.photo_pose && { photo_pose: { ...one.photo_pose, at: stage.now / 1000, until: stage.now / 1000 + 2 } }),
+      }));
       ctx.setResidents(stage.room());
     },
     room: () => ({ id: "r", apartment: { ...world, residents: stage.residents } }),

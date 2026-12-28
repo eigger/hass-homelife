@@ -79,6 +79,7 @@ export class ViewJournalMethods {
     this.renderJournalList(this.find(".highlight-list"), highlights, ids, "highlights");
     refreshNewsletter(this, ids);
     this.refreshAlbum();
+    this.refreshSharedPhotos();
     this.refreshJournalTabs();
   }
 
@@ -150,6 +151,79 @@ export class ViewJournalMethods {
         return li;
       }));
     }
+  }
+
+  refreshPhotoShutter() {
+    const button = this.find('[data-diorama-action="take-shared-photo"]');
+    button.hidden = this.editing || this.viewingMode || !this.manageWorks;
+    button.disabled = !this.live || this.pending || !this.renderer || this.contextLost || !this.firstFrameRendered;
+    if (button.hidden) this.find(".photo-shutter-status").textContent = "";
+  }
+
+  refreshSharedPhotos() {
+    const album = this.find(".shared-photo-album");
+    album.hidden = !this.manageWorks;
+    if (album.hidden) return;
+    const list = this.find(".shared-photo-list");
+    const photos = this.room?.photos ?? [];
+    const sig = JSON.stringify([this.language, this.homeTimeZone, photos]);
+    if (list.dataset.sig === sig) return;
+    list.dataset.sig = sig;
+    list.replaceChildren(...photos.map((photo) => {
+      const row = document.createElement("li");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.dataset.dioramaAction = "replay-photo";
+      open.dataset.photoReplay = photo.id;
+      const stamp = new Date(photo.at * 1000).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US", {
+        dateStyle: "medium", timeStyle: "medium", timeZone: this.homeTimeZone,
+      });
+      open.textContent = `${photo.name || this.copy.sharedPhotoTitle} · ${stamp}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.dataset.dioramaAction = "remove-shared-photo";
+      remove.dataset.photoId = photo.id;
+      remove.textContent = this.copy.deletePhoto;
+      remove.setAttribute("aria-label", `${this.copy.deletePhoto} · ${open.textContent}`);
+      row.append(open, remove);
+      return row;
+    }));
+  }
+
+  showSharedPhotoAlbum(message) {
+    this.journalOpen = true;
+    this.journalTab = "journal";
+    this.refresh();
+    this.find(".shared-photo-album-status").textContent = message;
+    this.find("#shared-photo-title").focus();
+  }
+
+  async takeSharedPhoto() {
+    const button = this.find('[data-diorama-action="take-shared-photo"]');
+    if (button.disabled || button.hidden) return;
+    const { renderer } = this;
+    const roomId = renderer.focusedRoomId ?? this.roomId;
+    const angle = Math.atan2(Math.sin(renderer.theta), Math.cos(renderer.theta));
+    const status = this.find(".photo-shutter-status");
+    clearTimeout(this.photoStatusTimer);
+    status.textContent = "";
+    const worldId = this.room?.world_id;
+    const saved = await this.request("take_photo", { room_id: roomId, angle }, "card");
+    if (!this.live || this.room?.world_id !== worldId) return;
+    if (!saved && this.requestError() === "photo_album_full") {
+      this.showSharedPhotoAlbum(this.copy.photo_album_full);
+      return;
+    }
+    status.textContent = saved ? this.copy.sharedPhotoSaved
+      : this.copy[this.requestError()] || this.copy.sharedPhotoFailed;
+    this.photoStatusTimer = setTimeout(() => { status.textContent = ""; }, 3800);
+  }
+
+  async removeSharedPhoto(id) {
+    const photo = this.room?.photos?.find((entry) => entry.id === id);
+    if (!photo || !(await this.confirmAction(this.copy.sharedPhotoConfirm, this.copy.deletePhoto))) return;
+    const saved = await this.request("delete_photo", { photo_id: id }, "card");
+    this.showSharedPhotoAlbum(saved ? "" : this.copy.sharedPhotoFailed);
   }
 
   refreshAlbum() {

@@ -1,5 +1,7 @@
 """Admin-only API for observing and changing the room."""
 
+from math import pi
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.const import (
@@ -1204,6 +1206,48 @@ def websocket_memory_scene(hass, connection, msg) -> None:
     connection.send_result(msg["id"], _runtime(hass).memory_book.scene(msg["card"]))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/take_photo",
+        vol.Required("room_id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("angle"): vol.All(strict_float, vol.Range(min=-pi, max=pi)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_take_photo(hass, connection, msg) -> None:
+    """Capture the named room at the live camera's angle."""
+    result = _runtime(hass).async_take_photo(msg["room_id"], msg["angle"])
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/read_photo",
+        vol.Required("photo_id"): vol.All(str, vol.Length(min=1, max=64)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_read_photo(hass, connection, msg) -> None:
+    """Get the 3D scene of one photo."""
+    connection.send_result(msg["id"], _runtime(hass).async_read_photo(msg["photo_id"]))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/delete_photo",
+        vol.Required("photo_id"): vol.All(str, vol.Length(min=1, max=64)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_delete_photo(hass, connection, msg) -> None:
+    """Remove one photo from the shared album."""
+    _runtime(hass).async_delete_photo(msg["photo_id"])
+    connection.send_result(msg["id"])
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the HomeLife WebSocket commands."""
@@ -1267,5 +1311,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_away_summary,
         websocket_reset_world,
         websocket_memory_scene,
+        websocket_take_photo,
+        websocket_read_photo,
+        websocket_delete_photo,
     ):
         websocket_api.async_register_command(hass, handler)

@@ -273,6 +273,37 @@ for (const [step, built, name] of [["snow_base_a", 1, "base"], ["snow_head_a", 3
     { ...snow(built, true), id: `shared_snow_${name}_alone` });
 }
 
+// The shutter sits over the existing activity. Give it a separate scene so its
+// movement is measured without adding a new activity name or a walk to the pose.
+const outfits = ["casual", "cozy", "glasses", "formal", "active", "classic", "relaxed", "maker"]
+  .map((style) => `person_${style}`);
+const photoScene = (id, kinds, actors, piece = null, { room = "living", ...extra } = {}) => ({
+  id: `photo_${id}`, keys: ["rest"], kinds, piece, room, actors, extra: { photo: true, ...extra },
+});
+const photo = (kind, x = 50, y = 50, fields = {}) => actor({
+  activity: "rest", x, y,
+  ...(kind && { photo_pose: { kind, angle: 0.24 } }),
+  ...fields,
+});
+export const photoScenes = [
+  photoScene("peace", PERSON, [photo("peace")]),
+  photoScene("wave", PERSON, [photo("wave")]),
+  photoScene("together", PERSON, [photo("together")]),
+  photoScene("group", outfits, [photo("peace", 37, 54),
+    photo("wave", 51, 51, { kind: "person_active" }), photo("together", 65, 48, { kind: "person_classic" })]),
+  photoScene("seat", PERSON, [photo("tilt", 50, 40, { activity: "sit", seat_index: 0 })], "sofa"),
+  photoScene("floor", PERSON, [photo("tilt", 50, 43, { idle_step: "floor_sit" })]),
+  photoScene("look", ["mori", "robot", "cat", "dog", "dog_shiba", "dog_husky", "fox"], [photo("look")]),
+  photoScene("bed", PERSON, [photo("peace", 30, 67, { use_piece: false }),
+    photo(null, 50, 40, { activity: "sleep" })], "bed", { room: "bedroom" }),
+  photoScene("rug", PERSON, [photo("wave", 50, 40)], "rug"),
+  photoScene("yard", PERSON, [photo("peace", 32, 50, { activity: "fresh_air" }),
+    photo("look", 60, 48, { kind: "dog", activity: "play" })], null, { room: "yard" }),
+  photoScene("rear", PERSON, [photo("peace", 50, 50, { photo_pose: { kind: "peace", angle: Math.PI } })]),
+  photoScene("greeting", PERSON, [photo("peace", 50, 60, { use_piece: false })], "sofa",
+    { greeting: true, next: "sit", nextPiece: "sofa" }),
+];
+
 // Activities with a name that has no body to look at.
 export const NO_BODY = ["outing_away", "family_away"];
 
@@ -291,8 +322,13 @@ export function sceneWorld(scene) {
 // `kind` is what the first actor is; a second actor keeps its own (a pet of a pair).
 export function sceneResidents(scene, kind, busy) {
   return scene.actors.map((one, i) => {
-    const id = i ? "q" : "p";
+    const id = String.fromCharCode(112 + i);
     const base = { id, kind: one.kind ?? kind, color: i ? "#6c92b8" : "#d98b6a", personality: "playful", current_room_id: "r", player: {} };
+    if (scene.extra.photo) {
+      const { photo_pose, kind: fixedKind, use_piece = true, ...fields } = one.fields;
+      const anchor = scene.piece && use_piece ? { furniture_id: "it", furniture_kind: scene.piece } : {};
+      return { ...base, ...anchor, ...fields, kind: fixedKind ?? base.kind, ...(busy && { photo_pose }) };
+    }
     if (!busy) return { ...base, activity: "rest", ...IDLE[i] };
     const at = scene.piece ? (one.fields.shared_step || one.fields.pet_step ? PIECE : FRONT) : { x: 50 + i * 16, y: 50 };
     const piece = scene.piece ? { furniture_id: "it", furniture_kind: scene.piece } : {};
