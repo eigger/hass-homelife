@@ -1,17 +1,11 @@
-"""The decision code may only get smaller (docs/RESIDENT-PLANNER-DESIGN.md §4).
-
-``DECIDER_LINES`` is the length of ``_evaluate_all`` today. A change that shortens the
-function lowers it with it; one that needs it raised belongs in a rule instead.
-"""
+"""Keep the planner small (docs/RESIDENT-PLANNER-DESIGN.md §5)."""
 
 import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "custom_components" / "homelife"
-DECIDER_LINES = 450
-# How much shorter it may get before the limit has to come down with it.
-SLACK = 30
+SNAPSHOT_LINES = 1500
 FUNCTION_LINES = 150
 FILE_LINES = 600
 
@@ -39,12 +33,10 @@ def too_long(folder):
     return found
 
 
-def test_the_decision_function_only_gets_shorter():
-    lengths = dict(_functions(PACKAGE / "room_snapshot.py"))
-    # Once PLAN-10 deletes it, this test goes with it.
-    length = lengths["_evaluate_all"]
-    assert length <= DECIDER_LINES, "move the new code into a rule"
-    assert length > DECIDER_LINES - SLACK, f"lower DECIDER_LINES to {length}"
+def test_snapshot_stays_out_of_planning():
+    path = PACKAGE / "room_snapshot.py"
+    assert "_evaluate_all" not in dict(_functions(path))
+    assert len(path.read_text(encoding="utf-8").splitlines()) <= SNAPSHOT_LINES
 
 
 def test_the_planner_stays_in_small_pieces():

@@ -8,7 +8,7 @@ export const SIZES = Object.fromEntries([...source.split("FURNITURE_SIZES = {")[
   .matchAll(/"(\w+)": \((\d+), (\d+)\)/g)].map(([, kind, w, d]) => [kind, [Number(w), Number(d)]]));
 
 // Event props are not furniture one can place, so their sizes are listed apart.
-const PROPS = Object.fromEntries([...source.split("PROP_SIZES = {")[1].split("}")[0]
+export const PROPS = Object.fromEntries([...source.split("PROP_SIZES = {")[1].split("}")[0]
   .matchAll(/"(\w+)": \((\d+), (\d+)\)/g)].map(([, kind, w, d]) => [kind, [Number(w), Number(d)]]));
 
 export const ROOM = 5;

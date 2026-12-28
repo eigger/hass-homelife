@@ -4,9 +4,9 @@
 
 주민의 행동을 **결정하는 곳은 하나로 모으고, 행동별 규칙은 나눈다.** 새 기능을 더하는 작업이 아니다. 주민이 하는 일은 그대로 두고, 한 행동을 고칠 때 다른 행동이 깨지지 않는 구조로 바꾼다.
 
-**상태** — 확정. PLAN-00~03과 PLAN-CI를 마쳤고 다음 작업은 PLAN-04다. 수치는 2026-12-27의 `main`(`0b5b802`)에서 쟀다.
+**상태** — PLAN-00~10과 PLAN-CI 완료. 다음 작업은 [PLAY-04 사진 찍기](RESIDENT-PLAY-DESIGN.md#play-04)다. §1은 시작 전 기준(`0b5b802`), [§5](#5-끝났다고-보는-기준)는 최종 측정값이다.
 
-## 1. 지금의 문제
+## 1. 시작 전 문제
 
 | 문제 | 근거 |
 |---|---|
@@ -27,7 +27,7 @@
 6. **옮기는 PR은 결과를 바꾸지 않는다** — 옮기다가 찾은 기존 결함은 목록에 적고 따로 고친다.
 7. **저장 형식과 실제 기기는 그대로** — `STORAGE_VERSION`은 1을 유지하고, 규칙은 HA 서비스를 호출하지 않는다.
 
-## 3. 바꿀 구조
+## 3. 결정 구조
 
 ```text
 모으기 gather → 주민마다 결정 decide → 함께 하는 일 joint → 기록 commit → 저장된 계획
@@ -37,14 +37,18 @@
 
 ### 3.1 모듈
 
-새 폴더 `custom_components/homelife/planner/`에 둔다. 기존의 순수 모듈(`meals.py`, `chores.py`, `housework.py`, `creativity.py`, `choice.py` 등)은 그대로 쓰고, 큰 함수에 남은 연결 코드만 옮긴다.
+구현은 `custom_components/homelife/planner/`에 있다. `decide.plan`이 한 틱 전체를 진행한다. `Round`는 한 틱 동안 공유하는 자리와 기록을, `Turn`은 한 주민의 결정이 끝날 때까지 필요한 값을 보관한다. 둘 다 저장하지 않는다. 기존의 순수 모듈(`meals.py`, `chores.py`, `housework.py`, `creativity.py`, `choice.py` 등)은 그대로 쓰고, 큰 함수에 남은 연결 코드만 옮긴다.
 
 | 파일 | 맡는 일 | 하지 않는 일 |
 |---|---|---|
 | `tick.py` | 한 틱의 입력. 시각, 방별 센서 값, 가구, 집에 있는 주민, 직전 계획. 만든 뒤 바뀌지 않는다 | 판단 |
 | `seats.py` | 자리 장부. 지금의 `_Seats`, `_Look` | 행동 선택 |
 | `proposal.py`, `checks.py` | 규칙이 받는 값과 답의 모양, 둘 이상이 쓰는 판정 | 행동 선택 |
-| `decide.py` | 주민 순서와 규칙의 우선순위. 첫 제안을 채택하고 자리를 잡는다 | 행동별 조건 |
+| `round.py` | 참여 순서, 공동 활동과 기록 마감 | 개별 행동 선택 |
+| `turn.py`, `destination.py` | 일과와 급한 욕구, 목적지와 피난 준비 | 공동 활동 |
+| `decide.py` | 전체 순서, `RULES`의 첫 제안 채택 | 개별 규칙 구현 |
+| `selection.py`, `reservation.py` | 후속 제안과 자리 경합을 반영해 개인 행동 확정 | 공동 활동 |
+| `finish.py` | 개인 기록, 화면 위치와 공동 활동 참여 조건 | 확정된 개인 행동 변경 |
 | `rules/*.py` | 행동별 제안 | 상태 변경, 다른 규칙의 결과 수정 |
 | `joint.py` | 행사, 함께 놀기, 공, 반려동물끼리 놀기, 대화, 집 안 사건 | 혼자 하는 행동 |
 | `commit.py` | 계획을 확정한 뒤 기록을 한 번 남긴다 | 판단 |
@@ -68,18 +72,9 @@ class Proposal:  # planner/proposal.py
     leisure: bool = False  # 뒤의 소일거리가 바꿀 수 있는 자유 선택
 ```
 
-`Who`는 그 틱에 그 주민에 대해 계산한 값(방, 방의 가구, 급한 욕구 등)이며 읽기 전용이다. 자리 번호(`seat`), 기록(`record`), `open_to_joint` 같은 칸은 처음 필요한 규칙을 옮길 때 더한다. PLAN-04~09 동안 자리 잡기, 예약 확인, 잠자리·식사 보정은 옛 함수가 제안을 받은 뒤에 그대로 한다.
+`Who`는 한 주민에 대해 계산한 읽기 전용 입력이다. 위 예시는 초기 설계다. 실제 필드와 기록은 `proposal.py`를 기준으로 한다.
 
-`decide`는 아래 모양을 넘지 않는다.
-
-```python
-for member in order(tick):
-    proposal = next(p for rule in RULES if (p := rule.propose(tick, member, seats)))
-    seats.take(proposal)
-    plan.add(member, proposal)
-```
-
-마지막 규칙인 여가는 항상 답을 낸다. 후보가 없으면 지금처럼 한 틱 쉰다.
+`decide.plan`은 `Round.order` 순서로 주민마다 `prepare → destination → _apply_first → select → reserve → finish`를 실행한다. `decide.first`는 첫 제안을 돌려주며 일반 계획에서 마지막 규칙은 `leisure.propose`다. 첫 제안 뒤에도 기존 우선순위에 따라 여가·일거리와 자리 보정을 적용한다. 개인 행동은 `reserve`를 마칠 때 확정된다. 그 뒤에는 `Round.finish`에서 공동 활동만 바꾼다. 모든 기록을 끝까지 미루지는 않는다. 뒤 주민이 먼저 고른 주민의 자리와 기록을 볼 수 있도록 기존 처리 순서를 유지한다.
 
 ### 3.3 규칙 모듈과 우선순위
 
@@ -195,23 +190,36 @@ PR마다 같은 순서로 한다.
 
 ### PLAN-10 · 마무리
 
-- `_evaluate_all`을 지운다.
-- 새 행동을 더할 때 연결할 곳을 한 표로 모은다. 문구, 아이콘, 일지, 자세, 동작 검사, 추억 재연, 화면 갱신 중 빠진 곳이 있으면 테스트가 이름을 알려 준다. 눈사람(PLAY-03)은 파일 39개를 건드렸고, 재연과 화면 갱신의 누락이 리뷰에서 나왔다.
-- `AGENTS.md`와 PLAY 지시서의 "먼저 볼 곳"을 새 구조로 고친다.
+`_evaluate_all`을 삭제했다. `scripts/planner_map.py`는 현재 `decide.plan`과 규칙의 대입을 표시한다. 과거 기준 커밋을 비교할 때만 옛 함수도 찾는다.
+
+<a id="activity-links"></a>
+
+#### 새 행동 연결 검사
+
+| 연결할 곳 | 구현 기준 | 누락을 찾는 검사 |
+|---|---|---|
+| 행동·문구 | `planner/rules/`, `choice.py`, `planner/shared.py` → `resident-thought.js`, `strings.js` 양쪽 언어의 이름·생각·감정 | `test_activity_links.py`, `activity-links.test.mjs` |
+| 아이콘 | `activity-icons.js`에서 `hud-icons.js`의 아이콘을 지정한다. 기존 기본 아이콘은 테스트에서 구분한다 | `activity-links.test.mjs` |
+| 일지 | 행사별 `journal_resident_*` 문구와 `journal-filter.js`의 오늘 하이라이트. 혼자 하는 경우도 확인 | `activity-links.test.mjs` |
+| 자세·동작 | `scene/pose-table.js`, `motion-audit/scenes.mjs`의 주민·가구·단계. 전용 동작은 해당 동작 검사에 추가 | `activity-links.test.mjs`, `motion-coverage.test.mjs`, `motion-audit.test.mjs` |
+| 추억 재연 | `planner/round.py`의 `EVENTS`와 눈사람의 소품·짝·혼자 단계 → `memory-replay.js`의 `SHARED_STAGES` | `test_activity_links.py`, `memory-replay.test.mjs` |
+| 화면 갱신 | 주민 단계는 `resident-diff.js`, 행사 소품 변화는 `scene/state-signature.js`에 반영한다. 동작 장면에 실제로 달라지는 값을 넣는다 | `activity-links.test.mjs` |
+
+서버 검사는 규칙의 문자열 리터럴 제안, 여가·공동 활동 표와 등록된 행사를 출발점으로 삼는다. 동적으로 만든 이름이나 전용 표시 필드는 동작 장면과 개별 테스트를 함께 추가한다. 재연 검사는 `shared`의 앞 네 인자를 JSON 리터럴로 읽는다. 눈사람 2인 재연은 연속된 같은 단계를 한 번만 보여 준다.
 
 ## 5. 끝났다고 보는 기준
 
-| 항목 | 지금 | 목표 |
-|---|---:|---:|
-| 가장 긴 결정 함수 | 4,485줄 | 150줄 이하 |
-| `room_snapshot.py` | 7,609줄 | 1,500줄 이하 |
-| `_evaluate_all` | 있음 | 삭제 |
-| `update_plan` 조건 | 49곳 | 0곳 |
-| 결정한 뒤 행동을 바꾸는 단계 | 여러 곳(대입 29곳) | `joint` 한 단계 |
-| 화면을 한 번 읽을 때의 결정 횟수 | 2번(계획과 읽기) | 0~1번 |
-| 무작위 ID·시각으로 생기는 CI 실패 | 이틀에 PR 3개 | 0 |
+| 항목 | 시작 전 | 목표 | PLAN-10 결과 |
+|---|---:|---:|---|
+| 가장 긴 결정 함수 | 4,485줄 | 150줄 이하 | `planner/` 전체 최장 `tick.gather` 148줄. `decide.plan` 15줄 |
+| `room_snapshot.py` | 7,609줄 | 1,500줄 이하 | 852줄 |
+| `_evaluate_all` | 있음 | 삭제 | 제품 코드에서 삭제 |
+| `update_plan` 조건 | 49곳 | 0곳 | 0곳 |
+| 확정 후 행동 변경 | 대입 29곳 | `joint` 한 단계 | `Round.finish`의 공동 활동 한 단계 |
+| 화면 조회 시 결정 횟수 | 2번 | 0~1번 | 저장 계획 읽기 0번, 새 계획이 필요한 조회 1번. `test_stored_plan.py`로 확인 |
+| 무작위 ID·시각으로 생기는 CI 실패 | 이틀에 PR 3개 | 0 | PLAN-10 PR 검증 중 관측 0건. 병합 후 장기 관찰은 미실시 |
 
-줄 수만 맞추려고 함수를 잘게 자르지 않는다. 한 규칙을 고칠 때 다른 규칙 파일을 열지 않아도 되는지를 함께 본다.
+줄 수는 Python AST의 함수 시작부터 끝까지와 파일의 물리적 줄 수로 잰다. `test_planner_size.py`는 함수 150줄, 모듈 600줄, 스냅샷 1,500줄 상한을 검사한다. §8의 기존 결함과 실제 집 확인은 별도다.
 
 ## 6. 진행 방식
 
@@ -272,4 +280,4 @@ PR마다 같은 순서로 한다.
 | PLAN-10b | 완료 | [#353](https://github.com/eigger/hass-homelife/pull/353) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 주민별 일과·긴급도·선행 작업은 planner/turn.py, 여가·위생·잠자리·피난 방은 destination.py로 옮겼다. planner_map이 turn의 대입도 추적한다. 결정 함수 1,808 → 1,264줄. |
 | PLAN-10c | 완료 | [#354](https://github.com/eigger/hass-homelife/pull/354) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 첫 제안, 집안일·반려동물·목욕·항아리·창작·관심사 후보 적용을 planner/selection.py로 옮겼다. 덮어쓰기 전 읽지 않는 초기값을 삭제했다. 결정 함수 1,264 → 893줄. |
 | PLAN-10d | 완료 | [#355](https://github.com/eigger/hass-homelife/pull/355) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 기기·잠자리·조명·식사·욕실·전용 자리와 마지막 단계 기록을 planner/reservation.py로 옮겼다. 결정 함수 893 → 450줄. |
-| PLAN-10 | 미착수 | | | | |
+| PLAN-10e | 완료 | [#356](https://github.com/eigger/hass-homelife/pull/356) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 개인 기록과 표시, 공동 활동 참여 준비를 planner/finish.py로 옮기고 decide.plan에서 순서를 관리한다. 새 행동 연결 검사를 추가했다. 다음은 PLAY-04 사진 찍기. _evaluate_all 450줄 → 삭제. decide.plan 15줄, planner 최장 148줄, room_snapshot.py 852줄. |

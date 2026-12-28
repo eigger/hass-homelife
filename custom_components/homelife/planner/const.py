@@ -17,7 +17,7 @@ PET_BED = "pet_bed"
 
 # Plan ticks a sleeping pet may miss without starting its sleep over.
 BED_GAP = 3
-# A bowl with this much or less is filled up (see the bowls in room_snapshot.py).
+# A bowl with this much or less is filled up (see the bowls in round.py).
 BOWL_LOW = 95
 # A bath lasts one leisure turn, which is this many ticks.
 BATH_TICKS = 2

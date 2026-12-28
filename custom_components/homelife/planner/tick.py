@@ -29,7 +29,7 @@ from .const import (
 from .device_inputs import Readings, notice_context
 
 # A tank with no real state is seen to in TANK_TURNS turns of two plan slots in every
-# TANK_PERIOD turns (about twice a day, see the air objects in room_snapshot.py).
+# TANK_PERIOD turns (about twice a day).
 TANK_PERIOD = 400
 TANK_TURNS = 2
 

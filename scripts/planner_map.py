@@ -9,16 +9,15 @@ docs/RESIDENT-PLANNER-AGENT.md starts from this. Only the standard library is us
 
 import argparse
 import ast
-import io
-import tokenize
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = Path("custom_components/homelife")
-# The function that decides; the rules that move out of it live under PLANNER.
-DECIDER = (PACKAGE / "room_snapshot.py", "_evaluate_all")
+# compare_plans measures coverage on the base commit, including pre-PLAN-10 trees.
+LEGACY = (PACKAGE / "room_snapshot.py", "_evaluate_all")
 PLANNER = PACKAGE / "planner"
+DECIDER = (PLANNER / "decide.py", "plan")
 
 # Name set -> what it decides.
 SET_NAMES = {
@@ -171,8 +170,8 @@ def _functions(tree):
 
 
 def deciding_files(root):
-    """The files that decide: the big function's, and whatever has moved out of it."""
-    files = [root / DECIDER[0]]
+    """All planner files and the snapshot module for historical comparisons."""
+    files = [root / LEGACY[0]]
     files += sorted((root / PLANNER).rglob("*.py"))
     return [file for file in files if file.is_file()]
 
@@ -183,9 +182,9 @@ def sites(root=ROOT):
     for file in deciding_files(root):
         tree = ast.parse(file.read_text(encoding="utf-8"))
         path = str(file.relative_to(root))
-        if file == root / DECIDER[0]:
+        if file == root / LEGACY[0]:
             # Only the decision function of this file, not what else it holds.
-            tree = _functions(tree).get(DECIDER[1])
+            tree = _functions(tree).get(LEGACY[1])
             if tree is None:
                 continue
         _walk(tree, "", (), out, path)
@@ -193,45 +192,18 @@ def sites(root=ROOT):
 
 
 def sections(root=ROOT):
-    """(first line, last line, what it is) of the top level of the decision function.
-
-    Its member loop is opened, since nearly all of it is there.
-    """
-    file = root / DECIDER[0]
-    source = file.read_text(encoding="utf-8")
-    function = _functions(ast.parse(source)).get(DECIDER[1])
-    if function is None:
-        return []
-    comments = {
-        token.start[0]: token.string.lstrip("# ")
-        for token in tokenize.generate_tokens(io.StringIO(source).readline)
-        if token.type == tokenize.COMMENT
-    }
-
-    def label(node):
-        line = node.lineno - 1
-        said = []
-        while line in comments:
-            said.insert(0, comments[line])
-            line -= 1
-        return said[0] if said else None
-
+    """Show the stages in the order the planner runs them."""
+    file, name = DECIDER
+    function = _functions(ast.parse((root / file).read_text(encoding="utf-8")))[name]
     out = []
-
-    def add(body):
-        for node in body:
-            if isinstance(node, ast.For) and node.end_lineno - node.lineno > 300:
-                out.append((node.lineno, node.end_lineno, f"for {_short(node.target)}"))
-                add(node.body)
-                continue
-            said = label(node)
-            long = node.end_lineno - node.lineno >= 20
-            if said is None and not long and out:
-                out[-1] = (out[-1][0], node.end_lineno, out[-1][2])
-                continue
-            out.append((node.lineno, node.end_lineno, said or _short(node, 60)))
-
-    add(function.body)
+    for node in function.body:
+        if isinstance(node, ast.For):
+            out.append((node.lineno, node.end_lineno, f"for {_short(node.target)}"))
+            out.extend(
+                (step.lineno, step.end_lineno, _short(step)) for step in node.body
+            )
+        elif not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Constant):
+            out.append((node.lineno, node.end_lineno, _short(node)))
     return out
 
 

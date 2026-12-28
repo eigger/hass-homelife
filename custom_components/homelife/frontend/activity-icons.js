@@ -18,6 +18,11 @@ for (const [icon, activities] of Object.entries({
   for (const activity of activities.split(" ")) icons.set(activity, icon);
 }
 
+// An unmapped activity uses the default spark.
+export function activityIconName(activity) {
+  return icons.get(activity);
+}
+
 const duration = 1600;
 
 function hide(state) {
@@ -64,7 +69,7 @@ export function updateActivityIcons(activityIcons, renderer, time, stage, reduce
       const el = document.createElement("div");
       el.className = "activity-icon";
       el.setAttribute("aria-hidden", "true");
-      el.innerHTML = hudIcon(icons.get(activity) ?? "spark");
+      el.innerHTML = hudIcon(activityIconName(activity) ?? "spark");
       el.style.cssText = "position:absolute;top:0;left:0;z-index:5;pointer-events:none;"
         + "box-sizing:border-box;width:22px;height:22px;padding:2px;border:1px solid #8e7a5d;"
         + "border-radius:50%;background:#fff7e8;color:#352b22;box-shadow:0 4px 12px #12171377";

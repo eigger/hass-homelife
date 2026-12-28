@@ -128,7 +128,7 @@ def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
                 is not None
             )
         else:
-            # As _evaluate_all writes it for pets and robots.
+            # As the planner writes it for pets and robots.
             allowed = not full and (furniture != "sofa" or empty)
         nap = Choice("nap", "home", "it", furniture, NOW, NOW + TICK, NOW, NOW)
         assert (blocked(nap, who, home) is None) == allowed
