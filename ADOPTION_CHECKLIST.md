@@ -1,6 +1,6 @@
 # 공통 표준 적용 기록
 
-HomeLife는 `integration / ha` 프로필을 사용한다. 적용한 표준 버전과 예외는 [저장소 표준](STANDARDS.md)에서 확인한다. [공통 판정 기준](https://github.com/eigger/hass-repo-standards/blob/v1.3.3/docs/checklist.md)
+HomeLife는 `integration / ha` 프로필을 사용한다. 적용한 표준 버전과 예외는 [저장소 표준](STANDARDS.md)에서 확인한다. [공통 판정 기준](https://github.com/eigger/hass-repo-standards/blob/v1.4.0/docs/checklist.md)
 
 ## 최초 채택
 
