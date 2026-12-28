@@ -444,7 +444,10 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
       sel.addEventListener = () => {};
       const btn = makeElement("button");
       btn.addEventListener = () => {};
-      root.querySelector = (s) => (s === "canvas" ? canvas : s === "select" ? sel : btn);
+      const dialog = makeElement("dialog");
+      dialog.addEventListener = () => {};
+      dialog.querySelector = (s) => s === ".ok" ? btn : null;
+      root.querySelector = (s) => (s === "canvas" ? canvas : s === "select" ? sel : s === ".control-confirm" ? dialog : btn);
       this.shadowRoot = root;
       return root;
     };
