@@ -13,6 +13,7 @@ import { SceneInteractionMethods } from "./scene/interaction.js";
 import { SceneCameraRenderMethods } from "./scene/camera-render.js";
 import { SceneClimateMethods } from "./scene/climate-rugs.js";
 import { setClaySssLight } from "./scene/clay-residents.js";
+import { installPcssShadow } from "./scene/pcss-shadow.js";
 import { installMixin } from "./class-mixin.js";
 export { weatherScene } from "./scene/environment.js";
 
@@ -22,10 +23,14 @@ const SHADOW_SIZES = { low: 1024, balanced: 1024, high: 2048 };
 const ANISOTROPY_LEVELS = { low: 1, balanced: 4, high: 8 };
 
 export class Diorama3DRenderer {
-  constructor(canvas) {
+  constructor(canvas, options = {}) {
+    installPcssShadow();
     this.canvas = canvas;
     this.autoCutaway = true;
     this.quality = "balanced";
+    this.allowPostProcess = options.allowPostProcess !== false;
+    this.tiltShift = false;
+    this.postProcess = null;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
@@ -399,8 +404,14 @@ export class Diorama3DRenderer {
   rebuildEnvironment() {
     this.outlineMask?.dispose();
     this.outlineMask = null;
+    this.postProcess?.dispose();
+    this.postProcess = null;
     this._buildStudioEnvironment();
     this.setWeather(this.weather);
+  }
+
+  setTiltShift(enabled) {
+    this.tiltShift = Boolean(enabled);
   }
 
   _assignPracticalLightPool() {
@@ -433,9 +444,22 @@ export class Diorama3DRenderer {
     this.quality = ["low", "balanced", "high"].includes(quality) ? quality : "balanced";
     const ratio = { low: 1, balanced: 1.5, high: 2 }[this.quality];
     const maxRatio = Math.min(window.devicePixelRatio || 1, ratio);
-    this.resolution = this.quality === "balanced" && maxRatio > 1 ? new BalancedResolution(maxRatio) : null;
+    this.resolution = this.quality === "high" && (this.allowPostProcess || maxRatio > 1)
+      ? new BalancedResolution(maxRatio, {
+        minRatio: 1,
+        postScale: this.allowPostProcess ? 0.75 : 1,
+        minPostScale: this.allowPostProcess ? 0.5 : 1,
+      })
+      : this.quality === "balanced" && maxRatio > 1
+        ? new BalancedResolution(maxRatio)
+        : null;
     this.renderer.setPixelRatio(maxRatio);
     this.renderer.shadowMap.enabled = this.quality !== "low";
+    this.dirLight.shadow.radius = this.quality === "high" ? 3.5 : 1.0;
+    if (this.quality !== "high" || !this.allowPostProcess) {
+      this.postProcess?.dispose();
+      this.postProcess = null;
+    }
     if (this.studioGround) this.studioGround.visible = this.quality !== "low";
     const shadowSize = SHADOW_SIZES[this.quality] ?? 1024;
     if (this.dirLight.shadow.mapSize.x !== shadowSize) {

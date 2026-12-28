@@ -268,7 +268,7 @@ export class HomeLifeCard extends HTMLElement {
     if (!this.active() || this.contextLost || this.rendererFailed || !this.room?.apartment) return;
     if (!this.renderer) {
       try {
-        this.renderer = new Diorama3DRenderer(this.canvas);
+        this.renderer = new Diorama3DRenderer(this.canvas, { allowPostProcess: false });
         this._unsubAssetProgress?.();
         this._unsubAssetProgress = this.renderer.onAssetProgress?.(() => {
           this.updateLoadingProgress();

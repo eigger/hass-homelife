@@ -46,9 +46,13 @@ export function shadowRefreshDue({ moving, wasMoving, enabled }) {
 // Measure delivered frames only during continuous motion. One slow shader
 // compile or a pause between interactions must not lower the resolution.
 export class BalancedResolution {
-  constructor(maxRatio) {
+  constructor(maxRatio, { minRatio = 1, postScale = 1, minPostScale = postScale } = {}) {
     this.max = maxRatio;
+    this.minRatio = minRatio;
     this.ratio = maxRatio;
+    this.maxPostScale = postScale;
+    this.minPostScale = minPostScale;
+    this.postScale = postScale;
     this.reset();
   }
 
@@ -59,7 +63,9 @@ export class BalancedResolution {
 
   restore() {
     if (this.prev != null) this.reset();
-    if (this.ratio === this.max) return;
+    const changed = this.ratio !== this.max || this.postScale !== this.maxPostScale;
+    this.postScale = this.maxPostScale;
+    if (this.ratio === this.max) return changed ? this.max : undefined;
     this.ratio = this.max;
     return this.max;
   }
@@ -79,11 +85,29 @@ export class BalancedResolution {
     this.frames = this.elapsed = 0;
     this.slow = fps < 26 ? this.slow + 1 : 0;
     this.fast = fps >= 29 ? this.fast + 1 : 0;
-    const next = this.slow >= 2 ? Math.max(1, this.ratio - 0.25)
-      : this.fast >= 8 ? Math.min(this.max, this.ratio + 0.25) : this.ratio;
-    if (next === this.ratio) return;
-    this.ratio = next;
-    this.reset();
-    return next;
+    if (this.slow >= 2) {
+      if (this.postScale > this.minPostScale) {
+        this.postScale = Math.max(this.minPostScale, this.postScale - 0.25);
+        this.reset();
+        return this.ratio;
+      }
+      const next = Math.max(this.minRatio, this.ratio - 0.25);
+      if (next === this.ratio) return;
+      this.ratio = next;
+      this.reset();
+      return next;
+    }
+    if (this.fast >= 8) {
+      if (this.ratio < this.max) {
+        this.ratio = Math.min(this.max, this.ratio + 0.25);
+        this.reset();
+        return this.ratio;
+      }
+      if (this.postScale < this.maxPostScale) {
+        this.postScale = Math.min(this.maxPostScale, this.postScale + 0.25);
+        this.reset();
+        return this.ratio;
+      }
+    }
   }
 }

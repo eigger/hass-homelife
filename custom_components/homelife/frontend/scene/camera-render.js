@@ -24,6 +24,7 @@ import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion, walkSag, walkBounceScale, secondaryLag, idleBreath } from "../character-motion.js";
 import { setClaySssLight } from "./clay-residents.js";
 import { updateWind } from "./wind-shader.js";
+import { DioramaPostProcess } from "./post-process.js";
 import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
@@ -742,7 +743,15 @@ export class SceneCameraRenderMethods {
     setClaySssLight(this.dirLight?.position, this.quality === "low" ? 0 : this.quality === "high" ? 1 : 0.85);
     updateWind(dt, animateMotion, this.quality);
     this.climate?.animate(now, animateMotion);
-    this.renderer.render(this.scene, this.camera);
+    let rendered = false;
+    if (this.quality === "high" && this.allowPostProcess) {
+      this.postProcess ??= new DioramaPostProcess(this.renderer);
+      rendered = this.postProcess.render(this, {
+        tiltShift: Boolean(this.tiltShift && !this.editMode),
+        aoScale: this.resolution?.postScale ?? 0.75,
+      });
+    }
+    if (!rendered) this.renderer.render(this.scene, this.camera);
     drawOutline(this);
   }
 
@@ -752,6 +761,8 @@ export class SceneCameraRenderMethods {
     this._disposed = true;
     this.outlineMask?.dispose();
     this.outlineBox?.dispose();
+    this.postProcess?.dispose();
+    this.postProcess = null;
     this._lastRoom = null;
     this.setClimate?.(null);
     if (this.dirLight?.shadow?.map) {
