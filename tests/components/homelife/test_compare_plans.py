@@ -61,6 +61,20 @@ def test_the_map_follows_a_resident_turn(tmp_path):
     }
 
 
+def test_map_cli_reads_older_trees(tmp_path, capsys):
+    root = _tree(tmp_path, SOURCE)
+    planner_map.main(["--root", str(root)])
+    assert "## sections of _evaluate_all" in capsys.readouterr().out
+    # During migration decide.py held only the rule dispatcher.
+    folder = root / planner_map.PLANNER
+    folder.mkdir()
+    (folder / "decide.py").write_text("def first(): pass")
+    planner_map.main(["--root", str(root)])
+    output = capsys.readouterr().out
+    assert "## sections of _evaluate_all" in output
+    assert "for member" in output
+
+
 def test_the_map_reads_the_real_decision_function():
     kinds = [site.kind for site in planner_map.sites()]
     assert kinds.count("activity") > 40

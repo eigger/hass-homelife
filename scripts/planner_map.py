@@ -191,10 +191,21 @@ def sites(root=ROOT):
     return sorted(set(out), key=lambda s: (s.path, s.line, s.kind))
 
 
+def _entry(root):
+    """Find the planning entry point even in trees predating decide.plan."""
+    for file, name in (DECIDER, LEGACY):
+        path = root / file
+        if path.is_file():
+            functions = _functions(ast.parse(path.read_text(encoding="utf-8")))
+            if name in functions:
+                return functions[name]
+    return None
+
+
 def sections(root=ROOT):
     """Show the stages in the order the planner runs them."""
-    file, name = DECIDER
-    function = _functions(ast.parse((root / file).read_text(encoding="utf-8")))[name]
+    if (function := _entry(root)) is None:
+        return []
     out = []
     for node in function.body:
         if isinstance(node, ast.For):
@@ -219,7 +230,8 @@ def main(argv=None):
     if args.activity:
         found = [s for s in found if args.activity in s.words]
     elif not args.sites and not args.state:
-        print(f"## sections of {DECIDER[1]}")
+        if entry := _entry(args.root):
+            print(f"## sections of {entry.name}")
         for first, last, what in sections(args.root):
             print(f"{first}-{last}  {what[:SHOWN]}")
     wanted = {"state"} if args.state else {"activity", "room", "furniture"}

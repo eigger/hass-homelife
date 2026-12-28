@@ -19,13 +19,27 @@ function translated(key) {
   for (const [lang, copy] of Object.entries(messages)) assert.ok(copy[key]?.trim(), `strings.js: ${lang}.${key}`);
 }
 
+const activityKey = (member) => residentActivityKey(member).replace(/^place_(.+)_rug$/, "$1").replace(/^act_/, "");
+
+// Most thoughts use the displayed activity key. Only these scenes share another
+// thought, so a missing branch returning the generic resting thought fails.
+const thoughtKeys = {
+  rest: "resting", sit: "resting", toilet_wait: "resting", create: "resting", admire: "resting",
+  cold_rest: "resting", hot_rest: "resting", tired_rest: "resting",
+  sleep: "sleepy", nap: "sleepy", doze: "sleepy", read: "reading", play: "playing",
+  computer: "computer_type", coffee: "coffee_brew", mirror: "mirror_brush", wash: "wash_hands",
+  toilet_flush: "toilet", meal_eat: "snack", cook: "cooking", cook_hob: "cooking",
+  meal_induction: "cooking", meal_rice_cooker: "cooking", meal_oven: "cooking", meal_toaster: "cooking",
+  meal_microwave: "cooking", meal_fruit_basket: "cooking", meal_kimchi_fridge: "cooking",
+};
+
 test("every named activity has a scene, and a scene shows what it names", () => {
   for (const key of keys) translated(`act_${key}`);
   const covered = new Set(scenes.flatMap((one) => one.keys));
   assert.deepEqual(keys.filter((key) => !covered.has(key) && !NO_BODY.includes(key)), [], "add a scene to motion-audit/scenes.mjs");
   for (const key of [...covered, ...NO_BODY]) assert.ok(keys.includes(key), `${key} is still an activity`);
   for (const one of scenes) {
-    const shown = sceneResidents(one, one.kinds[0], true).map((member) => residentActivityKey(member).replace(/^place_(.+)_rug$/, "$1").replace(/^act_/, ""));
+    const shown = sceneResidents(one, one.kinds[0], true).map(activityKey);
     assert.ok(shown.includes(one.keys[0]) && shown.every((key) => one.keys.includes(key)), `${one.id} shows ${shown}`);
   }
 });
@@ -33,7 +47,9 @@ test("every named activity has a scene, and a scene shows what it names", () => 
 test("each scene has a thought and changing a step refreshes the resident", () => {
   for (const scene of scenes) {
     for (const member of sceneResidents(scene, scene.kinds[0], true)) {
+      const key = activityKey(member);
       const thought = residentThought(member);
+      assert.equal(thought, thoughtKeys[key] ?? key, `resident-thought.js: ${scene.id} ${key}`);
       translated(`thought_${thought}`);
       translated(`emotion_${thought}`);
       const pose = residentVisual(member).pose;
