@@ -8,7 +8,6 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.homelife.const import DOMAIN
-from custom_components.homelife.room_snapshot import EVENTS
 
 LIGHT = "light.study"
 
@@ -53,6 +52,8 @@ def preview(runtime, now, lit_rooms, **kwargs):
 
     The home itself keeps its records and its stored plan.
     """
+    from custom_components.homelife.planner.round import EVENTS
+
     memo = {id(runtime.hass): runtime.hass, id(runtime.store): MagicMock()}
     memo.update({id(event): event for event in EVENTS})
     clone = object.__new__(type(runtime))

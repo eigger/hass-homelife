@@ -2,7 +2,8 @@
 
 import pytest
 
-from custom_components.homelife import room_snapshot, routine
+from custom_components.homelife import routine
+from custom_components.homelife.planner import round as planning_round
 from custom_components.homelife.planner import tick
 
 from .choice_engine import _place
@@ -53,7 +54,7 @@ def _brew(hass, monkeypatch):
     rooms = {"home": ("coffee_machine",), "away": ("chair",)}
     start = _at(12)
     runtime = _home(hass, [_person("a", energy=80)], rooms, start)
-    monkeypatch.setattr(room_snapshot, "resident_room", lambda *args: "home")
+    monkeypatch.setattr(planning_round, "resident_room", lambda *args: "home")
     for step in range(40):
         now = start + step * TICK
         [view] = runtime._evaluate_residents(now, set(rooms))
@@ -64,7 +65,7 @@ def _brew(hass, monkeypatch):
 
 def test_sip_stays_in_the_brew_room_for_one_tick(hass, monkeypatch):
     runtime, now = _brew(hass, monkeypatch)
-    monkeypatch.setattr(room_snapshot, "resident_room", lambda *args: "away")
+    monkeypatch.setattr(planning_round, "resident_room", lambda *args: "away")
     rooms = {"home", "away"}
     for plan, seconds in [(False, 0), (True, 0), (False, 30), (True, 30)]:
         [view] = evaluate(runtime, now + TICK + seconds, rooms, plan=plan)

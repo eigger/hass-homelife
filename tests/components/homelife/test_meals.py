@@ -208,7 +208,7 @@ def test_a_meal_is_finished_after_the_room_visit_ends(hass, monkeypatch):
     runtime = _home(hass, [hungry("a")], {"home": KITCHEN, "other": ["rug"]})
     visit = {"room": "home"}
     monkeypatch.setattr(
-        "custom_components.homelife.room_snapshot.resident_room",
+        "custom_components.homelife.planner.round.resident_room",
         lambda member, space_ids, now: visit["room"],
     )
     start = _at(12)
@@ -304,7 +304,7 @@ def test_a_meal_is_had_where_the_food_is(hass, monkeypatch):
     rooms = {"home": ["rug"], "other": KITCHEN}
     runtime = _home(hass, [hungry("a")], rooms)
     monkeypatch.setattr(
-        "custom_components.homelife.room_snapshot.resident_room",
+        "custom_components.homelife.planner.round.resident_room",
         lambda member, space_ids, now: "home",
     )
     _shelve(runtime.apartment, 1)
