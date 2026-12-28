@@ -37,6 +37,7 @@ class Who:
     help_robot: Any = None
     routine: str | None = None
     machine: Any = None
+    has_pick: bool = False
 
 
 @dataclass(frozen=True, slots=True)

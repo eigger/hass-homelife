@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from .proposal import Proposal, SeatsView, Who
-from .rules import comfort, devices, fixed, hygiene, meals, sleep, urgent
+from .rules import comfort, devices, fixed, hobbies, hygiene, meals, sleep, urgent
 from .tick import Tick
 
 # The only place the priority is written. What no rule here answers is still
@@ -30,6 +30,7 @@ RULES = (
     devices.notice,
     devices.shared_event,
     devices.ambient,
+    hobbies.library_book,
 )
 
 
