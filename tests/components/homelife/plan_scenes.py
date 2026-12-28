@@ -208,6 +208,83 @@ def _shared_counter():
     return Scene("shared-counter", 0.02, play)
 
 
+def _joint():
+    """Friends share successive 53-tick windows. A pet can join idle turns."""
+
+    def play(hass, monkeypatch, move, record):
+        start = _at(10)
+
+        def build():
+            people = [
+                ResidentMember(
+                    w, w, "person_cozy", "home", energy=95, hunger=95, fun=95
+                )
+                for w in ("a", "b")
+            ]
+            a, b = people
+            a.affinity[b.id] = b.affinity[a.id] = 4000
+            people.append(
+                ResidentMember(
+                    "cat", "cat", "cat", "home", energy=95, hunger=95, fun=95
+                )
+            )
+            runtime = _home(
+                hass,
+                people,
+                {
+                    "home": (
+                        "tea_table",
+                        "board_game",
+                        "floor_table",
+                        "photo_booth",
+                        "home_theater",
+                        "sofa",
+                        "cat_wand",
+                        "pet_ball",
+                    )
+                },
+                start,
+            )
+            for i, item in enumerate(runtime.apartment.furniture.values()):
+                item.x, item.y = 15 + 23 * (i % 4), 20 + 30 * (i // 4)
+            return runtime
+
+        _ticks(Home(build, move, record, start), start, 106)
+
+    return Scene("joint", 0.5, play)
+
+
+def _bird():
+    """Offer the same window visit as test_bird_watchers_and_feather."""
+
+    def play(hass, monkeypatch, move, record):
+        from custom_components.homelife.room import RoomRuntime
+        from custom_components.homelife.room_onboarding import OnboardingStep
+
+        from .test_world_events import WINDOW, bird_home, local
+
+        now = local() + 1080
+
+        def build():
+            runtime = RoomRuntime(hass)
+            runtime.onboarding.state = OnboardingStep.DONE
+            apartment = runtime.apartment
+            apartment.furniture.clear()
+            apartment.openings = {WINDOW: apartment.openings[WINDOW]}
+            apartment.residents["cat"] = ResidentMember("cat", "Cat", "cat", "home")
+            runtime.world_id, _ = bird_home(apartment, now)
+            return runtime
+
+        home = Home(build, move, record, now)
+        home.tick(now)
+        visit = home.runtime.events.active[0]
+        home.tick(visit.transition)
+        home.tick(visit.ends)
+        home.close()
+
+    return Scene("bird", 0.02, play)
+
+
 def _refuge(hour, bed, *, ticks=50):
     """The flights of ``test_choice_refuge_matrix`` from one hour and bed."""
 
@@ -291,6 +368,8 @@ def scenes(*, quick=False):
     ]
     if quick:
         return [
+            _joint(),
+            _bird(),
             *(_engine(*combo, ticks=120) for combo in combos[::17]),
             _engine(*combos[-1], ticks=240, restart_every=50),
             _refuge(HOURS[0], BEDS[0], ticks=12),
@@ -298,6 +377,8 @@ def scenes(*, quick=False):
         ]
     return [
         _shared_counter(),
+        _joint(),
+        _bird(),
         *(_engine(*combo) for combo in combos),
         # A restart every couple of hours; every seventh home takes all households.
         *(_engine(*combo, restart_every=131) for combo in combos[::7]),
