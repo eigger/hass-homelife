@@ -10,7 +10,7 @@ from custom_components.homelife import creativity, kimjang
 from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.planner.rules.hobbies import HUMAN_LEISURE_SCHEDULE
 from custom_components.homelife.planner.seats import SEAT_COUNTS
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.shared import (
     SHARED_WINDOWS,
 )
 

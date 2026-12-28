@@ -2,10 +2,11 @@
 
 import pytest
 
-from custom_components.homelife import kimjang, pyeongsang, room_snapshot, yutnori
+from custom_components.homelife import kimjang, pyeongsang, yutnori
 from custom_components.homelife.holidays import HOLIDAYS
+from custom_components.homelife.planner import shared
 from custom_components.homelife.planner.seats import SEAT_COUNTS
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.shared import (
     FLOOR_MEALS,
     FLOOR_TIDY,
     SHARED_WINDOWS,
@@ -223,7 +224,7 @@ def test_a_home_without_one_is_as_before(hass, monkeypatch):
         now = at() + n * TICK
         after = _evaluate(new, now, update_plan=True)
         with monkeypatch.context() as patch:
-            patch.setattr(room_snapshot, "SHARED_WINDOWS", windows)
+            patch.setattr(shared, "SHARED_WINDOWS", windows)
             assert _evaluate(old, now, update_plan=True) == after
 
 

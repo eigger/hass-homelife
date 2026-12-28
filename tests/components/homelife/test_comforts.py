@@ -12,7 +12,8 @@ from custom_components.homelife import (
     together,
 )
 from custom_components.homelife.planner.seats import SEAT_COUNTS
-from custom_components.homelife.room_snapshot import EVENTS, SHARED_WINDOWS
+from custom_components.homelife.planner.shared import SHARED_WINDOWS
+from custom_components.homelife.room_snapshot import EVENTS
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
 from .test_pet_bed import TICK, _evaluate, _person

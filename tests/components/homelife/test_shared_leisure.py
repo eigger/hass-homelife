@@ -6,7 +6,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.planner.seats import SEAT_COUNTS
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.shared import (
     SHARED_STEPS,
     SHARED_WINDOWS,
     SOLO_STEPS,
