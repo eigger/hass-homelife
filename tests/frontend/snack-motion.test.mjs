@@ -74,3 +74,38 @@ test("the remote is put by while a snack is in the hand", () => {
   assert.ok(stage.infos()[0].group.userData.rig.remote.visible, "the scene has a remote to hide");
   stage.dispose();
 });
+
+// Every state the screen may be in when the server starts a gift: it is seen all the way, where
+// the resident is.
+const WALKERS = [["cookie", "person_casual"], ["battery", "robot"], ["mori", "mori"], ["pet", "cat"]];
+for (const [id, kind] of WALKERS) {
+  for (const [state, picked, motion] of [
+    ["on the way", false, true], ["picked on the way", true, true], ["picked on the way without motion", true, false],
+  ]) {
+    test(`a ${kind} ${state} stops and takes the snack`, () => {
+      const stage = createStage(scene(id), kind);
+      stage.plan(false, { x: 15 });
+      stage.step();
+      stage.plan(false, { x: 85 });
+      for (let i = 0; i < 30; i++) stage.step();
+      const info = stage.infos()[0];
+      assert.ok(info.walk, "on the way");
+      if (picked) stage.ctx.focusResident("p", () => {});
+      stage.plan(true, { x: 85 });
+      const from = info.group.position.clone();
+      const length = stage.residents[0].snack.until - stage.residents[0].snack.at;
+      let seen = 0, frames = 0;
+      for (let i = 1; i < length / FRAME - 1; i++, frames++) {
+        stage.step(motion);
+        seen += Boolean(info.group.userData.rig.snackProp);
+      }
+      assert.equal(seen, frames);
+      assert.ok(info.group.position.distanceTo(from) < 0.01, "stayed where it was taken");
+      if (picked) stage.ctx.focusResident(null);
+      for (let i = 0; i < 60; i++) stage.step();
+      assert.ok(!info.group.userData.rig.snackProp);
+      assert.ok(info.group.position.distanceTo(from) > 0.05, "went on");
+      stage.dispose();
+    });
+  }
+}

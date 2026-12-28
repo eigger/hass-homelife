@@ -213,11 +213,18 @@ function react(rig, shot, age, length) {
   }
 }
 
+// Somebody on the way stops where they are to take it, on every screen alike. Getting off a
+// seat is finished first.
+export function snackHolds(info, time) {
+  const shot = info.snack;
+  return Boolean(info.walk && !info.stepDown && !info.seatMove && shot && time >= shot.at && time < shot.until);
+}
+
 export function applySnack(ctx, info, time, motion) {
   const shot = info.snack, rig = info.group.userData.rig;
   if (!rig) return false;
   const length = shot ? shot.until - shot.at : 0, since = shot ? time - shot.at : -1;
-  if (!shot || !(since >= 0 && since < length) || info.sleeping || info.walk || info.seatMove ||
+  if (!shot || !(since >= 0 && since < length) || info.sleeping || (info.walk && !info.held) || info.seatMove ||
       info.arrivalPose || info.arrivalTurning || rig.talking || rig.prop || rig.book || rig.instrument || rig.weights) {
     removeSnack(rig);
     return false;

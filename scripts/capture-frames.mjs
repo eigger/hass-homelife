@@ -133,8 +133,10 @@ async function sheet({ scene, kind }) {
   await page.waitForTimeout(1000);
 
   const photo = scene.extra.photo === true;
-  const work = photo ? 3.75 : WORK;
-  const tail = photo ? (scene.extra.next ? 3.5 : 1.5) : AFTER;
+  // A snack is broken off while it is still being eaten.
+  const snack = scene.extra.snack === true;
+  const work = photo ? 3.75 : snack ? 7 : WORK;
+  const tail = photo ? (scene.extra.next ? 3.5 : 1.5) : snack ? 2 : AFTER;
   const times = [];
   for (let at = -BEFORE; at <= work + tail + 1e-9; at += STEP) times.push(at);
   const png = await page.evaluate(({ times, staged, cell, columns, step, work, title, extra, photo }) => {
