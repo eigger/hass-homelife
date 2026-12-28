@@ -4,25 +4,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
-import { residentActivityKey } from "../../custom_components/homelife/frontend/resident-thought.js";
-import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { audit } from "./motion-audit/audit.mjs";
 import { partsOf } from "./motion-audit/checks.mjs";
 import { baselineCases, compare } from "./motion-audit/report.mjs";
-import { NO_BODY, sceneResidents, scenes } from "./motion-audit/scenes.mjs";
+import { scenes } from "./motion-audit/scenes.mjs";
 
 const scene = (id) => scenes.find((one) => one.id === id);
-
-test("every named activity has a scene, and a scene shows what it names", () => {
-  const keys = Object.keys(messages.en).filter((key) => key.startsWith("act_")).map((key) => key.slice(4));
-  const covered = new Set(scenes.flatMap((one) => one.keys));
-  assert.deepEqual(keys.filter((key) => !covered.has(key) && !NO_BODY.includes(key)), [], "add a scene to motion-audit/scenes.mjs");
-  for (const key of [...covered, ...NO_BODY]) assert.ok(keys.includes(key), `${key} is still an activity`);
-  for (const one of scenes) {
-    const shown = sceneResidents(one, one.kinds[0], true).map((member) => residentActivityKey(member).replace(/^place_(.+)_rug$/, "$1").replace(/^act_/, ""));
-    assert.ok(shown.includes(one.keys[0]) && shown.every((key) => one.keys.includes(key)), `${one.id} shows ${shown}`);
-  }
-});
 
 test("the list of known faults names only scenes and kinds there are", () => {
   const names = new Set(scenes.flatMap((one) => one.kinds.map((kind) => `${one.id}/${kind}`)));

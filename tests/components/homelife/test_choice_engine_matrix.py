@@ -93,9 +93,9 @@ def test_a_chore_dropped_after_a_tick_is_caught(hass, monkeypatch):
 def test_a_shuttled_sleeper_is_caught(hass, monkeypatch):
     # Utility rooms no longer receive ordinary visits. Inject the defect
     # directly into the output instead of relying on a visit to wake a pet.
-    from custom_components.homelife.room_snapshot import SnapshotMixin
+    from custom_components.homelife.planner import decide
 
-    evaluate = SnapshotMixin._evaluate_all
+    evaluate = decide.plan
 
     def shuttle(self, now, lit, **kwargs):
         views = evaluate(self, now, lit, **kwargs)
@@ -105,7 +105,7 @@ def test_a_shuttled_sleeper_is_caught(hass, monkeypatch):
                     view["current_room_id"] = "util"
         return views
 
-    monkeypatch.setattr(SnapshotMixin, "_evaluate_all", shuttle)
+    monkeypatch.setattr(decide, "plan", shuttle)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert "moved_sleeper" in found
 
@@ -140,9 +140,9 @@ def test_a_night_awake_is_caught(hass, monkeypatch):
 
 def test_a_pet_woken_and_taken_elsewhere_is_caught(hass, monkeypatch):
     """It is never asleep on two ticks in a row, so no sleeper is seen to move."""
-    from custom_components.homelife.room_snapshot import SnapshotMixin
+    from custom_components.homelife.planner import decide
 
-    evaluate = SnapshotMixin._evaluate_all
+    evaluate = decide.plan
 
     def roused(self, now, lit, **kwargs):
         views = evaluate(self, now, lit, **kwargs)
@@ -152,7 +152,7 @@ def test_a_pet_woken_and_taken_elsewhere_is_caught(hass, monkeypatch):
                     view.update(activity="play", current_room_id="util")
         return views
 
-    monkeypatch.setattr(SnapshotMixin, "_evaluate_all", roused)
+    monkeypatch.setattr(decide, "plan", roused)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert {"woken_away", "short_sleep"} <= found.keys()
 

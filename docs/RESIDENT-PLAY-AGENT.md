@@ -66,7 +66,9 @@
 | 사용자의 즉시 상호작용 | `room_residents.py`의 `async_interact_resident`, `async_throw_ball`, `websocket.py` |
 | 화면에만 보이는 짧은 반응 | `looks.py`의 선정과 표시 순서 |
 | 집 전체 사건과 하루 상한 | `world_events.py`, `visitors.py`, `nest.py` |
-| 단계가 있는 공동 행사 | `christmas.py`, `comforts.py`, `room_snapshot.py`의 공동 여가, `_finish_event` |
+| 개인 행동과 자리 | `planner/decide.py`의 `plan`·`RULES`, `rules/`, `selection.py`, `reservation.py` |
+| 단계가 있는 공동 행사 | `planner/round.py`의 `EVENTS`, `joint.py`의 `open_to_joint`·`gathering`·`social`, `shared.py`, `joint_events.py`, `room_residents.py`의 `_finish_event` |
+| 새 행동 연결 | [PLAN 연결 검사 표](RESIDENT-PLANNER-DESIGN.md#activity-links), `test_activity_links.py`, `activity-links.test.mjs` |
 | 행사 때만 놓이는 소품 | `event_props.py` |
 | 창작 분야와 작품 | `creativity.py`의 `FIELDS`·`TASKS`·`restore`, `together.py`, `work-art.js`, 음악을 더한 [P6](RESIDENT-GROWTH-DESIGN.md#p6-music) |
 | 마당 | `yard.py`, `yard_life.py` |
@@ -77,7 +79,7 @@
 
 ### 로직
 
-- 순수 규칙은 별도 모듈에 두고 `room_snapshot.py`에는 연결만 더한다.
+- 개인 행동은 `planner/rules/`에서 제안하고 공동 활동은 `planner/joint.py`에서 확정한다. `room_snapshot.py`의 읽기 경로에서 다시 결정하지 않는다.
 - 읽기는 상태를 바꾸지 않는다. 선정, 횟수 증가, 기록은 서버의 정상 틱이나 사용자 명령에서만 한다.
 - 난수는 주민·날짜·순번에서 만든 고정 값으로 새로 뽑는다. 기존 기능의 추첨 순서와 비중을 바꾸지 않는다.
 - 자리는 기존 좌석·바닥 점유에 등록하고 모든 종료 경로에서 푼다.

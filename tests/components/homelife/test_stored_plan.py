@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import room
+from custom_components.homelife.planner import decide
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 
@@ -26,21 +27,21 @@ def _views(runtime, now):
     return runtime._resident_members_snapshot(now, runtime._lit_rooms())
 
 
-def _count_decisions(runtime, monkeypatch):
+def _count_decisions(monkeypatch):
     calls = []
-    decide = runtime._evaluate_all
+    plan = decide.plan
 
-    def counted(*args, **kwargs):
-        calls.append(args[0])
-        return decide(*args, **kwargs)
+    def counted(home, now, *args, **kwargs):
+        calls.append(now)
+        return plan(home, now, *args, **kwargs)
 
-    monkeypatch.setattr(runtime, "_evaluate_all", counted)
+    monkeypatch.setattr(decide, "plan", counted)
     return calls
 
 
 def test_a_snapshot_decides_once(hass, monkeypatch):
     runtime, now = _runtime(hass, monkeypatch)
-    calls = _count_decisions(runtime, monkeypatch)
+    calls = _count_decisions(monkeypatch)
     _views(runtime, now)
     assert calls == [now]
 
@@ -50,7 +51,7 @@ def test_reading_the_stored_plan_changes_nothing(hass, monkeypatch):
     runtime._advance_world(now)
     saved = runtime._storage_data()
     first = runtime._read_plan(now)
-    calls = _count_decisions(runtime, monkeypatch)
+    calls = _count_decisions(monkeypatch)
     assert runtime._read_plan(now) == first
     assert runtime._read_plan(now + 30) == first
     assert not calls

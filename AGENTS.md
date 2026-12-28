@@ -11,6 +11,11 @@
 - 작업 ID와 코드 심볼로 필요한 구간부터 찾는다. 이미 확인한 내용은 재사용하고, 변경되었거나 판단에 필요한 부분만 다시 읽는다.
 - 요청 범위 안에서 공통 코드가 많은 기능을 묶어 구현한다. 기존 구조와 테스트 도구를 재사용하고 관련 없는 리팩터링은 피한다.
 
+## 주민 행동 개발
+
+- `custom_components/homelife/planner/decide.py`의 `plan`에서 순서를 확인한다. 제안은 `rules/`에서 만들고, 개인 행동을 확정한 뒤에는 `joint.py`에서만 공동 활동으로 바꾼다. 화면 읽기는 저장된 계획을 사용한다.
+- 새 행동은 [연결 검사 표](docs/RESIDENT-PLANNER-DESIGN.md#activity-links)에 따라 서버 규칙, 문구·아이콘, 일지, 자세·동작 장면, 재연, 화면 갱신을 확인한다. `tests/components/homelife/test_activity_links.py`와 `tests/frontend/activity-links.test.mjs`를 먼저 실행한다.
+
 ## 세션 및 컨텍스트 관리
 
 - 한 세션에서는 서로 관련된 기능을 묶어 구현하고 오류 수정과 테스트까지 마친다. 독립적인 대규모 기능을 시작할 때는 새 세션을 권장한다.
