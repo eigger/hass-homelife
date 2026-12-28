@@ -264,4 +264,5 @@ PR마다 같은 순서로 한다.
 | PLAN-06b | 완료 | [#344](https://github.com/eigger/hass-homelife/pull/344) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | `planner/hygiene_clock.py`에 개인별 시각과 단계, `planner/rules/hygiene.py`에 화장실·세면·거울의 방과 자리, 목욕·샤워와 다음 틱 수건 판단을 옮겼다. 결정 함수 3,411 → 3,040줄 |
 | PLAN-07a | 완료 | [#345](https://github.com/eigger/hass-homelife/pull/345) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 전체 이동량이 600줄을 넘어 기기와 집안일로 분리했다. 마중·가전·알림·청소기·기기 반응은 `rules/devices.py`, 입력 조회는 `device_inputs.py`로 옮겼다. 결정 함수 3,040 → 2,951줄 |
 | PLAN-07b | 완료 | [#346](https://github.com/eigger/hass-homelife/pull/346) | 빠른 비교 16장면 2,440틱과 배터리 장면 600틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | `rules/chores.py`에 설비 방 복귀, 집안일 방문·이어 하기, 급식·가습기, 장독 덮기와 경합 판정을 옮겼다. 결정 함수 2,951 → 2,828줄 |
-| PLAN-08~10 | 미착수 | | | | |
+| PLAN-08a | 완료 | [#347](https://github.com/eigger/hass-homelife/pull/347) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 이동량이 600줄을 넘어 두 PR로 분리했다. 도서관 책·취미·연주·창작·감상을 `rules/hobbies.py`로 옮겼다. 창작 시작 10건, 완성 1건, 취미 144주민틱, 캣타워 3주민틱으로 동일하다. 결정 함수 2,828 → 2,652줄 |
+| PLAN-08b~10 | 미착수 | | | | |

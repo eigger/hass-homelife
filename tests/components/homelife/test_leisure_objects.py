@@ -2,10 +2,10 @@
 
 import pytest
 
+from custom_components.homelife.planner.rules.hobbies import HUMAN_LEISURE_SCHEDULE
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import (
-    HUMAN_LEISURE_SCHEDULE,
     _ice_cream_weather,
     _stars_out,
 )
