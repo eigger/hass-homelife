@@ -179,6 +179,11 @@ export class SceneRoomMethods {
       if (!color) return [space.id, this.kit.matPlaster];
       const material = this.kit.matPlaster.clone();
       material.color.set(color);
+      if (["blush", "lavender", "gold"].includes(space.wallpaper)) {
+        material.userData.pbrKind = `wp_${space.wallpaper}`;
+        material.userData.fallbackColor = color;
+        this.kit.syncDynamicMaterial?.(material);
+      }
       this.finishMaterials.push(material);
       this.sharedMaterials.add(material);
       return [space.id, material];

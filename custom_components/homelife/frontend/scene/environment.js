@@ -789,8 +789,12 @@ export class SceneEnvironmentMethods {
     this.hemiLight.intensity = hemiInt;
     this.dirLight.color.set(dirColor);
     this.dirLight.intensity = dirInt;
+    this._isNightEnv = Boolean(isNightSky);
+    this._syncActiveEnvironment?.();
     if ("environmentIntensity" in this.scene) {
-      this.scene.environmentIntensity = envIntensity;
+      this.scene.environmentIntensity = isNightSky && this.nightEnvRenderTarget
+        ? Math.max(envIntensity, 0.32)
+        : envIntensity;
     }
 
     // 2. Real Sun & Moon 3D position + directional shadow vector

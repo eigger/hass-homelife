@@ -69,14 +69,26 @@ function applyGlb(ctx, visual, level) {
     if (!pot) return;
     let disc = discs.get("geometry");
     if (!disc) discs.set("geometry", disc = new THREE.CircleGeometry(GLB_SOIL.radius, 16).rotateX(-Math.PI / 2));
-    soil = new THREE.Mesh(disc, ctx._stdMat(SOIL[level], 0.95));
+    const mat = ctx._stdMat(SOIL[level], 0.95).clone();
+    mat.userData.pbrKind = "soil";
+    mat.userData.fallbackColor = SOIL[level];
+    mat.userData.soilTint = SOIL[level];
+    ctx.kit?.syncDynamicMaterial?.(mat);
+    soil = new THREE.Mesh(disc, mat);
     soil.name = "soil-overlay";
     soil.position.y = GLB_SOIL.y;
     pot.add(soil);
   }
   if (!soil) return;
   soil.visible = level > 0;
-  if (level) soil.material = ctx._stdMat(SOIL[level], 0.95);
+  if (level) {
+    const mat = ctx._stdMat(SOIL[level], 0.95).clone();
+    mat.userData.pbrKind = "soil";
+    mat.userData.fallbackColor = SOIL[level];
+    mat.userData.soilTint = SOIL[level];
+    ctx.kit?.syncDynamicMaterial?.(mat);
+    soil.material = mat;
+  }
   share(ctx, soil);
 }
 

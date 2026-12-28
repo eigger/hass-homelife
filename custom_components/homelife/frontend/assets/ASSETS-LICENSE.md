@@ -107,3 +107,21 @@ AST-06 adds 13 original low-poly glTF 2.0 binary (`.glb`) models (total **223.7 
 | `models/umbrella_stand.glb` | small | 2 | 467 | 14.8 KB | HomeLife original procedural synthesis | MIT | `primary_pot`, `umbrellas` (3 folded J-handle umbrellas) |
 | `models/pet_ball.glb` | small | 1 | 396 | 10.0 KB | HomeLife original procedural synthesis | MIT | `move_ball` (native scale, centered at `y = 0.055`) |
 | `models/mug_cup.glb` | small | 2 | 496 | 13.8 KB | HomeLife original procedural synthesis | MIT | `primary_cup`, `move_lid` (per-instance liquid color) |
+
+## Visual Asset Expansion (AST-07)
+
+AST-07 adds 23 original local 2D assets (total **226.3 KB**; cumulative **85 binary files / 972.5 KB / 0.950 MB**, well within the **1.5 MB** budget). All assets were synthesized deterministically with Python (`numpy` + `Pillow`) as original HomeLife assets under MIT license.
+
+| File | Category | Dimensions / Space | Size | Notes |
+|---|---|---|---|---|
+| `textures/wp_blush_albedo.webp`, `wp_blush_normal.webp` | Unlocked Wallpaper PBR (`blush`) | 256² WebP (sRGB / linear) | 14.3 KB | Seamless botanical wildflower sprig pattern + linen weave normal |
+| `textures/wp_lavender_albedo.webp`, `wp_lavender_normal.webp` | Unlocked Wallpaper PBR (`lavender`) | 256² WebP (sRGB / linear) | 10.2 KB | Seamless pastel vertical scalloped stripe + embossed normal |
+| `textures/wp_gold_albedo.webp`, `wp_gold_normal.webp` | Unlocked Wallpaper PBR (`gold`) | 256² WebP (sRGB / linear) | 26.4 KB | Seamless cream-champagne diamond lattice + golden rosette normal |
+| `textures/soil_albedo.webp`, `soil_normal.webp` | Auxiliary PBR (`planter_box`, dry/parched overlay) | 256² WebP (sRGB / linear) | 13.1 KB | Seamless damp organic garden soil with pebbles & humus normal |
+| `textures/pyeongsang_wood_albedo.webp`, `pyeongsang_wood_normal.webp` | Auxiliary PBR (`pyeongsang`) | 256² WebP (sRGB / linear) | 6.5 KB | Seamless slatted cedar/pine planks with beveled seams |
+| `textures/ondol_hanji_albedo.webp`, `ondol_hanji_normal.webp` | Auxiliary PBR (`ondol_nook`) | 256² WebP (sRGB / linear) | 5.0 KB | Seamless warm oiled hanji/jangpan floor sheet & fiber normal |
+| `env/studio_ibl_night.png` | Night Studio IBL | 256×128 PNG (sRGB) | 17.8 KB | Cool moonlight key + warm indoor amber lamp reflections (`sphere_avg ≈ 0.311`) |
+| `sprites/wall_art_5~8.webp` | Wall Art Prints #5–8 | 256² WebP (sRGB) | 15.0 KB | Terracotta pitcher & citrus, eucalyptus vase, golden ginkgo hills, rainy twilight window |
+| `sprites/wall_art_9~12.webp` | Wall Art Masterpiece Homages #9–12 | 256² WebP (sRGB) | 27.3 KB | Original stylized homages (Starry Night, Sunflowers, Water Lilies, Ilwolobongdo) |
+| `sprites/particles_extra_atlas.png` | Extra Particle Sprite Atlas | 512×256 RGBA PNG (sRGB) | 39.9 KB | 4×2 cells: steam, ember, comet, music note, heart, sparkle, water drop, blossom petal |
+| `sprites/memory_badges_atlas.webp` | Memory Book 45-Card Badge Atlas | 864×480 RGBA WebP (sRGB) | 50.5 KB | 9×5 pastel-clay stamp badges for all 45 memory cards (emoji fallback preserved) |

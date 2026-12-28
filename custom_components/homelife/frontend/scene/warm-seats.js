@@ -88,7 +88,11 @@ function basket(add, to, r, h) {
 export function buildOndolNook(ctx, group, w, d) {
   const add = adder(ctx, group), data = group.userData.ondol = {};
   // Oiled paper, darker where the flue comes in.
-  ctx._addRoundedBox(group, w, FLOOR, d, 0, FLOOR / 2, 0, ctx._stdMat("#e6c274", 0.45), 0.005);
+  const floorMat = ctx._stdMat("#e6c274", 0.45).clone();
+  floorMat.userData.pbrKind = "ondol_hanji";
+  floorMat.userData.fallbackColor = "#e6c274";
+  ctx.kit?.syncDynamicMaterial?.(floorMat);
+  ctx._addRoundedBox(group, w, FLOOR, d, 0, FLOOR / 2, 0, floorMat, 0.005);
   for (const x of [-1, 0, 1]) add(box(0.003, 0.0012, d - 0.04), "#cda75a", x * w * 0.25, FLOOR, 0);
   for (const [r, color, y] of [[0.24, "#d8a955", 0.0006], [0.15, "#c58e42", 0.0012]]) add(rod(r, r, 0.001, 32), color, 0.08, FLOOR + y, -0.12).scale.z = 0.7;
   for (const side of [-1, 1]) {
@@ -243,6 +247,24 @@ export function buildFireplace(ctx, group, w, d) {
   data.light.position.set(0, 0.0225, face + 0.005);
   data.light.scale.set(0.95, 1, 0.8);
   group.add(data.light);
+  data.emberSprites = [];
+  if (ctx.kit?.texEmber && ctx.quality !== "low") {
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: ctx.kit.texEmber,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.setScalar(0.055);
+      sp.visible = false;
+      sp.position.set((i - 1.5) * 0.06, 0.14, 0.03);
+      grate.add(sp);
+      data.emberSprites.push(sp);
+    }
+  }
   const residentSeats = [1, -1].map((side) => ({ x: side * 0.24, y: FLOOR + PILLOW + 0.045, z, yaw: Math.PI + side * 0.22 }));
   return { liveTarget: null, height: shelf + 0.12, residentAnchor: residentSeats[0], residentSeats };
 }
@@ -271,6 +293,16 @@ export function animateFireplace(data, users, time, motion) {
   });
   data.light.visible = level > 0.04;
   data.light.material.opacity = level * (0.3 + (motion ? 0.035 * Math.sin(time * 6.1) + 0.025 * Math.sin(time * 9.7) : 0));
+  if (data.emberSprites?.length) {
+    data.emberSprites.forEach((sp, i) => {
+      sp.visible = level > 0.15;
+      if (!sp.visible) return;
+      const p = motion ? ((time * 0.65 + i * 0.27) % 1) : (0.25 + i * 0.18);
+      sp.position.set((i - 1.5) * 0.06 + (motion ? Math.sin(time * 3.2 + i * 1.9) * 0.022 : 0), 0.11 + p * 0.18, 0.025);
+      sp.scale.setScalar(0.045 * level * (1 - p * 0.45));
+      sp.material.opacity = level * 0.85 * (1 - p);
+    });
+  }
 }
 
 // ------------------------------------------------------------------ in the hands

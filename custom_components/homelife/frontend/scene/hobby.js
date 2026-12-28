@@ -88,7 +88,12 @@ export function buildHobby(ctx, group, kind, w, d) {
   } else {
     height = 0.39;
     box(w, 0.18, d, 0, 0.09, 0, "#bd7458");
-    box(w * 0.93, 0.03, d * 0.88, 0, 0.18, 0, "#674637");
+    const soilMat = ctx._stdMat("#674637", 0.92).clone();
+    soilMat.userData.pbrKind = "soil";
+    soilMat.userData.fallbackColor = "#674637";
+    soilMat.userData.soilTint = "#ffffff";
+    ctx.kit?.syncDynamicMaterial?.(soilMat);
+    ctx._addRoundedBox(group, w * 0.93, 0.03, d * 0.88, 0, 0.18, 0, soilMat, Math.min(0.012, w * 0.23, 0.0075, d * 0.22));
     group.userData.contacts = { soil: [0, 0.2, d * 0.25], leaf: [0, 0.28, d * 0.15] };
     data.plants = new THREE.Group();
     data.plants.position.y = 0.19;

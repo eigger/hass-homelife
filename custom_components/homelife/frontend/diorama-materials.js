@@ -712,10 +712,57 @@ export const PBR_SURFACE_SETS = {
       rough: { path: "textures/snow_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
     },
   },
+  wpBlush: {
+    normalScale: 0.28,
+    maps: {
+      albedo: { path: "textures/wp_blush_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+      normal: { path: "textures/wp_blush_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+    },
+  },
+  wpLavender: {
+    normalScale: 0.28,
+    maps: {
+      albedo: { path: "textures/wp_lavender_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+      normal: { path: "textures/wp_lavender_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+    },
+  },
+  wpGold: {
+    normalScale: 0.28,
+    maps: {
+      albedo: { path: "textures/wp_gold_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+      normal: { path: "textures/wp_gold_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.85, 0.85] },
+    },
+  },
+  soil: {
+    normalScale: 0.7,
+    maps: {
+      albedo: { path: "textures/soil_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.0] },
+      normal: { path: "textures/soil_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.0] },
+    },
+  },
+  pyeongsangWood: {
+    normalScale: 0.45,
+    maps: {
+      albedo: { path: "textures/pyeongsang_wood_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.0, 1.0] },
+      normal: { path: "textures/pyeongsang_wood_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.0, 1.0] },
+    },
+  },
+  ondolHanji: {
+    normalScale: 0.35,
+    maps: {
+      albedo: { path: "textures/ondol_hanji_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.4, 1.2] },
+      normal: { path: "textures/ondol_hanji_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.4, 1.2] },
+    },
+  },
 };
 
 export const STUDIO_IBL_ASSET = {
   path: "env/studio_ibl.png",
+  colorSpace: SRGB,
+};
+
+export const STUDIO_IBL_NIGHT_ASSET = {
+  path: "env/studio_ibl_night.png",
   colorSpace: SRGB,
 };
 
@@ -724,7 +771,43 @@ export const WALL_ART_ASSETS = [
   { path: "sprites/wall_art_2.webp", colorSpace: SRGB },
   { path: "sprites/wall_art_3.webp", colorSpace: SRGB },
   { path: "sprites/wall_art_4.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_5.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_6.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_7.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_8.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_9.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_10.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_11.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_12.webp", colorSpace: SRGB },
 ];
+
+export const EXTRA_PARTICLE_ATLAS_ASSET = {
+  path: "sprites/particles_extra_atlas.png",
+  colorSpace: SRGB,
+  width: 512,
+  height: 256,
+  cols: 4,
+  rows: 2,
+  cells: {
+    steam: { col: 0, row: 1, spanCols: 1, spanRows: 1 },
+    ember: { col: 1, row: 1, spanCols: 1, spanRows: 1 },
+    comet: { col: 2, row: 1, spanCols: 1, spanRows: 1 },
+    music: { col: 3, row: 1, spanCols: 1, spanRows: 1 },
+    heart: { col: 0, row: 0, spanCols: 1, spanRows: 1 },
+    sparkle: { col: 1, row: 0, spanCols: 1, spanRows: 1 },
+    drop: { col: 2, row: 0, spanCols: 1, spanRows: 1 },
+    blossomPetal: { col: 3, row: 0, spanCols: 1, spanRows: 1 },
+  },
+};
+
+export const MEMORY_BADGES_ATLAS_ASSET = {
+  path: "sprites/memory_badges_atlas.webp",
+  colorSpace: SRGB,
+  width: 864,
+  height: 480,
+  cols: 9,
+  rows: 5,
+};
 
 export const PARTICLE_ATLAS_ASSET = {
   path: "sprites/particles_atlas.png",
@@ -793,7 +876,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const fallbackGrass = makeGrassTexture();
   const plaster = makePlasterTextures();
   const fallbackPlaster = plaster.map;
-  const fallbackPrints = [0, 1, 2, 3].map(landscapePrint);
+  const fallbackPrints = Array.from({ length: WALL_ART_ASSETS.length }, (_, i) => landscapePrint(i));
   const prints = [...fallbackPrints];
   const bathTile = makeTileTextures("#dbeae7", "#b5cec9", 6, 1.5, 108);
   const kitchenTile = makeTileTextures("#e2dbcf", "#c5b9aa", 5, 1.8, 122);
@@ -851,6 +934,12 @@ export function createMaterialKit(maxAnisotropy = 4) {
     stoneAlbedo: null, stoneNormal: null,
     plinthAlbedo: null, plinthNormal: null,
     snowNormal: null, snowRough: null,
+    wpBlushAlbedo: null, wpBlushNormal: null,
+    wpLavenderAlbedo: null, wpLavenderNormal: null,
+    wpGoldAlbedo: null, wpGoldNormal: null,
+    soilAlbedo: null, soilNormal: null,
+    pyeongsangWoodAlbedo: null, pyeongsangWoodNormal: null,
+    ondolHanjiAlbedo: null, ondolHanjiNormal: null,
   };
   const sprite = {
     snowflake: null,
@@ -859,6 +948,14 @@ export function createMaterialKit(maxAnisotropy = 4) {
     leafAlt: null,
     particle: null,
     frost: null,
+    steam: null,
+    ember: null,
+    comet: null,
+    music: null,
+    heart: null,
+    sparkle: null,
+    drop: null,
+    blossomPetal: null,
     footprints: null,
     contact: null,
     blob: null,
@@ -867,11 +964,14 @@ export function createMaterialKit(maxAnisotropy = 4) {
     shaft: null,
     roomGlow: null,
   };
+  const fallbackSteam = makeSoftParticleTexture();
+  textures.push(fallbackSteam);
   const fallbackSwaps = new Map([
     [fallbackSnowflake, () => sprite.snowflake ?? fallbackSnowflake],
     [fallbackPetal, () => sprite.petal ?? fallbackPetal],
     [fallbackLeaf, () => sprite.leaf ?? fallbackLeaf],
     [fallbackParticle, () => sprite.particle ?? fallbackParticle],
+    [fallbackSteam, () => sprite.steam ?? fallbackSteam],
     [fallbackFootprints, () => sprite.footprints ?? fallbackFootprints],
     [fallbackContact, () => sprite.contact ?? fallbackContact],
     [fallbackBlob, () => sprite.blob ?? fallbackBlob],
@@ -1038,6 +1138,54 @@ export function createMaterialKit(maxAnisotropy = 4) {
       return false;
     }
     if (!mat.isMeshStandardMaterial) return false;
+    const pbrKind = mat.userData?.pbrKind;
+    if (pbrKind) {
+      const wpTable = {
+        wp_blush: ["wpBlushAlbedo", "wpBlushNormal", PBR_SURFACE_SETS.wpBlush.normalScale],
+        wp_lavender: ["wpLavenderAlbedo", "wpLavenderNormal", PBR_SURFACE_SETS.wpLavender.normalScale],
+        wp_gold: ["wpGoldAlbedo", "wpGoldNormal", PBR_SURFACE_SETS.wpGold.normalScale],
+      };
+      if (wpTable[pbrKind]) {
+        const [aKey, nKey, nScale] = wpTable[pbrKind];
+        const usePattern = detailEnabled && Boolean(pbr[aKey]);
+        const nextMap = usePattern ? pbr[aKey] : (pbr.plasterAlbedo ?? fallbackPlaster);
+        const nextNormal = usePattern ? pbr[nKey] : (detailEnabled ? pbr.plasterNormal : null);
+        const nextBump = usePattern ? null : (detailEnabled ? (pbr.plasterNormal ? null : plaster.bumpMap) : null);
+        const nextColor = usePattern ? "#ffffff" : (mat.userData.fallbackColor ?? "#ffecd6");
+        const nextVC = usePattern ? false : detailEnabled;
+        const changed = mat.map !== nextMap || mat.normalMap !== nextNormal || mat.bumpMap !== nextBump || mat.vertexColors !== nextVC;
+        mat.map = nextMap;
+        mat.normalMap = nextNormal;
+        mat.bumpMap = nextBump;
+        mat.vertexColors = nextVC;
+        mat.color?.set(nextColor);
+        if (nextNormal && mat.normalScale) {
+          const s = usePattern ? nScale : PBR_SURFACE_SETS.plaster.normalScale;
+          mat.normalScale.set(s, s);
+        }
+        if (changed) mat.needsUpdate = true;
+        return changed;
+      }
+      const auxTable = {
+        soil: ["soilAlbedo", "soilNormal", PBR_SURFACE_SETS.soil.normalScale, true],
+        pyeongsang_wood: ["pyeongsangWoodAlbedo", "pyeongsangWoodNormal", PBR_SURFACE_SETS.pyeongsangWood.normalScale, false],
+        ondol_hanji: ["ondolHanjiAlbedo", "ondolHanjiNormal", PBR_SURFACE_SETS.ondolHanji.normalScale, false],
+      };
+      if (auxTable[pbrKind]) {
+        const [aKey, nKey, nScale, keepTint] = auxTable[pbrKind];
+        const useTex = detailEnabled && Boolean(pbr[aKey]);
+        const nextMap = useTex ? pbr[aKey] : null;
+        const nextNormal = useTex ? pbr[nKey] : null;
+        const nextColor = useTex ? (keepTint ? (mat.userData.soilTint ?? "#ffffff") : "#ffffff") : (mat.userData.fallbackColor ?? "#ffffff");
+        const changed = mat.map !== nextMap || mat.normalMap !== nextNormal || mat.color?.getHexString() !== new THREE.Color(nextColor).getHexString();
+        mat.map = nextMap;
+        mat.normalMap = nextNormal;
+        mat.color?.set(nextColor);
+        if (nextNormal && mat.normalScale) mat.normalScale.set(nScale, nScale);
+        if (changed) mat.needsUpdate = true;
+        return changed;
+      }
+    }
     if (mat.map === fallbackFabric || (pbr.fabricAlbedo && mat.map === pbr.fabricAlbedo)) {
       const nextMap = pbr.fabricAlbedo ?? fallbackFabric;
       const nextNormal = detailEnabled ? pbr.fabricNormal : null;
@@ -1134,6 +1282,20 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
     queue("snowNormal", S.snow.maps.normal);
     queue("snowRough", S.snow.maps.rough);
+
+    queue("wpBlushAlbedo", S.wpBlush.maps.albedo);
+    queue("wpBlushNormal", S.wpBlush.maps.normal);
+    queue("wpLavenderAlbedo", S.wpLavender.maps.albedo);
+    queue("wpLavenderNormal", S.wpLavender.maps.normal);
+    queue("wpGoldAlbedo", S.wpGold.maps.albedo);
+    queue("wpGoldNormal", S.wpGold.maps.normal);
+
+    queue("soilAlbedo", S.soil.maps.albedo);
+    queue("soilNormal", S.soil.maps.normal);
+    queue("pyeongsangWoodAlbedo", S.pyeongsangWood.maps.albedo);
+    queue("pyeongsangWoodNormal", S.pyeongsangWood.maps.normal);
+    queue("ondolHanjiAlbedo", S.ondolHanji.maps.albedo);
+    queue("ondolHanjiNormal", S.ondolHanji.maps.normal);
   }
 
   function loadSpriteAndDecalAssets(assetLoader, onUpdate = null) {
@@ -1194,6 +1356,27 @@ export function createMaterialKit(maxAnisotropy = 4) {
         onUpdate?.();
       },
     });
+
+    assetLoader.loadTexture(EXTRA_PARTICLE_ATLAS_ASSET.path, {
+      colorSpace: EXTRA_PARTICLE_ATLAS_ASSET.colorSpace,
+      wrapS: CLAMP,
+      wrapT: CLAMP,
+      isSurface: false,
+      onLoad: (atlasTex) => {
+        for (const [slot, cell] of Object.entries(EXTRA_PARTICLE_ATLAS_ASSET.cells)) {
+          const prev = sprite[slot];
+          if (prev) {
+            const i = derivedTextures.indexOf(prev);
+            if (i >= 0) derivedTextures.splice(i, 1);
+            prev.dispose?.();
+          }
+          const sub = makeAtlasSubTexture(atlasTex, cell, EXTRA_PARTICLE_ATLAS_ASSET);
+          sprite[slot] = sub;
+          derivedTextures.push(sub);
+        }
+        onUpdate?.();
+      },
+    });
   }
 
   applyAnisotropy(maxAnisotropy);
@@ -1232,6 +1415,14 @@ export function createMaterialKit(maxAnisotropy = 4) {
     get texLeafAlt() { return sprite.leafAlt ?? fallbackLeaf; },
     get texSnowflake() { return sprite.snowflake ?? fallbackSnowflake; },
     get texFrost() { return sprite.frost ?? null; },
+    get texSteam() { return sprite.steam ?? fallbackSteam; },
+    get texEmber() { return sprite.ember ?? null; },
+    get texComet() { return sprite.comet ?? null; },
+    get texMusicNote() { return sprite.music ?? null; },
+    get texHeart() { return sprite.heart ?? null; },
+    get texSparkle() { return sprite.sparkle ?? null; },
+    get texDrop() { return sprite.drop ?? null; },
+    get texBlossomPetal() { return sprite.blossomPetal ?? fallbackPetal; },
     get texRoomGlow() { return sprite.roomGlow ?? fallbackRoomGlow; },
     get texEntryShade() { return sprite.entryShade ?? fallbackEntryShade; },
     get texShaft() { return sprite.shaft ?? fallbackShaft; },

@@ -6038,8 +6038,8 @@ test("AST-02 loads 30 PBR textures, preserves WALL_COLORS and applyFurnitureFini
       };
     });
 
-    assert.deepEqual(initial.progress, { loaded: 39, total: 39, pending: 0, failed: 0 });
-    assert.equal(textureHits.length, 30);
+    assert.deepEqual(initial.progress, { loaded: 61, total: 61, pending: 0, failed: 0 });
+    assert.equal(textureHits.length, 42);
     assert.ok(textureHits.every((h) => h.status === 200));
     assert.equal(initial.oakColorSpace, "srgb");
     assert.equal(initial.oakNormalSpace, "");
@@ -6103,7 +6103,7 @@ test("AST-02 loads 30 PBR textures, preserves WALL_COLORS and applyFurnitureFini
     // Second balanced pass must match first balanced pass with zero leaks
     assert.equal(cycle[4].geometries, cycle[1].geometries);
     assert.equal(cycle[4].textures, cycle[1].textures);
-    assert.equal(textureHits.length, 30, "quality switching must not refetch cached textures");
+    assert.equal(textureHits.length, 42, "quality switching must not refetch cached textures");
 
     // Reconnect panel once and verify 0 extra fetches and clean cache reuse
     const afterReconnect = await page.evaluate(async () => {
@@ -6116,8 +6116,8 @@ test("AST-02 loads 30 PBR textures, preserves WALL_COLORS and applyFurnitureFini
       const r = panel.diorama.renderer;
       return r.getAssetProgress();
     });
-    assert.deepEqual(afterReconnect, { loaded: 39, total: 39, pending: 0, failed: 0 });
-    assert.equal(textureHits.length, 30, "reconnect must reuse cached textures");
+    assert.deepEqual(afterReconnect, { loaded: 61, total: 61, pending: 0, failed: 0 });
+    assert.equal(textureHits.length, 42, "reconnect must reuse cached textures");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -6152,7 +6152,7 @@ test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles 
       return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
     });
 
-    assert.equal(ast03Hits.length, 7);
+    assert.equal(ast03Hits.length, 17);
     assert.ok(ast03Hits.every((h) => h.status === 200), JSON.stringify(ast03Hits));
 
     const check = await page.evaluate(() => {
@@ -6217,7 +6217,7 @@ test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles 
       };
     });
 
-    assert.deepEqual(check.progress, { loaded: 39, total: 39, pending: 0, failed: 0 });
+    assert.deepEqual(check.progress, { loaded: 61, total: 61, pending: 0, failed: 0 });
     assert.equal(check.balancedEnv, true);
     assert.ok(check.printMountsBalanced > 0);
     assert.equal(check.printIsLoadedImage, true);
@@ -6234,7 +6234,7 @@ test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles 
     }
     assert.equal(check.cycle[4].geometries, check.cycle[1].geometries);
     assert.equal(check.cycle[4].textures, check.cycle[1].textures);
-    assert.equal(ast03Hits.length, 7, "quality switching must not refetch cached AST-03 assets");
+    assert.equal(ast03Hits.length, 17, "quality switching must not refetch cached AST-03 assets");
 
     // Reconnect panel and confirm cache reuse
     const afterReconnect = await page.evaluate(async () => {
@@ -6246,8 +6246,8 @@ test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles 
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return panel.diorama.renderer.getAssetProgress();
     });
-    assert.deepEqual(afterReconnect, { loaded: 39, total: 39, pending: 0, failed: 0 });
-    assert.equal(ast03Hits.length, 7, "reconnect must reuse cached AST-03 assets");
+    assert.deepEqual(afterReconnect, { loaded: 61, total: 61, pending: 0, failed: 0 });
+    assert.equal(ast03Hits.length, 17, "reconnect must reuse cached AST-03 assets");
     assert.deepEqual(errors, []);
 
     // Verify 404 fallback on studio_ibl.png and particles_atlas.png in a fresh page
@@ -6273,12 +6273,145 @@ test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles 
         frostFallbackActive: r.frostPanes.every((f) => f.material?.isShaderMaterial),
       };
     });
-    assert.deepEqual(fbState.progress, { loaded: 39, total: 39, pending: 0, failed: 2 });
+    assert.deepEqual(fbState.progress, { loaded: 61, total: 61, pending: 0, failed: 2 });
     assert.equal(fbState.envFallbackActive, true);
     assert.equal(fbState.texFrost, null);
     assert.equal(fbState.frostFallbackActive, true);
     assert.deepEqual(fbErrors, []);
     await fallbackPage.close();
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("AST-07 applies wallpaper patterns, night IBL, auxiliary PBR, extra particles, and memory badges with fallback", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+
+    const result = await page.evaluate(async () => {
+      const s = window.fixture.state;
+      const w = s.apartment;
+      s.unlocks = ["blush", "lavender", "gold"];
+      w.spaces[0].wallpaper = "blush";
+      w.spaces[1].wallpaper = "lavender";
+      w.furniture = [
+        { id: "bench", room_id: "home", kind: "pyeongsang", x: 35, y: 55 },
+        { id: "ondol", room_id: "home", kind: "ondol_nook", x: 75, y: 55 },
+        { id: "coffee", room_id: "kitchen", kind: "coffee_machine", x: 40, y: 40 },
+        { id: "fire", room_id: "home", kind: "fireplace", x: 50, y: 20 },
+      ];
+      window.fixture.publish();
+
+      const panel = document.querySelector("homelife-panel");
+      const r = panel.diorama.renderer;
+      r.setQuality("balanced", s);
+      r.render(performance.now(), 0.016, false);
+
+      const blushMat = r.finishMaterials.find((m) => m.userData?.pbrKind === "wp_blush");
+      const lavMat = r.finishMaterials.find((m) => m.userData?.pbrKind === "wp_lavender");
+      const balancedWp = Boolean(blushMat?.normalMap && lavMat?.normalMap && blushMat.color.getHexString() === "ffffff" && !blushMat.vertexColors);
+
+      // Night sky switches to dedicated nightEnvRenderTarget
+      r.setWeather({ sky: "night", motion: "night" });
+      r.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-10-20T14:30:00Z"), sunState: { elevation: -22, azimuth: 280 } });
+      const nightEnvActive = Boolean(r.nightEnvRenderTarget && r.scene.environment === r.nightEnvRenderTarget.texture);
+      r.setWeather({ sky: "day", motion: "day" });
+      r.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-05-10T04:00:00Z"), sunState: { elevation: 40, azimuth: 180 } });
+      const dayEnvRestored = Boolean(r.envRenderTarget && r.scene.environment === r.envRenderTarget.texture);
+
+      // Quality toggle reverts wallpaper pattern cleanly without leak
+      r.setQuality("low", s);
+      const lowBlush = r.finishMaterials.find((m) => m.userData?.pbrKind === "wp_blush");
+      const lowReverted = Boolean(lowBlush && lowBlush.normalMap === null && lowBlush.color.getHexString() === "ecc5c7");
+      r.setQuality("balanced", s);
+      const restoredBlush = r.finishMaterials.find((m) => m.userData?.pbrKind === "wp_blush");
+      const balancedRestored = Boolean(restoredBlush?.normalMap && restoredBlush.color.getHexString() === "ffffff");
+
+      // Open Memory Book tab and wait for badge atlas
+      panel.diorama.journalOpen = true;
+      panel.diorama.selectJournalTab("book");
+      const bookPanel = panel.shadowRoot.querySelector("#journal-panel-book");
+      const deadline = Date.now() + 5000;
+      while (bookPanel.dataset.badgesReady !== "true" && Date.now() < deadline) {
+        await new Promise((res) => setTimeout(res, 25));
+      }
+      return {
+        printsCount: r.kit.prints.length,
+        hasEmberTex: Boolean(r.kit.texEmber),
+        hasSteamTex: Boolean(r.kit.texSteam),
+        balancedWp,
+        nightEnvActive,
+        dayEnvRestored,
+        lowReverted,
+        balancedRestored,
+        badgesReady: bookPanel.dataset.badgesReady === "true",
+        badgeCards: bookPanel.querySelectorAll(".book-card").length,
+      };
+    });
+
+    assert.equal(result.printsCount, 12);
+    assert.equal(result.hasEmberTex, true);
+    assert.equal(result.hasSteamTex, true);
+    assert.equal(result.balancedWp, true);
+    assert.equal(result.nightEnvActive, true);
+    assert.equal(result.dayEnvRestored, true);
+    assert.equal(result.lowReverted, true);
+    assert.equal(result.balancedRestored, true);
+    assert.equal(result.badgesReady, true);
+    assert.equal(result.badgeCards, 45);
+    assert.deepEqual(errors, []);
+
+    // Verify 404 fallback on night IBL and memory badges atlas in a fresh page
+    const fbPage = await browser.newPage({ reducedMotion: "reduce" });
+    const fbErrors = [];
+    fbPage.on("pageerror", (err) => fbErrors.push(err.message));
+    fbPage.on("console", (msg) => {
+      if (msg.type() === "error" && !msg.text().includes("404")) fbErrors.push(msg.text());
+    });
+    await fbPage.route("**/assets/env/studio_ibl_night.png", (route) => route.fulfill({ status: 404, body: "" }));
+    await fbPage.route("**/assets/sprites/memory_badges_atlas.webp", (route) => route.fulfill({ status: 404, body: "" }));
+    await fbPage.goto(`http://127.0.0.1:${server.address().port}/`);
+    await fbPage.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+    const fbResult = await fbPage.evaluate(async () => {
+      const panel = document.querySelector("homelife-panel");
+      const r = panel.diorama.renderer;
+      r.setWeather({ sky: "night", motion: "night" });
+      r.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-10-20T14:30:00Z"), sunState: { elevation: -22, azimuth: 280 } });
+      panel.diorama.journalOpen = true;
+      panel.diorama.selectJournalTab("book");
+      await new Promise((res) => setTimeout(res, 150));
+      const bookPanel = panel.shadowRoot.querySelector("#journal-panel-book");
+      return {
+        nightTargetNull: r.nightEnvRenderTarget === null,
+        fellBackToDayEnv: Boolean(r.envRenderTarget && r.scene.environment === r.envRenderTarget.texture),
+        badgesReady: bookPanel.dataset.badgesReady === "true",
+        firstGlyph: bookPanel.querySelector(".book-art")?.textContent ?? "",
+      };
+    });
+    assert.equal(fbResult.nightTargetNull, true);
+    assert.equal(fbResult.fellBackToDayEnv, true);
+    assert.equal(fbResult.badgesReady, false);
+    assert.ok(fbResult.firstGlyph.length > 0);
+    assert.deepEqual(fbErrors, []);
+    await fbPage.close();
   } finally {
     await browser.close();
     await new Promise(done => server.close(done));

@@ -1,8 +1,48 @@
-import { CARD_COUNT, CARD_GROUPS } from "../memory-cards.js";
+import { CARD_BADGE_GRID, CARD_BADGE_INDEX, CARD_COUNT, CARD_GROUPS } from "../memory-cards.js";
 import { canReplay } from "../memory-replay.js";
+import { resolveAssetUrl } from "../asset-loader.js";
 
 const FINISHES = ["blush", "lavender", "gold"];
 const TABS = ["journal", "book"];
+const BADGE_ATLAS_URL = resolveAssetUrl("sprites/memory_badges_atlas.webp");
+let badgeAtlasState = "idle"; // idle | loading | loaded | failed
+const badgeAtlasWaiters = new Set();
+
+function ensureBadgeAtlas(panel) {
+  if (!panel || typeof Image === "undefined") return;
+  if (badgeAtlasState === "loaded") {
+    panel.dataset.badgesReady = "true";
+    panel.style.setProperty("--book-badge-atlas", `url("${BADGE_ATLAS_URL}")`);
+    return;
+  }
+  if (badgeAtlasState === "failed") {
+    delete panel.dataset.badgesReady;
+    return;
+  }
+  badgeAtlasWaiters.add(panel);
+  if (badgeAtlasState === "loading") return;
+  badgeAtlasState = "loading";
+  const img = new Image();
+  img.onload = () => {
+    badgeAtlasState = "loaded";
+    for (const target of badgeAtlasWaiters) {
+      target.dataset.badgesReady = "true";
+      target.style.setProperty("--book-badge-atlas", `url("${BADGE_ATLAS_URL}")`);
+    }
+    badgeAtlasWaiters.clear();
+  };
+  img.onerror = () => {
+    badgeAtlasState = "failed";
+    for (const target of badgeAtlasWaiters) delete target.dataset.badgesReady;
+    badgeAtlasWaiters.clear();
+  };
+  img.src = BADGE_ATLAS_URL;
+}
+
+export function resetBookBadgeCache() {
+  badgeAtlasState = "idle";
+  badgeAtlasWaiters.clear();
+}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -39,6 +79,7 @@ export class ViewBookMethods {
 
   refreshBook() {
     const panel = this.find("#journal-panel-book");
+    ensureBadgeAtlas(panel);
     const book = this.room?.memory_book ?? { cards: {}, rewards: {} };
     const unlocked = this.room?.unlocks ?? [];
     const signature = JSON.stringify([book, unlocked, this.language, this.homeTimeZone]);
@@ -82,6 +123,14 @@ export class ViewBookMethods {
     item.dataset.card = id;
     const art = element("span", "book-art", glyph);
     art.setAttribute("aria-hidden", "true");
+    const badgeIdx = CARD_BADGE_INDEX[id];
+    if (badgeIdx !== undefined) {
+      const col = badgeIdx % CARD_BADGE_GRID.cols;
+      const row = Math.floor(badgeIdx / CARD_BADGE_GRID.cols);
+      const px = (col / (CARD_BADGE_GRID.cols - 1)) * 100;
+      const py = (row / (CARD_BADGE_GRID.rows - 1)) * 100;
+      art.style.setProperty("--badge-pos", `${px.toFixed(4)}% ${py.toFixed(4)}%`);
+    }
     const body = element("div", "book-body");
     if (!card) {
       const name = element("strong", "", "???");

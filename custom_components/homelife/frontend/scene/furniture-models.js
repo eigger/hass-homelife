@@ -692,13 +692,24 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   steam.userData.preserveOnGlbSwap = true;
   g.add(steam);
   const puffs = [];
+  const steamTex = ctx.kit?.texSteam ?? null;
   for (let i = 0; i < 3; i++) {
-    const material = new THREE.MeshBasicMaterial({ color: "#f4f7fa", transparent: true, opacity: 0.5, depthWrite: false });
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.02 + i * 0.004, 8, 6), material);
     const baseY = 0.12 + i * 0.05;
-    puff.position.set((i - 1) * 0.018, baseY, cupZ);
-    steam.add(puff);
-    puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.33 });
+    if (steamTex) {
+      const material = new THREE.SpriteMaterial({ map: steamTex, color: "#f4f7fa", transparent: true, opacity: 0.55, depthWrite: false });
+      const puff = new THREE.Sprite(material);
+      const baseScale = 0.068 + i * 0.016;
+      puff.scale.setScalar(baseScale);
+      puff.position.set((i - 1) * 0.018, baseY, cupZ);
+      steam.add(puff);
+      puffs.push({ mesh: puff, mat: material, baseY, baseScale, vertical: true, phase: i * 0.33 });
+    } else {
+      const material = new THREE.MeshBasicMaterial({ color: "#f4f7fa", transparent: true, opacity: 0.5, depthWrite: false });
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.02 + i * 0.004, 8, 6), material);
+      puff.position.set((i - 1) * 0.018, baseY, cupZ);
+      steam.add(puff);
+      puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.33 });
+    }
   }
   // The scene animates these like other wisps; reduced motion keeps them still.
   if (!ghost) ctx.breezeFX?.push(...puffs);

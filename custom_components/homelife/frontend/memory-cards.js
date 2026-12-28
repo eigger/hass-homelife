@@ -22,3 +22,7 @@ export const CARD_GROUPS = [
   ] },
 ];
 export const CARD_COUNT = CARD_GROUPS.reduce((total, group) => total + group.cards.length, 0);
+export const CARD_BADGE_GRID = { cols: 9, rows: 5 };
+export const CARD_BADGE_INDEX = Object.fromEntries(
+  CARD_GROUPS.flatMap((group) => group.cards.map(([id]) => id)).map((id, index) => [id, index]),
+);
