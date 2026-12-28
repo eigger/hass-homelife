@@ -190,7 +190,7 @@ test("a kept room with a piece added is not called the room of then", () => {
 });
 
 test("a meal is played with a dish and a spoon, not with the table it is eaten at", () => {
-  const cooks = python("room_snapshot") + python("kimjang");
+  const cooks = python("planner/rules/meals") + python("kimjang");
   for (const [id, kimchi] of [["meal", false], ["new_kimchi", true]]) {
     const [first] = buildReplay(id, null, card, {}).steps;
     for (const member of first.snapshot(1700000000).apartment.residents) {

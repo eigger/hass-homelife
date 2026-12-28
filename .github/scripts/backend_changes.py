@@ -1,12 +1,26 @@
 """Decide whether the HA jobs have changed inputs. stdout is a GitHub output."""
 
-import json
 import os
 import subprocess
 import sys
 
-DOMAIN = "custom_components/homelife/"
-MANIFEST = DOMAIN + "manifest.json"
+# Only frontend-only inputs from frontend.yml. apartment.py and this helper
+# also affect Python checks. The shared workflow decides all other skips.
+FRONTEND_DIRS = (
+    "custom_components/homelife/frontend/",
+    "tests/frontend/",
+    "tests/browser/",
+)
+FRONTEND_FILES = {
+    ".github/scripts/frame_changes.py",
+    ".github/scripts/test_frame_changes.py",
+    ".github/workflows/frontend.yml",
+    "scripts/capture-frames.mjs",
+    "package.json",
+    "package-lock.json",
+    ".npmrc",
+    ".nvmrc",
+}
 
 
 def git(*args: str) -> bytes:
@@ -14,54 +28,23 @@ def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args])
 
 
-def manifest(ref: str) -> dict:
-    """Version bumps alone are checked by HACS and hassfest."""
-    data = json.loads(git("show", f"{ref}:{MANIFEST}"))
-    del data["version"]
-    return data
-
-
-def backend_changed(base: str) -> bool:
-    """On a PR, HEAD is the merge result and base is the target branch SHA."""
-    if not base or not base.strip("0"):
+def should_run(base: str, *, forced: bool = False) -> bool:
+    """Call the shared workflow unless every changed path is frontend-only."""
+    if forced or not base or not base.strip("0"):
         return True
-    paths = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
-    for raw in paths.split(b"\0"):
-        path = os.fsdecode(raw)
-        if path.startswith((DOMAIN + "frontend/", "tests/frontend/", "tests/browser/")):
-            continue
-        if path == MANIFEST:
-            if manifest(base) != manifest("HEAD"):
-                return True
-            continue
-        if path.startswith(
-            (
-                "custom_components/",
-                "scripts/compare_plans.py",
-                "scripts/planner_map.py",
-                "tests/",
-                "requirements",
-            )
-        ) or path in {
-            "pyproject.toml",
-            "hacs.json",
-            "pytest.ini",
-            "ruff.toml",
-            ".ruff.toml",
-        }:
-            return True
-    return False
-
-
-def should_run(base: str) -> bool:
-    """Only a successful comparison can skip the protected checks."""
     try:
-        return backend_changed(base)
-    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as err:
+        paths = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--")
+    except subprocess.CalledProcessError as err:
         print(f"Could not compare inputs ({type(err).__name__})", file=sys.stderr)
         return True
+    return not paths or any(
+        not path.startswith(FRONTEND_DIRS) and path not in FRONTEND_FILES
+        for path in map(os.fsdecode, paths.rstrip(b"\0").split(b"\0"))
+    )
 
 
 if __name__ == "__main__":
-    run = should_run(os.environ.get("BASE", ""))
+    run = should_run(
+        os.environ.get("BASE", ""), forced=os.environ.get("FORCED") == "true"
+    )
     print(f"backend={str(run).lower()}")

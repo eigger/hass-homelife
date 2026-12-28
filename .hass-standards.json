@@ -10,7 +10,7 @@
       "id": "HL-CI-01",
       "rule": "CI-04",
       "paths": [".github/workflows/tests.yml"],
-      "reason": "Skip both HA test calls only when the change set has no backend inputs.",
+      "reason": "Skip both HA test calls only for frontend-only changes.",
       "approved_by": "eigger",
       "approved_at": "2026-12-21",
       "evidence": "STANDARDS.md#hl-ci-01"
@@ -43,8 +43,8 @@
   "repository": "eigger/hass-homelife",
   "standards": {
     "kind": "release",
-    "tag": "v1.3.3",
-    "resolved_sha": "39463345df66063305065891c32b184c41cfadc4"
+    "tag": "v1.4.0",
+    "resolved_sha": "fea0ccb1a8457672a21750ed84c27fb1875742f5"
   },
   "tests_workflow": "tests.yml",
   "validate_workflow": "validate.yml",

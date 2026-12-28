@@ -9,6 +9,9 @@ name: Frontend
     - tests/browser/**
     # The motion checks and the review frames read their furniture sizes and the capture script.
     - custom_components/homelife/apartment.py
+    # The replay test checks meal kinds against the planner and kimchi fridge.
+    - custom_components/homelife/planner/rules/meals.py
+    - custom_components/homelife/kimjang.py
     - .github/scripts/*frame_changes.py
     - .github/scripts/backend_changes.py
     - .github/workflows/frontend.yml

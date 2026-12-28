@@ -37,7 +37,7 @@ jobs:
       matrix:
         seed: ${{ fromJSON(needs.seeds.outputs.seeds) }}
         shard: [1, 2, 3]
-    uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
+    uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.4.0
     with:
       domain: homelife
       python-versions: '["3.14"]'
