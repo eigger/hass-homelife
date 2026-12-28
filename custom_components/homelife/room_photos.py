@@ -84,12 +84,61 @@ def _rows(raw, limit: int):
     )
 
 
-def _photo_actor(raw: dict, pieces: dict, openings: set) -> dict | None:
+def _point(raw, limit):
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        pair = [_bounded(value, 0, limit) for value in raw]
+        if None not in pair:
+            return pair
+    return None
+
+
+def _photo_events(raw, room_id, pieces, at):
+    """Keep only local visual props, without sources, witnesses or history."""
+    events = {}
+    for row in _rows(raw, MAX_RESIDENTS):
+        event = _fields(row, ("id", "kind", "phase"))
+        offset = _point(row.get("offset"), MAX_ROOM_SIZE)
+        started = _bounded(row.get("started"), 0, at)
+        ends = _bounded(row.get("ends"), at, 4e9)
+        if (
+            row.get("room") != room_id
+            or event.get("kind") not in ("parcel", "paper", "ball")
+            or not event.get("id")
+            or not offset
+            or started is None
+            or not ends
+            or ends <= at
+        ):
+            continue
+        if event["kind"] != "parcel":
+            if (target := _text(row.get("target"))) not in pieces:
+                continue
+            event["target"] = target
+        events[event["id"]] = dict(
+            event,
+            room=room_id,
+            offset=offset,
+            started=started,
+            ends=ends,
+            seed=int(_bounded(row.get("seed"), 0, 2**53) or 0),
+            opened=_bounded(row.get("opened"), started, at),
+            transition=_bounded(row.get("transition"), started, 4e9),
+        )
+    return events
+
+
+def _photo_actor(raw: dict, pieces: dict, openings: set, events: dict) -> dict | None:
     actors = _actors([raw])
     x, y = (_bounded(raw.get(key), 0, 100) for key in ("x", "y"))
     if not actors or actors[0]["kind"] not in RESIDENT_KINDS or x is None or y is None:
         return None
     actor = {**actors[0], "x": x, "y": y, **_fields(raw, _ACTOR_TEXT)}
+    if _text(raw.get("event_id")) in events:
+        actor.update(_fields(raw, ("event_id", "event_role")))
+    if stray := _point(raw.get("stray_at"), 100):
+        actor["stray_at"] = stray
+    if raw.get("shade_eyes") is True:
+        actor["shade_eyes"] = True
     if (item := pieces.get(_text(raw.get("furniture_id")))) is not None:
         actor.update(furniture_id=item["id"], furniture_kind=item["kind"])
         seat = raw.get("seat_index")
@@ -182,10 +231,11 @@ def clean_photo(raw: dict) -> dict | None:
         and op.get("side") in SIDES
         and (offset := _bounded(row.get("offset"), 0, MAX_ROOM_SIZE)) is not None
     }
+    events = _photo_events(raw.get("events"), room["id"], pieces, at)
     actors = {
         actor["id"]: actor
         for row in _rows(raw.get("actors"), MAX_RESIDENTS)
-        if (actor := _photo_actor(row, pieces, openings.keys()))
+        if (actor := _photo_actor(row, pieces, openings.keys(), events))
     }
     return {
         "id": photo_id,
@@ -194,6 +244,7 @@ def clean_photo(raw: dict) -> dict | None:
         "room": room,
         "season": _text(raw.get("season")),
         "actors": list(actors.values()),
+        "events": list(events.values()),
         "furniture": list(pieces.values()),
         "openings": list(openings.values()),
         "lit": raw.get("lit") is True,
@@ -381,6 +432,7 @@ class PhotosMixin:
                 "angle": angle,
                 "room": {**space, "yard": room == self.apartment.yard},
                 "season": snapshot["season"],
+                "events": snapshot["events"]["active"],
                 "actors": [
                     {**view, "photo_pose": poses.get(view["id"])} for view in views
                 ],

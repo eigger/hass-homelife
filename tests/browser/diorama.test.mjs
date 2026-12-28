@@ -9147,6 +9147,7 @@ test("the live shutter keeps a room in the shared album and reopens it after edi
     await shutter.click();
     await panel.locator(".shared-photo-album-status").getByText(/shared album is full/i).waitFor();
     const row = panel.locator(".shared-photo-list li").first();
+    assert.match(await row.textContent(), /\d+:\d{2}:\d{2}/);
     await row.getByRole("button", { name: /Original kitchen/ }).first().click();
     const dialog = panel.locator(".replay-dialog");
     await dialog.locator(".replay-stage canvas").waitFor();

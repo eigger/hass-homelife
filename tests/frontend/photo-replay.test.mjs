@@ -18,10 +18,12 @@ test("a 3D photo replays all pose and non-participant state from the saved room"
       ...(i === 3 && { furniture_id: "bed", furniture_kind: "bed" }),
     })),
     furniture: [{ id: "bed", kind: "bed", x: 55, y: 45, rotation: 90 }],
+    events: [{ id: "box", kind: "parcel", room: "bedroom", offset: [1, 2] }],
     openings: [{ id: "window", kind: "window", side: "north", offset: 1 }],
     lit: true,
   };
   const replay = buildPhotoReplay(record, SIZES);
+  assert.deepEqual(replay.steps[0].snapshot(1234).events.active, record.events);
   const world = replay.steps[0].snapshot(1234).apartment;
   assert.deepEqual(world.residents.map((resident) => [resident.name, resident.x, resident.y, resident.photo_pose]), [
     ["Before 0", 10, 41, { kind: "peace", angle: -1.2 }],
@@ -56,6 +58,7 @@ test("active poses win over the viewer greeting, then return to the old motion",
   stage.step(true, 0.01);
   assert.ok(Math.abs(rig.arms[1].rotation.x - held) < 0.05);
   assert.equal(rig.peaceFingers.visible, false);
+  assert.equal(rig.peaceFingers.parent, null);
   stage.ctx.viewerGreeting = null;
   for (let i = 0; i < 10; i++) stage.step(true, 0.04);
   assert.ok(Math.abs(rig.arms[1].rotation.x - loose) < 0.05);
@@ -63,7 +66,7 @@ test("active poses win over the viewer greeting, then return to the old motion",
 });
 
 test("a rear shot preserves the standing person's, sitter's and pet's original direction", () => {
-  for (const [id, kind] of [["peace", "person_casual"], ["seat", "person_casual"], ["look", "dog"]]) {
+  for (const [id, kind] of [["rear", "person_casual"], ["seat", "person_casual"], ["look", "dog"]]) {
     const stage = createStage(scene(id), kind);
     stage.plan(false);
     stage.step(false);
@@ -72,7 +75,8 @@ test("a rear shot preserves the standing person's, sitter's and pet's original d
     const head = rig.head ?? rig.petPose.head;
     const neutral = head.rotation.y;
     stage.plan(true);
-    info.photoPose.angle = Math.PI;
+    if (id === "rear") assert.equal(info.photoPose.angle, Math.PI);
+    else info.photoPose.angle = Math.PI;
     stage.step(false);
     assert.equal(head.rotation.y, neutral, id);
     assert.equal(rig.peaceFingers?.visible ?? false, false, id);
@@ -113,6 +117,21 @@ test("reduced motion keeps the posed joint only while the shot is active", () =>
     stage.step(false, 2);
     assert.equal(head.rotation.y, neutral, kind);
     stage.dispose();
+  }
+});
+
+test("the frame scenes reach the shutter pose they are meant to show", () => {
+  for (const frame of photoScenes) {
+    for (const kind of frame.kinds) {
+      const stage = createStage(frame, kind);
+      stage.plan(false);
+      stage.step(true);
+      stage.plan(true);
+      for (let i = 0; i < 50; i++) stage.step(true);
+      assert.deepEqual(stage.infos().map((info) => info.photoActive), frame.actors.map((actor) =>
+        frame.id === "photo_rear" ? null : actor.fields.photo_pose?.kind ?? null), `${frame.id}/${kind}`);
+      stage.dispose();
+    }
   }
 });
 

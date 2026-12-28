@@ -175,7 +175,10 @@ export class ViewJournalMethods {
       open.type = "button";
       open.dataset.dioramaAction = "replay-photo";
       open.dataset.photoReplay = photo.id;
-      open.textContent = `${photo.name || this.copy.sharedPhotoTitle} · ${this.bookDate(photo.at)}`;
+      const stamp = new Date(photo.at * 1000).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US", {
+        dateStyle: "medium", timeStyle: "medium", timeZone: this.homeTimeZone,
+      });
+      open.textContent = `${photo.name || this.copy.sharedPhotoTitle} · ${stamp}`;
       const remove = document.createElement("button");
       remove.type = "button";
       remove.dataset.dioramaAction = "remove-shared-photo";

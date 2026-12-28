@@ -281,8 +281,9 @@ const photoScene = (id, kinds, actors, piece = null, { room = "living", ...extra
   id: `photo_${id}`, keys: ["rest"], kinds, piece, room, actors, extra: { photo: true, ...extra },
 });
 const photo = (kind, x = 50, y = 50, fields = {}) => actor({
-  activity: "rest", x, y, ...fields,
+  activity: "rest", x, y,
   ...(kind && { photo_pose: { kind, angle: 0.24 } }),
+  ...fields,
 });
 export const photoScenes = [
   photoScene("peace", PERSON, [photo("peace")]),
@@ -291,7 +292,7 @@ export const photoScenes = [
   photoScene("group", outfits, [photo("peace", 37, 54),
     photo("wave", 51, 51, { kind: "person_active" }), photo("together", 65, 48, { kind: "person_classic" })]),
   photoScene("seat", PERSON, [photo("tilt", 50, 40, { activity: "sit", seat_index: 0 })], "sofa"),
-  photoScene("floor", PERSON, [photo("tilt", 43, 50, { idle_step: "floor_sit" })]),
+  photoScene("floor", PERSON, [photo("tilt", 50, 43, { idle_step: "floor_sit" })]),
   photoScene("look", ["mori", "robot", "cat", "dog", "dog_shiba", "dog_husky", "fox"], [photo("look")]),
   photoScene("bed", PERSON, [photo("peace", 30, 67, { use_piece: false }),
     photo(null, 50, 40, { activity: "sleep" })], "bed", { room: "bedroom" }),

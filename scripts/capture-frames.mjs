@@ -132,7 +132,7 @@ async function sheet({ scene, kind }) {
 
   const photo = scene.extra.photo === true;
   const work = photo ? 3.75 : WORK;
-  const tail = photo ? 1.5 : AFTER;
+  const tail = photo ? (scene.extra.next ? 3.5 : 1.5) : AFTER;
   const times = [];
   for (let at = -BEFORE; at <= work + tail + 1e-9; at += STEP) times.push(at);
   const png = await page.evaluate(({ times, staged, cell, columns, step, work, title, extra, photo }) => {

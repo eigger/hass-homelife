@@ -235,7 +235,7 @@ export function buildPhotoReplay(record, sizes = {}) {
   const snapshot = (now) => ({
     id: room.id, season: record.season, event_time: now, traces: [], environment: {},
     lamp: { id: "replay_lamp", room_id: room.id, hidden: true, state: "off" },
-    events: { active: [], traces: [] },
+    events: { active: record.events ?? [], traces: [] },
     apartment: {
       theme: "korean-apartment", spaces: [room], doors: [], bindings: {}, labels: {}, works: [],
       openings: record.openings.map((opening) => ({ ...opening, room_id: room.id })),

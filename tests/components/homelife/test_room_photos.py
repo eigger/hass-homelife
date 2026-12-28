@@ -11,6 +11,7 @@ from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_photos import PHOTO_LIMIT, PHOTO_SECONDS
 from custom_components.homelife.room_storage import STORAGE_VERSION
+from custom_components.homelife.world_events import Scene
 
 from .helpers import _command, _room
 from .test_pet_bed import _person, _runtime
@@ -53,6 +54,50 @@ def staged(hass, freezer, monkeypatch):
     runtime._plan = (plans, set(), None)
     monkeypatch.setattr(runtime, "_resident_scene_views", lambda _: deepcopy(plans))
     return runtime, plans
+
+
+@pytest.mark.parametrize(
+    ("kind", "target"), [("parcel", "door"), ("paper", "desk3"), ("ball", "pet_ball2")]
+)
+def test_photo_keeps_local_prop_and_gaze_without_event_history(staged, kind, target):
+    runtime, plans = staged
+    at = AT.timestamp()
+    plans[0].update(event_id="local", event_role="lead")
+    plans[1].update(stray_at=[20, 40], shade_eyes=True)
+    plans[2].update(stray_at=[-1, 30])
+    runtime.events.active = [
+        Scene(
+            who,
+            kind,
+            room,
+            target,
+            point,
+            at - 6,
+            at + 20,
+            17,
+            witnesses={"private": at},
+            phase="active",
+        )
+        for who, room, point in [
+            ("local", "home", (1, 2)),
+            ("elsewhere", "other", (1, 2)),
+            ("broken", "home", (1, -3)),
+        ]
+    ]
+    key = runtime.async_take_photo("home", 0)["id"]
+    runtime._restore_photos(runtime._photos_data())
+    photo = runtime.async_read_photo(key)
+    (event,) = photo["events"]
+    assert event["id"] == "local" and event["offset"] == [1, 2]
+    assert event["kind"] == kind and event["phase"] == "active"
+    assert "witnesses" not in event and "cause" not in event
+    if kind != "parcel":
+        assert event["target"] == target
+    lead, watcher, other = photo["actors"][:3]
+    assert lead["event_id"] == "local" and lead["event_role"] == "lead"
+    assert "photo_pose" not in lead
+    assert watcher["stray_at"] == [20, 40] and watcher["shade_eyes"]
+    assert "stray_at" not in other
 
 
 def test_three_poses_and_everyone_else_are_replayed_after_restore(hass, staged):
