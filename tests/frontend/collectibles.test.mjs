@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { WALL_COLORS } from "../../custom_components/homelife/frontend/interior-finishes.js";
-import { CARD_COUNT, CARD_GROUPS } from "../../custom_components/homelife/frontend/memory-cards.js";
+import { CARD_BADGE_GRID, CARD_BADGE_INDEX, CARD_COUNT, CARD_GROUPS } from "../../custom_components/homelife/frontend/memory-cards.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { dioramaLayout } from "../../custom_components/homelife/frontend/diorama.js";
 
@@ -16,8 +16,11 @@ test("collection rewards have distinct visible finishes and localized names", ()
   }
 });
 
-test("every card of the memory book has a name and a hint in both languages", () => {
+test("every card of the memory book has a name, hint, and unique badge index", () => {
   assert.equal(new Set(cards).size, CARD_COUNT);
+  const badgeIndices = cards.map((card) => CARD_BADGE_INDEX[card]);
+  assert.equal(new Set(badgeIndices).size, CARD_COUNT);
+  assert.ok(badgeIndices.every((idx) => Number.isInteger(idx) && idx >= 0 && idx < CARD_BADGE_GRID.cols * CARD_BADGE_GRID.rows));
   for (const language of ["en", "ko"]) {
     for (const card of cards) {
       assert.ok(messages[language][`card_${card}`], `${language} ${card}`);

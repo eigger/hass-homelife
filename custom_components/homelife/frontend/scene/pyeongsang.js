@@ -79,7 +79,14 @@ export function buildPyeongsang(ctx, group, w, d) {
   }
   add(box(w - 0.06, 0.012, d - 0.06), DARK_WOOD, 0, top - 0.024, 0);
   const boards = 9, pitch = w / boards;
-  for (let i = 0; i < boards; i++) ctx._addRoundedBox(group, pitch - 0.006, 0.02, d, (i - (boards - 1) / 2) * pitch, top - 0.01, 0, ctx._stdMat(i % 2 ? WOOD : "#d3a670", 0.75), 0.005);
+  const slatMats = [WOOD, "#d3a670"].map((col) => {
+    const mat = ctx._stdMat(col, 0.75).clone();
+    mat.userData.pbrKind = "pyeongsang_wood";
+    mat.userData.fallbackColor = col;
+    ctx.kit?.syncDynamicMaterial?.(mat);
+    return mat;
+  });
+  for (let i = 0; i < boards; i++) ctx._addRoundedBox(group, pitch - 0.006, 0.02, d, (i - (boards - 1) / 2) * pitch, top - 0.01, 0, slatMats[i % 2], 0.005);
 
   // Everything below is only there while somebody is on it.
   const work = data.work = new THREE.Group();

@@ -94,12 +94,13 @@ afterEach(() => {
   clearAssetCache();
 });
 
-test("PBR_SURFACE_SETS defines all 12 sets and all 30 WebP files exist under assets budget", () => {
+test("PBR_SURFACE_SETS defines all 18 sets and all 42 WebP files exist under assets budget", () => {
   const setNames = Object.keys(PBR_SURFACE_SETS);
-  assert.equal(setNames.length, 12);
+  assert.equal(setNames.length, 18);
   assert.deepEqual(setNames.sort(), [
     "balconyTile", "bathTile", "fabric", "kitchenTile", "oakFloor",
-    "plaster", "plinth", "rugs", "snow", "stone", "turf", "wood",
+    "ondolHanji", "plaster", "plinth", "pyeongsangWood", "rugs",
+    "snow", "soil", "stone", "turf", "wood", "wpBlush", "wpGold", "wpLavender",
   ]);
   assert.ok(PLASTER_NORMAL_SCALE >= 0.2 && PLASTER_NORMAL_SCALE <= 0.25);
 
@@ -121,7 +122,7 @@ test("PBR_SURFACE_SETS defines all 12 sets and all 30 WebP files exist under ass
       }
     }
   }
-  assert.equal(count, 30);
+  assert.equal(count, 42);
   assert.ok(totalBytes < 350 * 1024, `PBR textures (${totalBytes} bytes) exceed 350 KB target`);
 });
 
@@ -134,11 +135,11 @@ test("loadSurfaceAssets applies PBR maps with correct colorSpace, plaster normal
 
     let updates = 0;
     kit.loadSurfaceAssets(loader, () => { updates++; });
-    assert.equal(mock.requests.length, 30);
+    assert.equal(mock.requests.length, 42);
     await flush();
 
-    assert.deepEqual(loader.getProgress(), { loaded: 30, total: 30, pending: 0, failed: 0 });
-    assert.equal(updates, 30);
+    assert.deepEqual(loader.getProgress(), { loaded: 42, total: 42, pending: 0, failed: 0 });
+    assert.equal(updates, 42);
 
     // Check color spaces and plaster normal scale
     assert.equal(kit.matOakFloor.map.colorSpace, THREE.SRGBColorSpace);
@@ -223,12 +224,47 @@ test("loadSurfaceAssets applies PBR maps with correct colorSpace, plaster normal
     assert.equal(creamRugMat.normalMap, null);
     assert.equal(creamRugMat.bumpMap, null);
 
+    // Unlocked wallpaper pattern & aux PBR materials toggle cleanly with quality
+    const wpMat = kit.matPlaster.clone();
+    wpMat.color.set("#ecc5c7");
+    wpMat.userData = { pbrKind: "wp_blush", fallbackColor: "#ecc5c7" };
+    kit.setDetailMapsEnabled(true);
+    kit.syncDynamicMaterial(wpMat);
+    assert.equal(wpMat.color.getHexString(), "ffffff");
+    assert.equal(wpMat.vertexColors, false);
+    assert.ok(wpMat.map && wpMat.normalMap);
+    kit.setDetailMapsEnabled(false);
+    kit.syncDynamicMaterial(wpMat);
+    assert.equal(wpMat.color.getHexString(), "ecc5c7");
+    assert.equal(wpMat.normalMap, null);
+
+    const soilMat = new THREE.MeshStandardMaterial({ color: "#8d7058" });
+    soilMat.userData = { pbrKind: "soil", fallbackColor: "#8d7058", soilTint: "#8d7058" };
+    kit.setDetailMapsEnabled(true);
+    kit.syncDynamicMaterial(soilMat);
+    assert.equal(soilMat.color.getHexString(), "8d7058", "soil keeps dry/parched moisture tint");
+    assert.ok(soilMat.map && soilMat.normalMap);
+    kit.setDetailMapsEnabled(false);
+    kit.syncDynamicMaterial(soilMat);
+    assert.equal(soilMat.map, null);
+    assert.equal(soilMat.normalMap, null);
+
+    const benchMat = new THREE.MeshStandardMaterial({ color: "#c99a63" });
+    benchMat.userData = { pbrKind: "pyeongsang_wood", fallbackColor: "#c99a63" };
+    kit.setDetailMapsEnabled(true);
+    kit.syncDynamicMaterial(benchMat);
+    assert.equal(benchMat.color.getHexString(), "ffffff");
+    assert.ok(benchMat.map && benchMat.normalMap);
+
     loader.dispose();
     kit.dispose();
     fabricBase.dispose();
     finished.dispose();
     creamRugMat.dispose();
     runnerRugMat.dispose();
+    wpMat.dispose();
+    soilMat.dispose();
+    benchMat.dispose();
   });
 });
 
@@ -247,7 +283,7 @@ test("404 failures on PBR textures preserve procedural fallbacks and converge pe
     kit.loadSurfaceAssets(loader);
     await flush();
 
-    assert.deepEqual(loader.getProgress(), { loaded: 30, total: 30, pending: 0, failed: 2 });
+    assert.deepEqual(loader.getProgress(), { loaded: 42, total: 42, pending: 0, failed: 2 });
     assert.equal(kit.matOakFloor.map, fallbackOak, "failed oak albedo keeps procedural fallback");
     assert.equal(kit.matPlaster.normalMap, null, "failed plaster normal keeps null normalMap");
     assert.equal(kit.matPlaster.bumpMap, fallbackPlasterBump, "failed plaster normal keeps procedural bumpMap");

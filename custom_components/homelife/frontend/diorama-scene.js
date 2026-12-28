@@ -1,6 +1,6 @@
 import { BalancedResolution } from "./render-policy.js";
 import * as THREE from "./vendor/three.module.min.js";
-import { createMaterialKit, STUDIO_IBL_ASSET } from "./diorama-materials.js";
+import { createMaterialKit, STUDIO_IBL_ASSET, STUDIO_IBL_NIGHT_ASSET } from "./diorama-materials.js";
 import { syncFrostPane } from "./scene/season-effects.js";
 import { createAssetLoader } from "./asset-loader.js";
 import { createResourcePool } from "./scene/resource-pool.js";
@@ -185,7 +185,10 @@ export class Diorama3DRenderer {
     this._disposed = false;
 
     this.envRenderTarget = null;
+    this.nightEnvRenderTarget = null;
     this._studioIblTexture = null;
+    this._studioIblNightTexture = null;
+    this._isNightEnv = false;
     this._buildStudioEnvironment();
     this._buildSkyAndWeatherFX();
     this._loadStudioIbl();
@@ -197,6 +200,10 @@ export class Diorama3DRenderer {
     if (this._disposed || !this.kit) return;
     const plaster = this.kit.matPlaster;
     for (const mat of this.finishMaterials ?? []) {
+      if (mat.userData?.pbrKind) {
+        this.kit.syncDynamicMaterial?.(mat);
+        continue;
+      }
       mat.map = plaster.map;
       mat.bumpMap = plaster.bumpMap;
       mat.normalMap = plaster.normalMap;
@@ -238,7 +245,19 @@ export class Diorama3DRenderer {
     }
   }
 
-  _applyStudioIbl(tex) {
+  _syncActiveEnvironment() {
+    if (this._disposed) return;
+    if (this.quality === "low") {
+      this.scene.environment = null;
+      return;
+    }
+    const target = this._isNightEnv && this.nightEnvRenderTarget
+      ? this.nightEnvRenderTarget
+      : this.envRenderTarget;
+    this.scene.environment = target ? target.texture : null;
+  }
+
+  _applyStudioIbl(tex, slot = "day") {
     if (this._disposed || !tex) return false;
     let pmrem = null;
     try {
@@ -248,10 +267,16 @@ export class Diorama3DRenderer {
       pmrem = new THREE.PMREMGenerator(this.renderer);
       pmrem.compileEquirectangularShader();
       const nextTarget = pmrem.fromEquirectangular(tex);
-      this.envRenderTarget?.dispose();
-      this.envRenderTarget = nextTarget;
-      this._studioIblTexture = tex;
-      this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
+      if (slot === "night") {
+        this.nightEnvRenderTarget?.dispose();
+        this.nightEnvRenderTarget = nextTarget;
+        this._studioIblNightTexture = tex;
+      } else {
+        this.envRenderTarget?.dispose();
+        this.envRenderTarget = nextTarget;
+        this._studioIblTexture = tex;
+      }
+      this._syncActiveEnvironment();
       return true;
     } catch {
       return false;
@@ -264,13 +289,22 @@ export class Diorama3DRenderer {
     this.assets?.loadTexture?.(STUDIO_IBL_ASSET.path, {
       colorSpace: STUDIO_IBL_ASSET.colorSpace,
       onLoad: (tex) => {
-        this._applyStudioIbl(tex);
+        this._applyStudioIbl(tex, "day");
+      },
+    });
+    this.assets?.loadTexture?.(STUDIO_IBL_NIGHT_ASSET.path, {
+      colorSpace: STUDIO_IBL_NIGHT_ASSET.colorSpace,
+      onLoad: (tex) => {
+        this._applyStudioIbl(tex, "night");
       },
     });
   }
 
   _buildStudioEnvironment() {
-    if (this._studioIblTexture && this._applyStudioIbl(this._studioIblTexture)) {
+    if (this._studioIblNightTexture) {
+      this._applyStudioIbl(this._studioIblNightTexture, "night");
+    }
+    if (this._studioIblTexture && this._applyStudioIbl(this._studioIblTexture, "day")) {
       return;
     }
     let domeGeo = null;
@@ -304,7 +338,7 @@ export class Diorama3DRenderer {
       pmrem = new THREE.PMREMGenerator(this.renderer);
       this.envRenderTarget?.dispose();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
-      this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
+      this._syncActiveEnvironment();
     } catch {
       this.envRenderTarget = null;
       this.scene.environment = null;
@@ -405,9 +439,7 @@ export class Diorama3DRenderer {
     this.assets?.applyAnisotropy?.(aniso);
     this.kit.setDetailMapsEnabled?.(this.quality !== "low");
     this._syncPbrMaterials();
-    if (this.envRenderTarget) {
-      this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
-    }
+    this._syncActiveEnvironment();
     if (this.rainSystem) this.setWeather(this.weather);
     // Geometry is chosen at build time. Reuse the current snapshot so a
     // quality change cannot restore residents from an older layout update.

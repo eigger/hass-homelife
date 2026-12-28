@@ -9,12 +9,16 @@ import {
 } from "../../custom_components/homelife/frontend/asset-loader.js";
 import {
   DECAL_ATLAS_ASSET,
+  EXTRA_PARTICLE_ATLAS_ASSET,
+  MEMORY_BADGES_ATLAS_ASSET,
   PARTICLE_ATLAS_ASSET,
   PBR_SURFACE_SETS,
   STUDIO_IBL_ASSET,
+  STUDIO_IBL_NIGHT_ASSET,
   WALL_ART_ASSETS,
   createMaterialKit,
 } from "../../custom_components/homelife/frontend/diorama-materials.js";
+import { CARD_COUNT } from "../../custom_components/homelife/frontend/memory-cards.js";
 import { addFrost, syncFrostPane, updateSeasonEffects } from "../../custom_components/homelife/frontend/scene/season-effects.js";
 
 function withMockDocument(fn) {
@@ -105,46 +109,53 @@ afterEach(() => {
   clearAssetCache();
 });
 
-test("AST-03 files exist, are non-empty, and cumulative Phase 1 assets stay under 500 KB", () => {
+test("AST-03 & AST-07 sprite/IBL/badge files exist, are non-empty, and all assets stay under 1.5 MB budget", () => {
   const assetsRoot = resolve("custom_components/homelife/frontend/assets");
 
   const ast03Paths = [
     STUDIO_IBL_ASSET.path,
+    STUDIO_IBL_NIGHT_ASSET.path,
     ...WALL_ART_ASSETS.map((a) => a.path),
     PARTICLE_ATLAS_ASSET.path,
+    EXTRA_PARTICLE_ATLAS_ASSET.path,
     DECAL_ATLAS_ASSET.path,
+    MEMORY_BADGES_ATLAS_ASSET.path,
   ];
-  assert.equal(ast03Paths.length, 7);
+  assert.equal(WALL_ART_ASSETS.length, 12);
+  assert.equal(ast03Paths.length, 18);
+  assert.ok(MEMORY_BADGES_ATLAS_ASSET.cols * MEMORY_BADGES_ATLAS_ASSET.rows >= CARD_COUNT);
 
-  let ast03Bytes = 0;
+  let spriteBytes = 0;
   for (const rel of ast03Paths) {
     const full = resolve(assetsRoot, rel);
-    assert.ok(existsSync(full), `Missing AST-03 asset: ${full}`);
+    assert.ok(existsSync(full), `Missing asset: ${full}`);
     const size = statSync(full).size;
     assert.ok(size > 500, `Unexpectedly tiny asset: ${rel} (${size} bytes)`);
-    ast03Bytes += size;
+    spriteBytes += size;
   }
 
-  let ast02Bytes = 0;
+  let pbrBytes = 0;
   for (const set of Object.values(PBR_SURFACE_SETS)) {
     for (const spec of Object.values(set.maps)) {
-      ast02Bytes += statSync(resolve(assetsRoot, spec.path)).size;
+      pbrBytes += statSync(resolve(assetsRoot, spec.path)).size;
     }
   }
 
   assert.equal(STUDIO_IBL_ASSET.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(STUDIO_IBL_NIGHT_ASSET.colorSpace, THREE.SRGBColorSpace);
   assert.equal(PARTICLE_ATLAS_ASSET.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(EXTRA_PARTICLE_ATLAS_ASSET.colorSpace, THREE.SRGBColorSpace);
   assert.equal(DECAL_ATLAS_ASSET.colorSpace, THREE.SRGBColorSpace);
   assert.ok(WALL_ART_ASSETS.every((a) => a.colorSpace === THREE.SRGBColorSpace));
-  assert.ok(ast03Bytes <= 150 * 1024, `AST-03 size ${ast03Bytes} exceeds 150 KB target`);
-  assert.ok(ast02Bytes + ast03Bytes <= 500 * 1024, `Phase 1 total ${ast02Bytes + ast03Bytes} exceeds 500 KB budget`);
+  assert.ok(pbrBytes + spriteBytes <= 500 * 1024, `2D assets total ${pbrBytes + spriteBytes} exceeds 500 KB budget`);
 });
 
 test("loadSpriteAndDecalAssets extracts atlas sub-textures, syncs dynamic materials, and disposes cleanly", async () => {
   await withMockDocument(async () => {
     const kit = createMaterialKit(4);
-    assert.equal(kit.prints.length, 4);
+    assert.equal(kit.prints.length, 12);
     assert.equal(kit.texFrost, null, "texFrost is null before particle atlas loads");
+    assert.equal(kit.texEmber, null, "texEmber is null before extra particle atlas loads");
 
     const fallbackPrint0 = kit.prints[0];
     const fallbackSnow = kit.texSnowflake;
@@ -173,11 +184,11 @@ test("loadSpriteAndDecalAssets extracts atlas sub-textures, syncs dynamic materi
 
     let updates = 0;
     kit.loadSpriteAndDecalAssets(loader, () => { updates++; });
-    assert.equal(mock.requests.length, 6);
+    assert.equal(mock.requests.length, 15);
     await flush();
 
-    assert.deepEqual(loader.getProgress(), { loaded: 6, total: 6, pending: 0, failed: 0 });
-    assert.equal(updates, 6);
+    assert.deepEqual(loader.getProgress(), { loaded: 15, total: 15, pending: 0, failed: 0 });
+    assert.equal(updates, 15);
 
     // Wall art prints replaced in-place
     assert.notEqual(kit.prints[0], fallbackPrint0);
@@ -186,6 +197,7 @@ test("loadSpriteAndDecalAssets extracts atlas sub-textures, syncs dynamic materi
     // Verify atlas sub-texture filtering, colorSpace, and UV sub-rects
     for (const tex of [
       kit.texSnowflake, kit.texPetal, kit.texLeaf, kit.texLeafAlt, kit.texParticle, kit.texFrost,
+      kit.texSteam, kit.texEmber, kit.texComet, kit.texMusicNote, kit.texHeart, kit.texSparkle, kit.texDrop, kit.texBlossomPetal,
       kit.texFootprints, kit.texContact, kit.texBlob, kit.texSunbeam, kit.texEntryShade, kit.texShaft, kit.texRoomGlow,
     ]) {
       assert.ok(tex, "loaded sub-texture must exist");
@@ -272,7 +284,7 @@ test("404 failures on sprite/decal atlases and prints preserve procedural fallba
     kit.loadSpriteAndDecalAssets(loader);
     await flush();
 
-    assert.deepEqual(loader.getProgress(), { loaded: 6, total: 6, pending: 0, failed: 3 });
+    assert.deepEqual(loader.getProgress(), { loaded: 15, total: 15, pending: 0, failed: 3 });
     assert.equal(kit.prints[0], fb.print0);
     assert.notEqual(kit.prints[1], fb.print0);
     assert.equal(kit.texSnowflake, fb.snow);

@@ -618,7 +618,7 @@ export class SceneCameraRenderMethods {
         fx.mat.opacity = 0.55 * (1 - p);
         if (fx.vertical) {
           fx.mesh.position.y = fx.baseY + p * 0.22;
-          fx.mesh.scale.setScalar(1 + p * 0.45);
+          fx.mesh.scale.setScalar((fx.baseScale ?? 1) * (1 + p * 0.45));
         } else {
           fx.mesh.position.z = fx.baseZ + p * 0.28;
         }
@@ -767,7 +767,10 @@ export class SceneCameraRenderMethods {
     }
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
+    this.nightEnvRenderTarget?.dispose();
+    this.nightEnvRenderTarget = null;
     this._studioIblTexture = null;
+    this._studioIblNightTexture = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
     for (const record of this._mountedGlbRecords ?? []) {
