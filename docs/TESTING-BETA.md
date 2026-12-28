@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.8` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.9-beta.1` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.8`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.9-beta.1`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -54,14 +54,15 @@
 47. In **Live**, take a photo of a room with the camera button while residents and a pet are in it. Open it from **Shared 3D photos** in the journal on a second screen, fill the album to 12 and check that nothing is deleted without asking, and save a JPEG to the browser album.
 48. Use **Give a snack** on a person, Mori, a pet and a robot, while they stand, sit, walk and are busy. Check that the snack stays in their hands or on the floor, that a sleeping or away resident gives a reason, and that hunger and the next meal time do not change.
 49. The planner that decides what residents do was rebuilt, with behaviour meant to stay the same. Over a full day, watch sleeping, meals, hygiene, chores, creative work, pets and shared activities, and check the Home Assistant log for errors. Note anything that differs from `v0.1.8-beta.1`.
+50. Check the new visual assets and graphics upgrades (`AST-07`, `GFX-07~09`): unlocked wallpaper patterns (`blush`, `lavender`, `gold`), night lighting mood, the 12 framed artworks, 45 memory book badges, wood/hanji/soil PBR textures, clay resident warmth (SSS), swaying garden trees/bushes/plants, and soft indirect bounce lighting. On panel **High**, verify room corner contact shading (GTAO), softer PCSS shadows, and emissive-only bloom at night (lamps/TV glow while white cats and bright plaster walls do not). Try the optional **Tilt-shift** toggle in camera settings (off by default, auto-disabled in **Edit**, and never enabled on dashboard cards), check that outlines remain occluded behind walls, and check mobile/GPU frame stability with no console errors.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.8`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.9-beta.1`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.8` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.9-beta.1` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -111,5 +112,6 @@ Reactions depend on residents being in the same room at the right time, so some 
 47. **라이브** 화면에서 주민과 반려동물이 있는 방을 카메라 버튼으로 찍으세요. 다른 화면에서 일지의 **공유 3D 사진**으로 열어 보고, 12장이 차면 묻지 않고 지우지 않는지, 브라우저 앨범에 JPEG가 저장되는지 확인합니다.
 48. 사람, 모리, 반려동물, 로봇에게 서 있을 때·앉았을 때·걸을 때·바쁠 때 **간식 주기**를 해 보세요. 간식이 손이나 바닥에 붙어 있고, 자거나 외출 중이면 이유를 알려 주며, 배고픔과 다음 식사 시각이 바뀌지 않아야 합니다.
 49. 주민의 행동을 정하는 부분을 다시 구성했고, 동작은 이전과 같아야 합니다. 하루 동안 잠, 식사, 위생, 집안일, 창작, 반려동물, 함께 하는 일을 지켜보고 Home Assistant 로그에 오류가 없는지 확인하세요. `v0.1.8-beta.1`과 다른 점은 기록해 주세요.
+50. 새로 추가된 시각 에셋과 그래픽 개선(`AST-07`, `GFX-07~09`)을 확인하세요: 해금 벽지 패턴(`blush`, `lavender`, `gold`), 야간 IBL 분위기, 액자 12종, 추억 도감 45종 배지, 원목·한지·토양 PBR 텍스처, 클레이 주민 피하산란(SSS), 정원 나무·관목·화분 바람 흔들림, 간접 반사광. 패널 **높음** 품질에서 벽·가구 모서리 접촉음영(GTAO), 부드러운 그림자(PCSS), 야간 발광체 전용 Bloom(조명·TV 주변만 번지고 흰 고양이와 밝은 벽은 번지지 않음)을 확인하세요. 카메라 설정의 선택형 **미니어처 블러 (Tilt-shift)** 토글(기본 OFF, 편집 시 자동 해제, 대시보드 카드 미적용)과 윤곽선 벽 차폐, 모바일·GPU 프레임 안정성 및 브라우저 콘솔 오류 여부도 살펴보세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
