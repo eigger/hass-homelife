@@ -1,10 +1,8 @@
 """Building the state snapshot sent to the frontend."""
 
-import math
 from copy import deepcopy
 from dataclasses import fields, replace
 from datetime import UTC, datetime
-from functools import partial
 from hashlib import blake2b
 from typing import Any
 
@@ -27,7 +25,6 @@ from . import (
     housework,
     jangdok,
     kimjang,
-    meals,
     media,
     memo,
     outings,
@@ -53,12 +50,9 @@ from .appliances import (
 from .choice import (
     IDLE,
     LEISURE_ACTIVITIES,
-    NAP_FIRST,
-    NAP_FROM,
 )
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
 from .device_roles import LINK_DOMAINS as SHOWN_ONLY
-from .diagnostic_behavior import Decision
 from .direct_play import throw_site
 from .hazards import is_hazard
 from .planner import commit, decide, hygiene_clock, joint, joint_events
@@ -102,6 +96,7 @@ from .planner.const import (
     WASHBASIN,
     WATER_PURIFIER,
 )
+from .planner.destination import destination
 from .planner.proposal import Who
 from .planner.round import Round
 from .planner.rules import chores as chore_rule
@@ -111,19 +106,15 @@ from .planner.rules import hobbies, hygiene, leisure
 from .planner.rules import meals as meal_rule
 from .planner.rules import pets as pet_rule
 from .planner.rules import sleep as sleep_rule
-from .planner.seats import _Look
 from .planner.tick import gather
+from .planner.turn import Turn, prepare
 from .plants import PLANT, SOIL_KINDS
 from .room_choice import ChoiceMixin
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
     ASLEEP_PLANS,
     POTTER,
-    WATCH_WEATHER,
-    choose_activity,
-    habit_slot,
     is_night,
-    sleeps_through_night,
 )
 from .signals import (
     doorbell_ringing,
@@ -591,574 +582,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         tick = gather(self, now, lit_rooms, event_tick=event_tick)
         batch = Round(self, tick)
         for member in batch.order():
-            decision = None
-            if decisions is not None:
-                decision = Decision(len(decisions) + 1)
-                decisions[member.id] = batch.seats.decision = decision
-                if tick.throw and member.id == tick.throw["pet"]:
-                    decision.display_override = {
-                        "activity": "play",
-                        "reason": "direct_throw",
-                        "applied": "not_observed",
-                        "target_id": tick.throw["target"],
-                    }
-            human = member.kind.startswith("person_")
-            pinned = self._onboarding_pinned(member)
-            reaction = (
-                member.reaction
-                if member.reaction and now < member.reaction.get("until", 0)
-                else None
-            )
-            if member.reaction and reaction is None:
-                member.reaction = None
-                self._world_dirty = True
-            hour = batch.local_hour(tick.decision_at)
-            # Restore two extra points before leaving rest (15 minutes awake,
-            # about 7 asleep). The margin affects decisions, never stored needs.
-            # A plan writes planned_activity. Later reads must not interpret that
-            # result as a need already being handled when this tick began.
-            planned_before = tick.activity_before[member.id]
-            resting = member.planned_activity in (
-                "tired_rest",
-                "sleep",
-                "nap",
-                "charge",
-            )
-            sleep_energy = member.energy - (2 if resting else 0)
-            # Asleep earlier tonight: however rested, they sleep until morning. A
-            # meal that urgent hunger started is finished first, but a short one.
-            night_sleeper = sleeps_through_night(member.kind)
-            slept_tonight = (
-                night_sleeper
-                and is_night(hour)
-                and getattr(self, "_night_sleep", {}).get(member.id)
-                == self._night_of(now)
-            )
-            urgent_food = member.hunger < 30 or meals.under_way(
-                tick.previous_meals.get(member.id),
-                tick.slot_base,
-                member.hunger,
-                slept_tonight,
-            )
-            routine = choose_activity(
-                sleep_energy,
-                member.hunger,
-                member.fun,
-                hour,
-                member.personality,
-                member.habits,
-                habit_slot=habit_slot(
-                    dt_util.as_local(datetime.fromtimestamp(now, UTC))
-                    .date()
-                    .toordinal(),
-                    member.id,
-                )
-                + tick.simulation_seed,
-                asleep=slept_tonight and not urgent_food,
-            )
-            night = hour < 7 or hour >= 22 or routine == "sleep"
-            dark_bedtime = not human or night
-            # By day only a tired one lies down because the lamps are out; whoever is
-            # already asleep sleeps on until rested.
-            asleep_before = planned_before in ("sleep", "nap", "charge")
-            dark_sleep_below = 90 if night or asleep_before else 65
-            if night_sleeper and asleep_before and is_night(hour):
-                # However rested, they do not doze off and get up all night long.
-                dark_sleep_below = math.inf
-            seed = sum(ord(ch) for ch in member.id)
-            slot = tick.slot_base + seed
-            # Boredom waits for the morning: only hunger gets a sleeper up.
-            urgent_fun = not slept_tonight and (
-                member.fun < 20 or (planned_before == "play" and member.fun < 60)
-            )
-
-            urgent_sleep = (
-                member.energy < 25
-                or (
-                    member.planned_activity == "tired_rest"
-                    and sleep_energy < 25
-                    and not (urgent_food or urgent_fun)
-                )
-                or (planned_before in ("sleep", "nap", "charge") and member.energy < 55)
-            )
-            start = batch.choice_start(member)
-            if start.at_ease is None:
-                # The plan of this tick may ease it, or let somebody feel it.
-                start.at_ease = all(
-                    not axis or feelings.coping_paused(member, axis, tick.decision_at)
-                    for axis in (
-                        feelings.active_temperature_axis(member),
-                        feelings.active_humidity_axis(member),
-                    )
-                )
-            if start.napping and not pinned and reaction is None:
-                # The nap runs until they are rested, whatever its room is.
-                urgent_sleep = False
-                if routine == "sleep":
-                    routine = "rest"
-            lay_before = batch.sleep_places.place_before(member)
-            place = batch.sleep_places.sleeping_place(member)
-            if pinned or reaction:
-                place = None
-            nap_held = False
-            if sleep_rule.holds_nap(
-                member, place, urgent_food, now, self.notice_state["hazards"]
-            ):
-                nap_held = not urgent_sleep
-                urgent_sleep = True
-
-            machine = meal_rule.brew_machine(
-                tick, member, slot, self._coffee_brews.get(member.id)
-            )
-
-            wash, mirror_step, toilet, wants_wash, wants_mirror, wants_toilet = (
-                batch.bathroom.due(
-                    member,
-                    seed,
-                    routine,
-                    pinned,
-                    reaction,
-                    urgent_sleep,
-                    urgent_food,
-                    urgent_fun,
-                )
-            )
-            # Meals, sleep and work in progress are not spent away for the air.
-            air_free = (
-                human
-                and routine in ("rest", "play")
-                and not (pinned or reaction or urgent_sleep or urgent_food)
-                and not urgent_fun
-                and not (
-                    member.creative.goal and member.creative.goal.since_us is not None
-                )
-            )
-            if not air_free:
-                self._air_holds.pop(member.id, None)
-            current_room_id, refuge_ended = batch.base_room(member)
-            # Where from, whoever is sheltering: a flight that ends and one that begins
-            # may fall on the same tick.
-            fled_from = flight = None
-            if member.refuge and not refuge_ended:
-                fled_from, flight = (member.refuge.get(k) for k in ("origin", "at"))
-            air_refuge = self._air_refuge(member, tick.air_readings, now)
-            current_room_id = chore_rule.home_room(
-                tick,
-                member,
-                current_room_id,
-                batch.utility,
-                air_refuge=air_refuge,
-                refuge_ended=refuge_ended,
-                reaction=reaction,
-                pinned=pinned,
-            )
-            if member.refuge and not refuge_ended:
-                batch.left_rooms[member.id] = member.refuge.get("origin")
-            prior = tick.turns.get(member.id)
-            # Free to join; once it is under way the two come back for every step.
-            event_free = (
-                batch.event_phase is not None
-                and human
-                and routine in ("rest", "play")
-                and not (pinned or reaction)
-                # Whoever got away from the heat or the dry air and feels well again may
-                # join, and the end of that hold takes nobody out of what has begun.
-                # Those called in are only called to a room that is comfortable.
-                # Asked of a hold that lasts, as a read after the plan has none left.
-                and not (
-                    member.id in batch.left_rooms
-                    and member.refuge.get("axis") not in feelings.CLIMATE_AXES
-                )
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and batch.at_ease(member)
-            )
-            at_event = bool(
-                event_free and batch.event_run and member.id in batch.event_run["pair"]
-            )
-            # The tick it may start on: no coffee and no project work is begun then,
-            # however often the tick is looked at and whether or not it has started.
-            event_start = (
-                event_free
-                and not at_event
-                and batch.event_phase == 0
-                and (
-                    current_room_id in batch.event_rooms
-                    or member.id in batch.event_hosts
-                    # A friend elsewhere finishes a turn of work already under way. The
-                    # cycle is odd, so the next one starts between two turns.
-                    or (
-                        member.id in batch.event_guests
-                        and not (
-                            slot % 2 == 1
-                            and member.creative.goal
-                            and member.creative.goal.since_us is not None
-                        )
-                    )
-                )
-            )
-            sipping = False
-            if at_event:
-                current_room_id = batch.event_mat.room_id
-                wants_wash = wants_mirror = wants_toilet = False
-            elif start.napping:
-                wants_wash = wants_mirror = wants_toilet = False
-            elif meal_rule.sip_visit(
-                machine,
-                member,
-                pinned=pinned,
-                reaction=reaction,
-                urgent_sleep=urgent_sleep,
-                urgent_food=urgent_food,
-                urgent_fun=urgent_fun,
-                air_refuge=air_refuge,
-                refuge_ended=refuge_ended,
-                routine=routine,
-            ):
-                current_room_id = machine.room_id
-                sipping = True
-            # Let an ongoing task finish before starting a new leisure turn.
-            # A resident can work where they are sheltering, never leave it.
-            chore_item, bath_job = batch.bathroom.continuing_tub(
-                member,
-                batch.seats,
-                prior,
-                batch.errand_rooms,
-                chore_rule.under_way(tick, member),
-            )
-            chore_item, job, destination = chore_rule.visit(
-                tick,
-                member,
-                batch.seats,
-                current_room_id,
-                batch.errand_rooms,
-                chore_item,
-                bath_job,
-                start=start,
-                slot=slot,
-                hour=hour,
-                routine=routine,
-                at_event=at_event,
-                pinned=pinned,
-                reaction=reaction,
-                urgent=urgent_sleep or urgent_food or urgent_fun,
-                hygiene_due=wants_wash or wants_mirror or wants_toilet,
-                refuge_ended=refuge_ended,
-                machine=machine,
-                event_start=event_start,
-                event_rooms=batch.event_rooms,
-                air_refuge=air_refuge,
-                taken=batch.taken,
-                washed=batch.bathroom.washed(member.id) or not human,
-                bowls=batch.bowls,
-            )
-            if destination is not None:
-                current_room_id = destination
-                # Staying at the chore can keep them beside an event that starts.
-                event_start = event_start or (
-                    event_free
-                    and batch.event_phase == 0
-                    and current_room_id in batch.event_rooms
-                )
-            # What is left of the tick is their own.
-            pick = errand_room = None
-            errand_play = False
-            if fled_from is None and (
-                hold := air_refuge and self._air_holds.get(member.id)
-            ):
-                fled_from, flight = hold["origin"], hold["at"]
-            if start.free is None:
-                start.flight = flight
-                start.free = (
-                    routine in ("rest", "play")
-                    and not (urgent_sleep or urgent_food or urgent_fun)
-                    and (start.at_ease or start.napping)
-                )
-                start.avoid = self._avoided(
-                    member, (tick.temp_readings, tick.humidity_readings), fled_from
-                )
-            if start.free and not (
-                pinned
-                or reaction
-                or at_event
-                or sipping
-                or chore_item
-                or outings.stage(member, now)
-            ):
-                rooms = leisure.rooms_for(start, member, tick.space_ids)
-                rooms, errand_room, errand_play, start.errand = leisure.destination(
-                    member,
-                    start,
-                    rooms,
-                    current_room_id,
-                    self._choices.get(member.id),
-                    gathering=event_start
-                    or (
-                        batch.event_phase == 0
-                        and event_free
-                        and current_room_id in batch.event_rooms
-                    ),
-                    reading_room=partial(
-                        hobbies.reading_room, tick, member, batch.seats, rooms, routine
-                    ),
-                    wanted_in=partial(
-                        batch.wanted_in, member, rooms, start, slot, hour
-                    ),
-                )
-                if errand_room is None:
-                    seen_home = self._home_seen(
-                        member,
-                        start,
-                        rooms,
-                        batch.seats,
-                        lit_rooms=lit_rooms,
-                        lux=tick.lux_readings,
-                        picks=batch.picks,
-                        warm=tick.warm_blankets,
-                        occupied=tick.occupied_rooms,
-                        wet=tick.weather in WATCH_WEATHER,
-                        # Nobody starts a coffee at the sip, or as company
-                        # may be about to gather.
-                        closed=frozenset(
-                            item.id
-                            for item in self.apartment.furniture.values()
-                            if item.kind == "coffee_machine"
-                            and (slot % 2 == 1 or event_start)
-                        ),
-                    )
-                    pick = leisure.pick(
-                        self._choices.get(member.id),
-                        member,
-                        start,
-                        seen_home,
-                        now,
-                        own_bed=(
-                            batch.sleep_places.sleeping_run(member) or {}
-                            if member.kind in PET_KINDS
-                            else {}
-                        ).get("bed"),
-                        fun_only=routine == "play",
-                        expected=NAP_FIRST <= start.energy < NAP_FROM
-                        and (
-                            leisure._meal_soon(member)
-                            or (
-                                human
-                                and hobbies.hobby_soon(
-                                    tick,
-                                    member,
-                                    rooms,
-                                    hour,
-                                    _Look(batch.seats),
-                                    lambda room: self._room_context(room, lit_rooms)[0],
-                                    batch.closed_now,
-                                )
-                            )
-                        ),
-                        seed=tick.simulation_seed,
-                    )
-                    if (
-                        not pick.kept
-                        and pick.choice.furniture_id
-                        and member.kind not in PET_KINDS
-                        and routine == "rest"
-                    ):
-                        # Now and then a better lit desk or a quieter sofa.
-                        usual = self.apartment.furniture[pick.choice.furniture_id]
-                        items, _, lit = self._room_context(usual.room_id, lit_rooms)
-                        pick = leisure.comfortable(
-                            pick,
-                            items,
-                            _Look(batch.seats),
-                            member,
-                            usual,
-                            lit,
-                            slot,
-                            self._reading_lights(usual.room_id, items),
-                            tick.lux_readings.get(usual.room_id),
-                        )
-                    batch.picks[member.id] = pick
-                    if decision:
-                        if pick.ended:
-                            decision.record("choice_ended", cause=pick.ended)
-                        if not pick.kept:
-                            for item_id in sorted(seen_home.full)[:2]:
-                                decision.record("seats_full", target_id=item_id)
-                        if pick.top:
-                            decision.record(
-                                "candidates",
-                                candidates=[
-                                    {
-                                        "activity": one.candidate.activity,
-                                        "room_id": one.candidate.room_id,
-                                        "target_id": one.candidate.furniture_id,
-                                        **{
-                                            key: round(getattr(one, key), 3)
-                                            for key in (
-                                                "score",
-                                                "base",
-                                                "need",
-                                                "recent",
-                                                "taste",
-                                                "distance",
-                                                "noise",
-                                                "habit",
-                                                "company",
-                                                "interest",
-                                            )
-                                        },
-                                    }
-                                    for one in pick.top
-                                ],
-                            )
-                current_room_id = leisure.room_for(
-                    start, flight, current_room_id, errand_room, pick
-                )
-
-            def preempted(
-                room_id,
-                *,
-                darkness=True,
-                member=member,
-                machine=machine,
-                dark_bedtime=dark_bedtime,
-                dark_sleep_below=dark_sleep_below,
-            ):
-                items, windows, lit = self._room_context(room_id, lit_rooms)
-                return hygiene.preempted(
-                    member,
-                    machine,
-                    items,
-                    lit,
-                    device_rule._resident_device_reaction(
-                        tick.devices, items, windows, now
-                    ),
-                    darkness and dark_bedtime,
-                    dark_sleep_below,
-                )
-
-            current_room_id, wants_toilet = batch.bathroom.shower_room(
-                member,
-                batch.seats,
-                current_room_id,
-                toilet,
-                wants_toilet,
-                wants_wash,
-                wants_mirror,
-                routine,
-                pinned,
-                reaction,
-                urgent_sleep,
-                urgent_food,
-                urgent_fun,
-                preempted,
-            )
-            current_room_id, wants_toilet = hygiene.toilet_room(
-                tick,
-                member,
-                batch.seats,
-                current_room_id,
-                toilet,
-                wants_toilet,
-                preempted,
-            )
-            current_room_id = meal_rule.bowl_room(
-                tick,
-                member,
-                batch.seats,
-                batch.bowls,
-                current_room_id,
-                urgent_food=urgent_food,
-                urgent_sleep=urgent_sleep,
-                pinned=pinned,
-                reaction=reaction,
-            )
-            current_room_id = hygiene.grooming_room(
-                tick,
-                member,
-                batch.seats,
-                current_room_id,
-                wash,
-                wants_mirror,
-                wants_wash,
-                urgent_sleep,
-                urgent_food,
-                urgent_fun,
-                self.apartment.indoor_furniture,
-                lambda room_id: preempted(room_id, darkness=False),
-            )
-            current_room_id, place, committed_sleep = batch.sleep_places.keep(
-                member,
-                batch.seats,
-                current_room_id,
-                place,
-                planned_before=planned_before,
-                refuge_ended=refuge_ended,
-                urgent_food=urgent_food,
-                pinned=pinned,
-                reaction=reaction,
-                hour=hour,
-                wants_wash=wants_wash,
-                wants_mirror=wants_mirror,
-                wants_toilet=wants_toilet,
-                urgent_sleep=urgent_sleep,
-                routine=routine,
-                dark_bedtime=dark_bedtime,
-                dark_sleep_below=dark_sleep_below,
-            )
-            felt = [
-                member.discomfort[axis]
-                for axis in (
-                    feelings.active_temperature_axis(member),
-                    feelings.active_humidity_axis(member),
-                )
-                if axis
-            ]
-            if start.worse is None:
-                start.worse = self._worse(
-                    member, start, (tick.temp_readings, tick.humidity_readings)
-                )
-            if (
-                start.slept
-                and start.lain is not None
-                and (start.napping or (night_sleeper and routine == "sleep"))
-            ):
-                # Whoever lay down between two spells of coping sleeps until rested, or
-                # until the room gets worse. Humidity waits while the temperature is felt.
-                curled_up = bool(
-                    felt
-                    and not start.worse
-                    and felt[0].get("coping")
-                    and felt[0].get("coping_at", now) <= start.lain[0]
-                )
-            else:
-                # A pet curled up sleeps its short sleep out and has a stretch, and only
-                # then minds the room; one that sleeps because of it goes on coping.
-                curled_up = (
-                    member.kind in PET_KINDS
-                    and start.slept
-                    and not any(entry.get("coping") for entry in felt)
-                )
-            response = comfort_rule.prepare(
-                tick,
-                member,
-                current_room_id,
-                pinned=pinned,
-                reaction=reaction,
-                refuge_ended=refuge_ended,
-                curled_up=curled_up,
-                air_free=air_free,
-                air_left=self._air_left.get(member.id),
-                air_moved=self._air_moved.get(member.id, -1e12),
-            )
-            commit.comfort(self, member, response.record)
-            current_room_id = response.room_id
-            room_items, room_windows, room_lit = self._room_context(
-                current_room_id, lit_rooms
-            )
-            climate_axis, comfort = response.climate_axis, response.comfort
+            turn = Turn(batch, member)
+            prepare(turn, decisions)
+            destination(turn)
             tv_id = None
             # Discomfort first felt on this very tick is coped with before the nap.
-            if nap_held and (climate_axis or member.refuge):
-                urgent_sleep = False
+            if turn.nap_held and (turn.climate_axis or member.refuge):
+                turn.urgent_sleep = False
             coping: dict[str, str] | None = None
             # Whether the chosen way of coping really ran (None: no climate coping).
             climate_coped: bool | None = None
@@ -1175,12 +605,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             targets = hygiene.targets(
                 member,
                 batch.seats,
-                room_items,
-                wash,
-                toilet,
-                wants_wash,
-                wants_mirror,
-                wants_toilet,
+                turn.room_items,
+                turn.wash,
+                turn.toilet,
+                turn.wants_wash,
+                turn.wants_mirror,
+                turn.wants_toilet,
             )
             welcome_door = None
             outing = outings.stage(member, now)
@@ -1192,13 +622,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             )
 
             who = Who(
-                has_pick=pick is not None,
-                leisure_turn=leisure.Turn(job, pick, errand_play),
+                has_pick=turn.pick is not None,
+                leisure_turn=leisure.Turn(turn.job, turn.pick, turn.errand_play),
                 device_turn=device_rule.Turn(
-                    room_windows,
+                    turn.room_windows,
                     batch.greeted,
-                    at_event,
-                    event_start,
+                    turn.at_event,
+                    turn.event_start,
                     own_run,
                     meal_rule.continuing_meal(tick, member, batch.bowls),
                     any(
@@ -1207,23 +637,23 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     ),
                 ),
                 member=member,
-                room_id=current_room_id,
-                items=room_items,
-                pinned=pinned,
-                reaction=reaction,
+                room_id=turn.current_room_id,
+                items=turn.room_items,
+                pinned=turn.pinned,
+                reaction=turn.reaction,
                 outing=outing,
-                urgent_sleep=urgent_sleep,
-                urgent_food=urgent_food,
-                urgent_fun=urgent_fun,
-                climate_axis=climate_axis,
-                slot=slot,
-                nap_held=nap_held,
-                dark_bedtime=dark_bedtime,
-                dark_sleep_below=dark_sleep_below,
+                urgent_sleep=turn.urgent_sleep,
+                urgent_food=turn.urgent_food,
+                urgent_fun=turn.urgent_fun,
+                climate_axis=turn.climate_axis,
+                slot=turn.slot,
+                nap_held=turn.nap_held,
+                dark_bedtime=turn.dark_bedtime,
+                dark_sleep_below=turn.dark_sleep_below,
                 washing=targets.mirror is not None or targets.basin is not None,
                 hygiene=targets,
-                routine=routine,
-                machine=machine,
+                routine=turn.routine,
+                machine=turn.machine,
             )
             proposal = decide.first(
                 tick,
@@ -1235,10 +665,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             )
             assert proposal is not None
             reason, activity = proposal.rule, proposal.activity
-            if proposal.room_id != current_room_id:
-                current_room_id = proposal.room_id
-                room_items, room_windows, room_lit = self._room_context(
-                    current_room_id, lit_rooms
+            if proposal.room_id != turn.current_room_id:
+                turn.current_room_id = proposal.room_id
+                turn.room_items, turn.room_windows, turn.room_lit = self._room_context(
+                    turn.current_room_id, lit_rooms
                 )
             target_item = self.apartment.furniture.get(proposal.target_id)
             welcome_door = self.apartment.openings.get(proposal.opening_id)
@@ -1246,8 +676,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             if proposal.coping_kind is not None:
                 climate_coped = proposal.climate_coped
                 if not climate_coped:
-                    self._coping_abandoned(member, climate_axis)
-                coping = {"axis": climate_axis, "kind": proposal.coping_kind}
+                    self._coping_abandoned(member, turn.climate_axis)
+                coping = {"axis": turn.climate_axis, "kind": proposal.coping_kind}
             if proposal.rule in ("toilet", "wash", "mirror"):
                 batch.seats.take(target_item, member.id)
             if reason == "welcome":
@@ -1268,8 +698,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     batch.seats.targets[member.id] = (entity, activity)
                 elif activity == FLEE_VACUUM and target_item:
                     batch.seats.take(target_item, member.id)
-            if decision:
-                decision.choice(reason, activity, target_item)
+            if turn.decision:
+                turn.decision.choice(reason, activity, target_item)
             leisure_step = None
             leisure_source = None
             chore = None
@@ -1284,12 +714,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 event_rooms=batch.event_rooms,
                 event_guests=batch.event_guests,
                 event_wait=batch.event_wait,
-                hour=hour,
+                hour=turn.hour,
                 shades=batch.shades,
                 closed_now=batch.closed_now,
                 result=batch.result,
                 errands=batch.errands,
-                seed=seed,
+                seed=turn.seed,
             )
             if pastime:
                 activity, leisure_step = pastime.activity, pastime.step
@@ -1299,9 +729,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 batch.seats.take(target_item, member.id)
                 if leisure_source not in (None, target_item):
                     batch.seats.take(leisure_source, member.id)
-            if decision:
-                decision.choice("housework", activity, target_item)
-            pet_who = replace(who, room_id=current_room_id, items=room_items)
+            if turn.decision:
+                turn.decision.choice("housework", activity, target_item)
+            pet_who = replace(who, room_id=turn.current_room_id, items=turn.room_items)
             tree = pet_rule.tree(
                 tick, pet_who, batch.seats, batch.tree_log, leisure_pick, activity
             )
@@ -1326,8 +756,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 cat_prop_step, cat_kind = prop.step, prop.record
                 target_item = self.apartment.furniture[prop.target_id]
                 batch.seats.take(target_item, member.id)
-            if decision:
-                decision.choice("cat_play", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("cat_play", activity, target_item)
             # A toy ball: only a play is replaced (by a pet's step; a person's follows).
             ball_role = None
             can_offer_ball = pet_rule.can_offer_ball(
@@ -1339,29 +769,31 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 target_item=target_item,
                 activity=activity,
             )
-            if can_offer_ball and decision and tick.hidden_balls:
-                for item in room_items:
+            if can_offer_ball and turn.decision and tick.hidden_balls:
+                for item in turn.room_items:
                     if item.id in tick.sofa_balls:
-                        decision.record(
+                        turn.decision.record(
                             "reserved_by_sofa_event",
                             target_id=item.id,
                             event_id=tick.sofa_balls[item.id],
                         )
                     elif item.id in tick.hidden_balls:
-                        decision.record("reserved_by_direct_throw", target_id=item.id)
+                        turn.decision.record(
+                            "reserved_by_direct_throw", target_id=item.id
+                        )
             if can_offer_ball and tick.balls:
                 offer, rejected = pet_rule.ball_offer(
                     tick, pet_who, batch.seats, batch.ball_frozen, batch.ball_record
                 )
-                if rejected and decision:
-                    decision.record(rejected[0], **rejected[1])
+                if rejected and turn.decision:
+                    turn.decision.record(rejected[0], **rejected[1])
                 if offer:
                     activity, target_item = (
                         offer.activity,
                         self.apartment.furniture[offer.target_id],
                     )
-                    if decision:
-                        decision.record(
+                    if turn.decision:
+                        turn.decision.record(
                             offer.rule,
                             target_id=offer.target_id,
                             ball_step=offer.step,
@@ -1376,8 +808,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         "claimed": False,
                     }
                     ball_role = target_item, offer.step, offer.record
-            if decision:
-                decision.choice("ball_target", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("ball_target", activity, target_item)
             care = pet_rule.care(
                 tick,
                 pet_who,
@@ -1400,8 +832,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     care.step,
                 )
                 care_seat = batch.seats.take(target_item, member.id)
-            if decision:
-                decision.choice("pet_care", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("pet_care", activity, target_item)
             day_turn = (tick.local_day, tick.slot_base // 2)
             bath_plan = hygiene.bath(
                 batch.bathroom,
@@ -1411,10 +843,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 target_item=target_item,
                 leisure_pick=leisure_pick,
                 reason=reason,
-                hour=hour,
+                hour=turn.hour,
                 leisure_step=leisure_step,
                 care_step=care_step,
-                event_start=event_start,
+                event_start=turn.event_start,
                 coping=coping,
                 ready_bath=self._warm_bath,
             )
@@ -1426,8 +858,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     warm_bath(self, member.id, bath_plan.record)
                 if shower_step:
                     batch.seats.take(target_item, member.id)
-            if decision:
-                decision.choice("bath", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("bath", activity, target_item)
             # Rain or evening at open jars. Whoever is free puts the lid on, from another
             # room too; a reaction to the home, a chore, a game, a meal or work under way
             # is not cut off for it, as the lid can wait for the next tick.
@@ -1435,26 +867,26 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 tick,
                 who,
                 batch.seats,
-                room_id=current_room_id,
+                room_id=turn.current_room_id,
                 lids=batch.lids,
                 reason=reason,
                 activity=activity,
                 leisure_step=leisure_step,
-                event_start=event_start,
+                event_start=turn.event_start,
                 coping=coping,
-                refuge_ended=refuge_ended,
+                refuge_ended=turn.refuge_ended,
             )
             if lid:
                 cover_jar = self.apartment.furniture[lid.target_id]
                 activity, target_item, leisure_step = lid.activity, cover_jar, lid.step
                 batch.seats.take(cover_jar, member.id)
-                if lid.room_id != current_room_id:
-                    current_room_id = lid.room_id
-                    room_items, room_windows, room_lit = self._room_context(
-                        current_room_id, lit_rooms
+                if lid.room_id != turn.current_room_id:
+                    turn.current_room_id = lid.room_id
+                    turn.room_items, turn.room_windows, turn.room_lit = (
+                        self._room_context(turn.current_room_id, lit_rooms)
                     )
-            if decision:
-                decision.choice("jars", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("jars", activity, target_item)
             if creativity.expire(self.apartment, member, now):
                 self._world_dirty = True
             goal = member.creative.goal
@@ -1462,7 +894,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             pause = None
             drawn = None
 
-            def usable(room_id, lit_rooms=lit_rooms, hour=hour):
+            def usable(room_id, lit_rooms=lit_rooms, hour=turn.hour):
                 """Whether there is enough light to work in this room."""
                 if self._room_context(room_id, lit_rooms)[2]:
                     return True
@@ -1475,12 +907,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
             # A finished song is played once, in one leisure turn of its composer.
             recital = None
-            if creativity.drop_recital(member, now, slot // 2):
+            if creativity.drop_recital(member, now, turn.slot // 2):
                 self._world_dirty = True
             if hobbies.creative_turn(
-                who, activity, target_item, leisure_pick, event_start, leisure_step
+                who, activity, target_item, leisure_pick, turn.event_start, leisure_step
             ):
-                artist = replace(who, room_id=current_room_id, items=room_items)
+                artist = replace(
+                    who, room_id=turn.current_room_id, items=turn.room_items
+                )
 
                 def places(artist=artist):
                     return hobbies.project_places(
@@ -1498,11 +932,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     artist,
                     batch.seats,
                     places=places,
-                    left_desks=self._left_desks(member.id, current_room_id),
+                    left_desks=self._left_desks(member.id, turn.current_room_id),
                     usable=usable,
                     garden_open=self._yard_garden_open(member, now),
                     season=self._season(now)[0],
-                    windows=room_windows,
+                    windows=turn.room_windows,
                     completed=self._completed_turns.get(member.id),
                     activity=activity,
                     target_item=target_item,
@@ -1514,27 +948,27 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         drawn, pause = art.record.drawn, art.record.pause
                         if art.record.start_outdoors:
                             goal = self._start_project(
-                                member, drawn, current_room_id, now
+                                member, drawn, turn.current_room_id, now
                             )
                         if art.record.leave_refuge:
                             self._air_holds.pop(member.id, None)
                     activity = art.activity
                     target_item = self.apartment.furniture.get(art.target_id)
-                    if art.room_id != current_room_id:
-                        current_room_id = art.room_id
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
+                    if art.room_id != turn.current_room_id:
+                        turn.current_room_id = art.room_id
+                        turn.room_items, turn.room_windows, turn.room_lit = (
+                            self._room_context(turn.current_room_id, lit_rooms)
                         )
                     if recital and recital["turn"] is None:
                         song = recital
                         spot = target_item
-                        song.update(turn=slot // 2, spot=spot.id)
+                        song.update(turn=turn.slot // 2, spot=spot.id)
                         self._world_dirty = True
                         self._log_journal(
                             now,
                             resident_id=member.id,
                             resident_name=member.name,
-                            room_id=current_room_id,
+                            room_id=turn.current_room_id,
                             event="resident_recital",
                             detail=song["kind"],
                             work_id=song["work"]
@@ -1553,11 +987,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     self._world_dirty = True
                 if member.creative.goal is None:
                     goal, working = None, False
-            if decision:
-                decision.choice("creative_project", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("creative_project", activity, target_item)
             interest = hobbies.interest(
                 tick,
-                replace(who, room_id=current_room_id, items=room_items),
+                replace(who, room_id=turn.current_room_id, items=turn.room_items),
                 batch.seats,
                 leisure_pick=leisure_pick,
                 leisure_step=leisure_step,
@@ -1568,7 +1002,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 activity=activity,
                 target_item=target_item,
                 coping=coping,
-                room_windows=room_windows,
+                room_windows=turn.room_windows,
                 interests=self.conversations.interests(
                     member.id, now, conversation_turn is not None
                 ),
@@ -1588,7 +1022,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     (
                         item
                         for kind in ("sofa", "armchair", "chair")
-                        for item in room_items
+                        for item in turn.room_items
                         if item.kind == kind and not batch.seats.full(item, member.id)
                     ),
                     target_item,
@@ -1610,7 +1044,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     target_item = next(
                         (
                             item
-                            for item in room_items
+                            for item in turn.room_items
                             if item.kind == "computer"
                             and not batch.seats.full(item, member.id)
                         ),
@@ -1621,7 +1055,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         (
                             item
                             for kind in READING_KINDS
-                            for item in room_items
+                            for item in turn.room_items
                             if item.kind == kind
                             and not batch.seats.full(item, member.id)
                         ),
@@ -1634,7 +1068,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             if activity == "coffee":
                 cup = meal_rule.coffee(
                     tick,
-                    replace(who, room_id=current_room_id, items=room_items),
+                    replace(who, room_id=turn.current_room_id, items=turn.room_items),
                     batch.seats,
                 )
                 activity, coffee_stage, beside_machine = (
@@ -1650,7 +1084,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
             if activity == REFILL_BOWL and target_item is not None:
                 refill = meal_rule.refill(
-                    replace(who, room_id=current_room_id), batch.seats, target_item
+                    replace(who, room_id=turn.current_room_id), batch.seats, target_item
                 )
                 activity = refill.activity
                 target_item = self.apartment.furniture.get(refill.target_id)
@@ -1660,7 +1094,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     batch.pours[target_item.id] = member.id
             elif activity in (REFILL_WATER, EMPTY_TANK) and target_item is not None:
                 tank = chore_rule.tank(
-                    member, batch.seats, current_room_id, activity, target_item
+                    member, batch.seats, turn.current_room_id, activity, target_item
                 )
                 activity = tank.activity
                 target_item = self.apartment.furniture.get(tank.target_id)
@@ -1668,7 +1102,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     batch.seats.take(target_item, member.id)
             elif serving_pet := meal_rule.pet_meal(
                 tick,
-                replace(who, room_id=current_room_id, items=room_items),
+                replace(who, room_id=turn.current_room_id, items=turn.room_items),
                 batch.seats,
                 batch.bowls,
                 activity,
@@ -1685,11 +1119,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
             if activity in ("sleep", "nap"):
                 rest = sleep_rule.Rest(
-                    replace(who, room_id=current_room_id, items=room_items),
+                    replace(who, room_id=turn.current_room_id, items=turn.room_items),
                     batch.sleep_places,
-                    place,
-                    committed_sleep,
-                    start,
+                    turn.place,
+                    turn.committed_sleep,
+                    turn.start,
                     coping,
                     activity,
                     target_item,
@@ -1700,27 +1134,33 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 if furniture.record.whole:
                     batch.seats.take(furniture.record.whole, member.id, whole=True)
 
-            if decision:
-                decision.choice("furniture_selection", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("furniture_selection", activity, target_item)
             if (
-                not pinned
-                and reaction is None
+                not turn.pinned
+                and turn.reaction is None
                 and coping is None
                 # A borrowed book is read by daylight where no lamp says otherwise,
                 # or a home without lights would keep it for good.
                 and not (
-                    reason == "library_book" and self._daylit(current_room_id, hour)
+                    reason == "library_book"
+                    and self._daylit(turn.current_room_id, turn.hour)
                 )
             ):
                 dark = comfort_rule.darkness(
-                    tick, member, current_room_id, room_lit, activity, target_item
+                    tick,
+                    member,
+                    turn.current_room_id,
+                    turn.room_lit,
+                    activity,
+                    target_item,
                 )
                 if dark:
                     commit.comfort(self, member, dark.record)
-                    if dark.room_id != current_room_id:
-                        current_room_id = dark.room_id
-                        room_items, _, room_lit = self._room_context(
-                            current_room_id, lit_rooms
+                    if dark.room_id != turn.current_room_id:
+                        turn.current_room_id = dark.room_id
+                        turn.room_items, _, turn.room_lit = self._room_context(
+                            turn.current_room_id, lit_rooms
                         )
                     activity, target_item, coping = (
                         dark.activity,
@@ -1728,8 +1168,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         dark.coping,
                     )
 
-            if decision:
-                decision.choice("darkness", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("darkness", activity, target_item)
 
             # Furniture used for solitary activities is reserved in stable resident-ID order.
             exclusive = {
@@ -1746,16 +1186,18 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 ),
             }
             meal = meal_kind = meal_spot = None
-            if meal_rule.eating(activity, pinned, reaction, coping, leisure_pick):
+            if meal_rule.eating(
+                activity, turn.pinned, turn.reaction, coping, leisure_pick
+            ):
                 course = meal_rule.meal_step(
                     tick,
-                    replace(who, room_id=current_room_id, items=room_items),
+                    replace(who, room_id=turn.current_room_id, items=turn.room_items),
                     batch.seats,
                     activity=activity,
                     target_item=target_item,
-                    slept_tonight=slept_tonight,
-                    seed=seed,
-                    human=human,
+                    slept_tonight=turn.slept_tonight,
+                    seed=turn.seed,
+                    human=turn.human,
                     kimchi=meal_rule.kimchi_left(
                         tick,
                         member.id,
@@ -1769,13 +1211,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 )
                 meal = course.record.meal
                 meal_kind, meal_spot = meal.kind, course.record.spot
-                if current_room_id != course.room_id:
-                    current_room_id = course.room_id
-                    room_items, windows, room_lit = self._room_context(
-                        current_room_id, lit_rooms
+                if turn.current_room_id != course.room_id:
+                    turn.current_room_id = course.room_id
+                    turn.room_items, windows, turn.room_lit = self._room_context(
+                        turn.current_room_id, lit_rooms
                     )
                     if course.record.next_turn is not None:
-                        room_windows = windows
+                        turn.room_windows = windows
                 if course.record.next_turn is not None:
                     batch.meal_turns[member.id] = course.record.next_turn
                 activity = course.activity
@@ -1814,13 +1256,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         tick.local_day,
                         tick.slot_base,
                         target_item.id
-                        if job
-                        and self.apartment.furniture[job.target_id] is target_item
+                        if turn.job
+                        and self.apartment.furniture[turn.job.target_id] is target_item
                         else None,
                     )
             toilet_step = (
-                toilet["step"]
-                if toilet and activity == "toilet" and target_item
+                turn.toilet["step"]
+                if turn.toilet and activity == "toilet" and target_item
                 else None
             )
             if toilet_step and not batch.toilet_frozen:
@@ -1831,8 +1273,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     step=toilet_step,
                     toilet_id=target_item.id
                     if toilet_step == "use"
-                    else toilet["toilet"],
-                    cycle=toilet["cycle"],
+                    else turn.toilet["toilet"],
+                    cycle=turn.toilet["cycle"],
                 )
             planned = activity
             slept_on = None
@@ -1842,20 +1284,20 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     replace(rest, activity=activity, target=target_item, coping=coping),
                     batch.seats,
                 )
-                current_room_id, activity = sleep_plan.room_id, sleep_plan.activity
+                turn.current_room_id, activity = sleep_plan.room_id, sleep_plan.activity
                 target_item = self.apartment.furniture.get(sleep_plan.target_id)
                 record = sleep_plan.record
-                start.rose, slept_on = record.rose, record.slept_on
+                turn.start.rose, slept_on = record.rose, record.slept_on
                 if record.whole:
                     batch.seats.take(record.whole, member.id, whole=True)
                 if record.seat:
                     seat_index = batch.seats.take(record.seat, member.id)
                 if activity == "charge":
                     planned = activity
-                if decision:
-                    decision.choice(sleep_plan.rule, activity, target_item)
-            elif decision:
-                decision.choice("meal_or_charge", activity, target_item)
+                if turn.decision:
+                    turn.decision.choice(sleep_plan.rule, activity, target_item)
+            elif turn.decision:
+                turn.decision.choice("meal_or_charge", activity, target_item)
             reservation = (
                 "sit"
                 if activity in ("hot_rest", "tired_rest") and target_item is None
@@ -1863,7 +1305,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             )
             if reservation == "cook":
                 station = meal_rule.reserve_cook(
-                    replace(who, room_id=current_room_id, items=room_items),
+                    replace(who, room_id=turn.current_room_id, items=turn.room_items),
                     batch.seats,
                     target_item,
                     coping,
@@ -1878,7 +1320,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         (
                             item
                             for kind in exclusive[reservation]
-                            for item in room_items
+                            for item in turn.room_items
                             if item.kind == kind
                             and not batch.seats.full(item, member.id)
                         ),
@@ -1888,14 +1330,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     activity = {
                         "hot_rest": "hot_rest",
                         "tired_rest": "tired_rest",
-                    }.get(activity, "cold_rest" if comfort == "cold" else "rest")
+                    }.get(activity, "cold_rest" if turn.comfort == "cold" else "rest")
                 else:
                     seat_index = batch.seats.take(target_item, member.id)
-            if decision:
-                decision.choice("reservation", activity, target_item)
+            if turn.decision:
+                turn.decision.choice("reservation", activity, target_item)
             cushion = pet_rule.cushion(
                 tick,
-                replace(who, room_id=current_room_id, items=room_items),
+                replace(who, room_id=turn.current_room_id, items=turn.room_items),
                 batch.seats,
                 activity=activity,
                 target_item=target_item,
@@ -1910,11 +1352,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 pet = sleep_rule.pet_bed(
                     tick,
                     sleep_rule.Rest(
-                        replace(who, room_id=current_room_id),
+                        replace(who, room_id=turn.current_room_id),
                         batch.sleep_places,
-                        place,
-                        committed_sleep,
-                        start,
+                        turn.place,
+                        turn.committed_sleep,
+                        turn.start,
                         coping,
                         activity,
                         target_item,
@@ -1959,7 +1401,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 care_step = None
             wash_step = None
             if (
-                wash is not None
+                turn.wash is not None
                 and activity == hygiene_clock.WASH_ACTIVITY
                 and target_item is not None
                 and target_item.kind == WASHBASIN
@@ -1967,16 +1409,17 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 # Taken after everything that could still replace the wash: the step
                 # shown is the step the record keeps (a re-plan of a recorded slot
                 # shows the record, and never rewrites it).
-                wash_step = hygiene_clock.WASH_STEPS[wash[2][1]][wash[0]]
+                wash_step = hygiene_clock.WASH_STEPS[turn.wash[2][1]][turn.wash[0]]
                 if not batch.wash_frozen:
                     write_wash(
                         batch.wash_state,
                         member.id,
-                        window=wash[2],
-                        step=wash[0],
+                        window=turn.wash[2],
+                        step=turn.wash[0],
                         basin=target_item.id,
                         slot=tick.slot_base,
-                        done=wash[0] == len(hygiene_clock.WASH_STEPS[wash[2][1]]) - 1,
+                        done=turn.wash[0]
+                        == len(hygiene_clock.WASH_STEPS[turn.wash[2][1]]) - 1,
                     )
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
@@ -1988,29 +1431,29 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     else None
                 )
 
-            if not pinned and (
+            if not turn.pinned and (
                 self._grow_samples(
                     member,
                     activity,
-                    tick.temp_readings.get(current_room_id),
-                    tick.humidity_readings.get(current_room_id),
+                    tick.temp_readings.get(turn.current_room_id),
+                    tick.humidity_readings.get(turn.current_room_id),
                     now,
                 )
                 | self._grow_exposure(
                     member,
                     tick.exposure,
-                    current_room_id,
+                    turn.current_room_id,
                     activity,
-                    tick.lux_readings.get(current_room_id),
+                    tick.lux_readings.get(turn.current_room_id),
                     now,
                 )
             ):
                 self._world_dirty = True
 
             if climate_coped is not None:
-                self._note_coping_ran(member, climate_axis, climate_coped)
+                self._note_coping_ran(member, turn.climate_axis, climate_coped)
 
-            if activity == "read" and room_lit:
+            if activity == "read" and turn.room_lit:
                 before = len(self.traces)
                 self.traces = [
                     trace for trace in self.traces if trace["resident_id"] != member.id
@@ -2024,7 +1467,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     goal = self._start_project(
                         member,
                         drawn or creativity.draw(self.apartment, member, now),
-                        current_room_id,
+                        turn.current_room_id,
                         now,
                     )
                 before_work = (goal.since_us, goal.desk)
@@ -2048,11 +1491,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             if goal and member.creative.goal is None:
                 # The final tick may settle work completed in an earlier turn.
                 # Repeated panel reads must not start another goal this turn.
-                self._completed_turns[member.id] = slot // 2
+                self._completed_turns[member.id] = turn.slot // 2
                 if work := self.apartment.works.get(goal.id):
-                    self._record_work(work, current_room_id, old_skill, now)
+                    self._record_work(work, turn.current_room_id, old_skill, now)
                 elif row := self.apartment.pantry.get(goal.id):
-                    self._record_produce(row, current_room_id, old_skill, now)
+                    self._record_produce(row, turn.current_room_id, old_skill, now)
             if chore:
                 if target_item is chore[0]:
                     batch.runs[member.id] = chore[2]
@@ -2062,7 +1505,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 if target_item is leisure_item:
                     batch.shades[target_item.id] = (
                         tick.local_day,
-                        hour,
+                        turn.hour,
                         tick.slot_base,
                         member.id,
                     )
@@ -2126,9 +1569,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             # still gets up when the light comes on.
             self._note_night_sleep(
                 member.id,
-                night_sleeper
-                and routine == "sleep"
-                and not (pinned or reaction)
+                turn.night_sleeper
+                and turn.routine == "sleep"
+                and not (turn.pinned or turn.reaction)
                 and (planned in ASLEEP_PLANS or activity in ASLEEP_PLANS),
                 now,
             )
@@ -2138,7 +1581,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 member.id,
                 slot=tick.slot_base,
                 lying=lying,
-                before=lay_before,
+                before=turn.lay_before,
             )
 
             opening_id = None
@@ -2189,10 +1632,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 furniture_kind = target_item.kind
             elif welcome_door or (
                 activity in ("window", "fresh_air", "watch_cover", "device_start")
-                and room_windows
+                and turn.room_windows
             ):
-                win = welcome_door or target_window or room_windows[0]
-                space = self.apartment.spaces[current_room_id]
+                win = welcome_door or target_window or turn.room_windows[0]
+                space = self.apartment.spaces[turn.current_room_id]
                 along = win.offset + 0.5
                 if win.side in ("north", "south"):
                     x = 100 * along / space.width
@@ -2220,25 +1663,29 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 furniture_kind = None
             else:
                 # Somebody at one thing on the bare floor stays where they began it.
-                held = pick.choice if pick and activity == "rest" else None
+                held = turn.pick.choice if turn.pick and activity == "rest" else None
                 if held and held.activity == "stroll":
                     x, y = _stroll_spot(member.id, tick.slot_base)
                 else:
                     still = held and held.activity in IDLE
-                    at = seed + int(held.started // MOVEMENT_SECONDS) if still else slot
-                    x = 34 + ((seed + at) % 33)
-                    y = 38 + ((seed * 3 + at) % 30)
+                    at = (
+                        turn.seed + int(held.started // MOVEMENT_SECONDS)
+                        if still
+                        else turn.slot
+                    )
+                    x = 34 + ((turn.seed + at) % 33)
+                    y = 38 + ((turn.seed * 3 + at) % 30)
                 furniture_id = None
                 furniture_kind = None
 
             # Keep residents in the same room at distinct positions, including shared targets.
-            used = batch.occupied.setdefault(current_room_id, set())
+            used = batch.occupied.setdefault(turn.current_room_id, set())
             base_x, base_y = x, y
             # A brief glance turns in place instead of spending the whole edge walking.
             if (
                 activity == "device_start"
                 and (last := self._device_positions.get(member.id))
-                and last[0] == current_room_id
+                and last[0] == turn.current_room_id
             ):
                 x, y = last[1:]
                 base_x, base_y = x, y
@@ -2278,13 +1725,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     if meal.dish or side:
                         self._world_dirty = True
                     if meal.dish:
-                        self._record_eaten(meal.dish, member, current_room_id, now)
+                        self._record_eaten(meal.dish, member, turn.current_room_id, now)
                     if side and side["first"]:
                         self._log_journal(
                             now,
                             resident_id=member.id,
                             resident_name=member.name,
-                            room_id=current_room_id,
+                            room_id=turn.current_room_id,
                             event="resident_ate_kimchi",
                         )
                 dish, kimchi = meal.dish, meal.kimchi
@@ -2300,8 +1747,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     self,
                     member,
                     now,
-                    slot=slot,
-                    current_room_id=current_room_id,
+                    slot=turn.slot,
+                    current_room_id=turn.current_room_id,
                     activity=activity,
                     x=x,
                     y=y,
@@ -2314,7 +1761,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     dish=dish,
                     kimchi=kimchi,
                     coffee_stage=coffee_stage if activity == "coffee" else None,
-                    mirror_step=mirror_step if activity == "mirror" else None,
+                    mirror_step=turn.mirror_step if activity == "mirror" else None,
                     wash_step=wash_step,
                     shower_step=shower_step,
                     toilet_step=toilet_step,
@@ -2342,7 +1789,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     if leisure_step and leisure_source not in (None, target_item)
                     else None,
                     ball_role=ball_role,
-                    comfort=comfort,
+                    comfort=turn.comfort,
                     coping=coping,
                     tv_id=tv_id,
                     daily_talk=daily_talk,
@@ -2354,7 +1801,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 and target_item.kind in creativity.INSTRUMENTS
             ):
                 batch.result[-1]["music"] = present_view.music(member, recital)
-            if activity == "watch_cover" and human:
+            if activity == "watch_cover" and turn.human:
                 source = batch.seats.targets[member.id][0]
                 batch.result[-1]["shade_eyes"] = (
                     self.hass.states.get(source).state == "opening"
@@ -2366,7 +1813,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 batch.result[-1],
                 activity=activity,
                 furniture_kind=furniture_kind,
-                current_room_id=current_room_id,
+                current_room_id=turn.current_room_id,
                 coping=coping,
                 pet_bed_step=pet_bed_step,
                 cat_tree_step=cat_tree_step,
@@ -2376,12 +1823,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 ball_role=ball_role,
                 leisure_pick=leisure_pick,
                 reason=reason,
-                event_start=event_start,
+                event_start=turn.event_start,
                 opening_id=opening_id,
                 cat_phase=cat_phase,
                 balls=tick.balls,
             )
-            if not pinned:
+            if not turn.pinned:
                 feelings.update_wellbeing(
                     member, now, (member.energy + member.hunger + member.fun) / 3
                 )

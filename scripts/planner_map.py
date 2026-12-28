@@ -36,7 +36,7 @@ MUTATORS = {
     "add", "append", "appendleft", "clear", "discard", "extend", "insert", "pop",
     "popitem", "remove", "setdefault", "update",
 }  # fmt: skip
-STATE_ROOTS = {"self", "member"}
+STATE_ROOTS = {"self", "home", "member"}
 SHOWN = 76
 
 
@@ -75,6 +75,13 @@ def _root(node):
 
 def _decides(target):
     """What setting ``target`` decides, or None."""
+    if (
+        isinstance(target, ast.Attribute)
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "turn"
+        and target.attr in LOCAL_NAMES
+    ):
+        return SET_NAMES[target.attr]
     if isinstance(target, ast.Name):
         return SET_NAMES[target.id] if target.id in LOCAL_NAMES else None
     if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant):
