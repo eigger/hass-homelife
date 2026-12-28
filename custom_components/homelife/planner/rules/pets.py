@@ -2,7 +2,7 @@
 
 from ... import pet_care
 from ...const import PET_KINDS
-from ..const import CAT_TREE, RUG_KINDS
+from ..const import CAT_TREE, PET_BALL, RUG_KINDS
 from ..proposal import Proposal, SeatsView, Who
 from ..tick import Tick
 
@@ -181,3 +181,99 @@ def prop(
                 record=cat_kind,
             )
     return None
+
+
+# A toy ball. A pet that is about to play, in a room with a free ball, plays at it: alone it
+# rolls it ("roll"). Now and then (the ball's own clock) a person who is about to play too
+# throws it for a dog: the person "throw"s while the dog gives "chase"; on the next tick the
+# dog brings it back ("fetch") while the person holds out a hand ("wait"). Only a pick of
+# "play" is ever replaced, in either tick, and the activity stays "play" throughout, so
+# needs and habits are exactly those of the play it replaces. Only dogs fetch; cats and foxes only roll
+# the ball alone. The pair is a ball pair, not a conversation (``social_peer_id`` is left to
+# the friends' pairing), so the partner is a separate field.
+BALL_PERIOD = 12
+BALL_SPREAD = 41
+BALL_FETCHERS = ("dog", "dog_shiba", "dog_husky")
+# A round of fetch is two ticks of the ball's clock (period offsets 2 and 3).
+BALL_CLOCK = {2: "throw", 3: "back"}
+
+
+def _ball_tick(slot: int) -> str | None:
+    """Whether this tick of the ball's clock throws it, brings it back, or neither."""
+    return BALL_CLOCK.get(slot % BALL_PERIOD)
+
+
+def can_offer_ball(
+    tick, who, *, leisure_pick, tree_turn, cat_prop_step, target_item, activity
+):
+    member, throw = who.member, tick.throw
+    return (
+        (tick.balls or tick.hidden_balls)
+        and member.kind in PET_KINDS
+        and (not throw or member.id != throw["pet"])
+        and leisure_pick
+        and tree_turn is None
+        and cat_prop_step is None
+        and not (target_item is not None and target_item.kind == CAT_TREE)
+        and activity == "play"
+    )
+
+
+def ball_offer(tick: Tick, who: Who, seats: SeatsView, frozen, record):
+    """Return a proposal or the reason a free play could not use a ball.
+
+    Replans keep the frozen pairing. A fetch requires a chase in the previous slot.
+    """
+    member, room_id = who.member, who.room_id
+    room_items = (item for item in who.items if item.id in tick.balls)
+    free = sorted(
+        (
+            item
+            for item in room_items
+            if item.kind == PET_BALL and not seats.full(item, member.id)
+        ),
+        key=lambda item: item.id,
+    )
+    held = record.get(member.id)
+    if frozen:
+        ball = next((i for i in free if held and i.id == held["ball"]), None)
+        step = held["step"] if ball is not None else None
+        person = held["person"] if ball is not None else None
+    else:
+        ball = next(
+            (i for i in free if held and i.id == held["ball"]),
+            free[0] if free else None,
+        )
+        step, person = "roll", None
+        phase = (
+            _ball_tick(tick.slot_base + BALL_SPREAD * sum(ord(ch) for ch in ball.id))
+            if ball is not None
+            else None
+        )
+        if phase is not None and member.kind not in BALL_FETCHERS:
+            # The ball is kept free for the dogs' round: cats and foxes roll it
+            # (alone) on the other ticks only.
+
+            return None, ("fetchers_only", {"target_id": ball.id})
+        if ball is not None and member.kind in BALL_FETCHERS:
+            if (
+                phase == "back"
+                and held
+                and held["step"] == "chase"
+                and held["person"] is not None
+                and held["ball"] == ball.id
+            ):
+                step, person = "fetch", held["person"]
+            elif phase == "throw":
+                step = "chase"
+    if ball is None or step is None:
+        return None, ("no_frozen_ball_match", {}) if frozen else None
+    reason = (
+        "keep_ball_step"
+        if frozen
+        else "continue_fetch"
+        if step == "fetch"
+        else "ball_offer"
+    )
+
+    return Proposal(reason, "play", room_id, ball.id, step=step, record=person), None
