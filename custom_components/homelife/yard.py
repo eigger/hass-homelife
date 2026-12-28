@@ -167,6 +167,7 @@ class YardMixin(YardLifeMixin):
         throw, welcome = self._throw, self._welcome
         return bool(
             who in self._taken_for_look(now)
+            or self._snacking(who, now)
             or self._sun_naps.get(who, {}).get("at")
             or (throw and now < throw["ends"] and throw["pet"] == who)
             # Nobody sets out from a welcome before it is known who is in it.

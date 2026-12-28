@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.room import RoomRuntime
@@ -19,6 +20,10 @@ from custom_components.homelife.room_snacks import (
 from custom_components.homelife.world_events import Scene
 
 from .helpers import _command
+from .test_memo_board import clock as memo_clock  # noqa: F401
+from .test_memo_board import linked, put
+from .test_memo_board import person as memo_person
+from .test_memo_board import views as memo_views
 from .test_pet_bed import _person, _runtime
 from .test_room_photos import _plan
 from .test_storage import _setup
@@ -356,3 +361,52 @@ async def test_command_is_admin_only_validated_and_changes_no_meal_or_device(
     assert mori.hunger == hunger
     assert mori.planned_activity == activity
     assert not services
+
+
+@pytest.mark.parametrize(
+    "gate",
+    ["_free_for_look", "_free_for_pet_look", "_may_sunbathe", "_yard_held_indoors"],
+)
+def test_nothing_shown_calls_a_resident_off_a_snack(staged, gate):
+    runtime, views = staged
+    who, snack = ("a", "cookie") if gate == "_free_for_look" else ("b", "pet_treat")
+    view = views[who]
+    view.update(
+        activity="nap" if gate == "_may_sunbathe" else "rest",
+        player={"reaction": None},
+        needs={"energy": 80, "hunger": 80},
+    )
+    held = gate == "_yard_held_indoors"
+    check = getattr(runtime, gate)
+    argument = who if held else view
+    assert check(argument, NOW + 1) is not held
+    view["activity"] = "rest"
+    assert not runtime.async_give_snack(who, snack)["waiting"]
+    view["activity"] = "nap" if gate == "_may_sunbathe" else "rest"
+    assert check(argument, NOW + 1) is held
+    assert check(argument, NOW + SNACK_SECONDS) is not held
+
+
+async def test_a_memo_change_does_not_hide_a_snack_being_eaten(
+    hass, entry, memo_clock, monkeypatch  # noqa: F811
+):
+    monkeypatch.setattr(
+        "custom_components.homelife.room._subscribers", lambda hass: True
+    )
+    runtime = entry.runtime_data
+    who = memo_person(runtime)
+    await linked(hass, runtime)
+    memo_clock.tick(700)
+    await put(hass, 5)
+    for _ in range(600):
+        member = runtime.apartment.residents[who]
+        member.hunger = member.energy = 70
+        if runtime._snack_ready(memo_views(runtime)[who], dt_util.utcnow().timestamp()):
+            break
+        memo_clock.tick(60)
+    assert not runtime.async_give_snack(who, "cookie")["waiting"]
+    memo_clock.tick(3)
+    await put(hass, 4)
+    for _ in range(SNACK_SECONDS - 4):
+        assert "snack" in memo_views(runtime)[who]
+        memo_clock.tick(1)

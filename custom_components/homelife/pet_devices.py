@@ -351,6 +351,7 @@ class PetDeviceMixin:
         member = self.apartment.residents[plan["id"]]
         return bool(
             member.kind in PET_KINDS
+            and not self._snacking(member.id, now)
             and outings.at_home(member, now)
             and plan["activity"] in IDLE_PET
             and plan.get("furniture_kind") in (None, *RUGS)

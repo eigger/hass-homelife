@@ -131,6 +131,7 @@ class LooksMixin:
         member = self.apartment.residents[plan["id"]]
         return bool(
             member.kind.startswith("person_")
+            and not self._snacking(member.id, now)
             and outings.at_home(member, now)
             and not hazards.asleep(plan)
             and plan["activity"] in IDLE

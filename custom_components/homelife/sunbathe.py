@@ -363,6 +363,7 @@ class SunbatheMixin:
     def _may_sunbathe(self, plan, now: float) -> bool:
         return bool(
             plan["kind"] in PET_KINDS
+            and not self._snacking(plan["id"], now)
             and plan["activity"] in NAPPING
             and not plan.get("furniture_id")
             and plan.get("seat_index") is None
