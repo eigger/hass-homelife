@@ -271,4 +271,5 @@ PR마다 같은 순서로 한다.
 | PLAN-10a | 완료 | [#352](https://github.com/eigger/hass-homelife/pull/352) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 공유 자리·기록 초기화와 주민 순서, 공동 활동 확정을 planner/round.py의 Round로 옮겼다. 남은 2,236줄이 600줄을 넘어 준비, 주민 입력, 제안, 자리, 확정과 검사로 나눈다. 결정 함수 2,236 → 1,808줄. |
 | PLAN-10b | 완료 | [#353](https://github.com/eigger/hass-homelife/pull/353) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 주민별 일과·긴급도·선행 작업은 planner/turn.py, 여가·위생·잠자리·피난 방은 destination.py로 옮겼다. planner_map이 turn의 대입도 추적한다. 결정 함수 1,808 → 1,264줄. |
 | PLAN-10c | 완료 | [#354](https://github.com/eigger/hass-homelife/pull/354) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 첫 제안, 집안일·반려동물·목욕·항아리·창작·관심사 후보 적용을 planner/selection.py로 옮겼다. 덮어쓰기 전 읽지 않는 초기값을 삭제했다. 결정 함수 1,264 → 893줄. |
+| PLAN-10d | 완료 | [#355](https://github.com/eigger/hass-homelife/pull/355) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 기기·잠자리·조명·식사·욕실·전용 자리와 마지막 단계 기록을 planner/reservation.py로 옮겼다. 결정 함수 893 → 450줄. |
 | PLAN-10 | 미착수 | | | | |
