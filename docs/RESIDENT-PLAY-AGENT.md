@@ -12,7 +12,7 @@
 
 ## 1. 진행 순서
 
-1. 조율 세션이 `main`과 열린 PR, [진행 상황](RESIDENT-PLAY-DESIGN.md#7-진행-상황)을 확인하고 첫 미완료 작업을 고른다. 앞 작업이 머지되기 전에는 다음 구현을 시작하지 않는다.
+1. 조율 세션이 최신 `main`과 열린 PR, [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서), [진행 상황](RESIDENT-PLAY-DESIGN.md#7-진행-상황)을 확인한다. 진행 중인 작업을 먼저 마친 뒤 [구현 순서표](RESIDENT-PLAY-DESIGN.md#2-구현-순서)의 첫 미완료 작업을 고른다. ID 숫자순으로 고르지 않는다. 앞 작업이 머지되기 전에는 다음 구현을 시작하지 않는다.
 2. Sonnet 구현 세션을 새로 열고 [구현 요청문](#build-prompt)을 보낸다.
 3. 구현 세션은 [구현 규칙](#build)과 [구현자 점검](#self-check)을 마친 뒤 PR을 연다.
 4. 구현 세션이 Opus 리뷰 에이전트를 새로 열고 [리뷰 요청문](#review-prompt)을 보낸다.
@@ -28,14 +28,14 @@
 
 <a id="choice"></a>
 
-**CHOICE 작업에 쓰기** — [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) CHOICE-00~05도 이 문서의 역할과 절차를 그대로 따른다. PR마다 새 Sonnet 구현 세션, 회차마다 새 Opus 리뷰를 쓰고, 두 판정이 통과이며 필수 CI가 성공하면 묻지 않고 squash 머지한다. 아래 두 요청문은 다음만 바꿔 쓴다.
+**CHOICE 작업에 쓴 절차** — [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) CHOICE-00~05는 완료했다. 당시 이 문서의 역할과 절차를 따르고 아래 두 요청문에서 다음을 바꿔 썼다.
 
 | 요청문의 글 | CHOICE에서 쓸 글 |
 |---|---|
 | `docs/RESIDENT-PLAY-DESIGN.md의 §1` | `docs/RESIDENT-CHOICE-DESIGN.md의 §2`(공통 원칙) |
 | 다른 PLAY 작업 | 다른 CHOICE·PLAY 작업 |
 
-진행 상황은 [행동 선택 설계의 §8](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 새 동작이 없는 작업은 동작 판정에 그 이유를 적되, CHOICE-02는 길어진 행동의 동작을 반드시 확인한다.
+결과와 길어진 행동의 검증 범위는 [행동 선택 설계의 §8](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 있다.
 
 <a id="build-prompt"></a>
 
@@ -65,12 +65,15 @@
 |---|---|
 | 사용자의 즉시 상호작용 | `room_residents.py`의 `async_interact_resident`, `async_throw_ball`, `websocket.py` |
 | 화면에만 보이는 짧은 반응 | `looks.py`의 선정과 표시 순서 |
+| 사진 찍기(04) | 기존 앨범은 `view/journal.js`와 `memory-album.js`, 도감은 `memory_book.py`의 `clean_moment`·`_actors`와 `memory-replay.js`의 `buildReplay`. 3인 포즈와 비참여 주민이 재시작 뒤에도 보이는지, 기존 앨범과 도감이 그대로 열리는지 확인한다 |
+| 쪽지·질문(08·09) | `room_notices.py`의 `async_mark_seen`·`async_away_summary`, `websocket.py`의 구독 처리. 사용자별 마지막 열람 시각과 두 화면의 중복 응답을 확인한다 |
 | 집 전체 사건과 하루 상한 | `world_events.py`, `visitors.py`, `nest.py` |
 | 개인 행동과 자리 | `planner/decide.py`의 `plan`·`RULES`, `rules/`, `selection.py`, `reservation.py` |
 | 단계가 있는 공동 행사 | `planner/round.py`의 `EVENTS`, `joint.py`의 `open_to_joint`·`gathering`·`social`, `shared.py`, `joint_events.py`, `room_residents.py`의 `_finish_event` |
 | 새 행동 연결 | [PLAN 연결 검사 표](RESIDENT-PLANNER-DESIGN.md#activity-links), `test_activity_links.py`, `activity-links.test.mjs` |
 | 행사 때만 놓이는 소품 | `event_props.py` |
 | 창작 분야와 작품 | `creativity.py`의 `FIELDS`·`TASKS`·`restore`, `together.py`, `work-art.js`, 음악을 더한 [P6](RESIDENT-GROWTH-DESIGN.md#p6-music) |
+| 창작과 여가 배분(19~21) | `planner/selection.py`의 `_projects`가 `rules/hobbies.py`의 `creative_turn`으로 후보를 거른다. `reservation.py`의 자리 확인과 `finish.py`의 진척 반영을 살피고 `test_creativity_days.py`와 `test_choice_metrics.py`로 비교한다 |
 | 마당 | `yard.py`, `yard_life.py` |
 | 자세, 접촉, 전환 | `scene/pose-table.js`, `scene/arm-ik.js`, `scene/pose-blend.js`, `scene/touch-motion.js` |
 | 발, 앉기, 걷기 | `scene/foot-steps.js`, `scene/seat-moves.js`, `resident-routing.js` |
@@ -79,7 +82,7 @@
 
 ### 로직
 
-- 개인 행동은 `planner/rules/`에서 제안하고 공동 활동은 `planner/joint.py`에서 확정한다. `room_snapshot.py`의 읽기 경로에서 다시 결정하지 않는다.
+- `planner/decide.py`의 `plan`에서 순서를 확인한다. 개인 행동은 `rules/`에서 제안하고 `select` → `reserve` → `finish`를 거친다. 개인 행동을 확정한 뒤 공동 활동으로 바꾸는 처리는 `Round.finish`가 호출하는 `joint.py`에 둔다. `room_snapshot.py`의 `_read_plan`에서는 다시 결정하지 않는다.
 - 읽기는 상태를 바꾸지 않는다. 선정, 횟수 증가, 기록은 서버의 정상 틱이나 사용자 명령에서만 한다.
 - 난수는 주민·날짜·순번에서 만든 고정 값으로 새로 뽑는다. 기존 기능의 추첨 순서와 비중을 바꾸지 않는다.
 - 자리는 기존 좌석·바닥 점유에 등록하고 모든 종료 경로에서 푼다.
@@ -101,6 +104,13 @@
 ## 4. 구현자 점검
 
 PR을 열기 전에 아래를 채워 PR 설명에 넣는다. 해당하지 않으면 이유를 적는다.
+
+**새 행동을 추가할 때 먼저 실행** — [연결 검사 표](RESIDENT-PLANNER-DESIGN.md#activity-links)에 따라 두 검사를 먼저 돌린다. 기존 행동에 포즈나 단계만 더하면 이름 검사만으로는 누락을 잡을 수 없다. 단계가 바뀌거나 끝날 때 화면 갱신과 재연을 해당 기능 테스트로 확인한다.
+
+```bash
+pytest tests/components/homelife/test_activity_links.py
+node --test tests/frontend/activity-links.test.mjs
+```
 
 **로컬에서 실행** — 고친 동작의 테스트, 관련 파일의 pytest, Ruff(CI와 같은 버전), 관련 프런트엔드 단위 테스트, 동작을 바꿨으면 PLAY-00의 동작 검사. 행동 비율에 영향을 주면 `test_choice_metrics.py`도 돌린다. 전체 pytest, 전체 `npm test`, Chromium은 PR의 CI로 확인하고 로컬에서 반복하지 않는다. 브라우저 테스트는 재현이나 수정에 꼭 필요한 항목만 골라 실행할 수 있다.
 
