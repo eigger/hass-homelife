@@ -56,6 +56,22 @@ export class CardControls {
     canvas.addEventListener("click", () => this.click());
     // A held key must not answer, or repeat a command.
     this.dialog.addEventListener("keydown", (event) => { if (event.repeat) event.preventDefault(); });
+    // A disabled button can receive a press, become enabled, then submit on
+    // release. Require a fresh press on this dialog after the guard expired.
+    const ok = this.dialog.querySelector(".ok");
+    ok.addEventListener("pointerdown", (event) => {
+      if (this.asking) this.asking.press = ok.disabled ? null : event.pointerId;
+    });
+    ok.addEventListener("pointercancel", () => {
+      if (this.asking) this.asking.press = null;
+    });
+    ok.addEventListener("click", (event) => {
+      const press = this.asking?.press;
+      if (this.asking) this.asking.press = null;
+      // Keyboard and assistive activation do not have a pointer press.
+      if (!event.pointerType && !event.detail) return;
+      if (press == null || (event.pointerId != null && press !== event.pointerId)) event.preventDefault();
+    });
     canvas.addEventListener("pointerleave", () => this.cursor(false));
     canvas.addEventListener("wheel", () => this.spoil(), { passive: true });
     // A touch long press must open the details, not the browser's own menu.

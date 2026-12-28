@@ -8885,6 +8885,7 @@ test("card controls on touch: the tap that opens a confirmation cannot answer it
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
     const page = await context.newPage();
+    await page.clock.install();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -8930,12 +8931,33 @@ test("card controls on touch: the tap that opens a confirmation cannot answer it
       assert.deepEqual([await sent(), await dialog.isVisible()], [[], true]);
       await dismiss();
     }
+    // Two Playwright calls can be more than 500 ms apart on a busy runner.
+    // Keep them inside the guard even if the renderer stalls between taps.
+    const pause = async () => page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 10000)));
+    const confirm = dialog.locator(".ok");
     for (const twice of [async () => { await page.touchscreen.tap(ok.x, ok.y); await page.touchscreen.tap(ok.x, ok.y); }, () => page.mouse.dblclick(ok.x, ok.y)]) {
+      await pause();
       await twice();
-      await page.waitForTimeout(700);
+      assert.ok(await confirm.isDisabled());
+      await page.clock.fastForward(700);
+      await page.clock.resume();
+      assert.ok(await confirm.isEnabled());
       assert.deepEqual([await sent(), await dialog.isVisible()], [[], true]);
       await dismiss();
     }
+    // A press started on the disabled button must not submit on a late release.
+    await pause();
+    await page.touchscreen.tap(ok.x, ok.y);
+    await page.mouse.move(ok.x, ok.y);
+    await page.mouse.down();
+    assert.ok(await confirm.isDisabled());
+    await page.clock.fastForward(700);
+    assert.ok(await confirm.isEnabled());
+    await page.mouse.up();
+    await page.clock.runFor(50);
+    await page.clock.resume();
+    assert.deepEqual([await sent(), await dialog.isVisible()], [[], true]);
+    await dismiss();
     await page.keyboard.down("Control");
     await page.mouse.click(ok.x, ok.y);
     await page.keyboard.up("Control");
