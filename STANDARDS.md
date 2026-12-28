@@ -13,7 +13,7 @@ HomeLife는 Home Assistant 내에서 시뮬레이션을 실행하는 `system` �
 
 [Frontend](.github/workflows/frontend.yml)는 중앙 표준 v1.4.0의 검증된 PR 병합 판정을 [별도 스크립트](.github/scripts/frontend_merge.py)로 적용한다. 일반 `main` push에서 병합 PR이 하나이고, PR의 마지막 커밋이 직전 `main`을 포함하며 병합 결과와 파일 트리가 같아야 한다. 해당 커밋의 최신 Frontend PR 실행에서 단위 테스트와 Chromium 6개 작업의 테스트 단계가 모두 성공했을 때만 중복 실행을 생략한다. `changes` 작업은 근거가 된 실행 링크를 요약에 남긴다.
 
-PR, 직접 push, 강제 push, 수동 실행과 증거를 확인할 수 없는 경우에는 기존 경로 조건에 따라 검사한다. 작업 이름, 테스트 단계 이름 또는 분할 수를 변경할 때는 `frontend_merge.py`의 `TESTS`도 함께 갱신한다. 병합 뒤 다시 검사하려면 Actions에서 Frontend를 수동 실행한다.
+브랜치 자동 삭제 뒤에도 PR 번호와 대상 브랜치를 대조할 수 있도록 실행 이름에 두 값을 남긴다. PR, 직접 push, 강제 push, 수동 실행과 증거를 확인할 수 없는 경우에는 기존 경로 조건에 따라 검사한다. 실행 이름, 작업 이름, 테스트 단계 이름 또는 분할 수를 변경할 때는 `frontend_merge.py`의 판정도 함께 갱신한다. 병합 뒤 다시 검사하려면 Actions에서 Frontend를 수동 실행한다.
 
 ## 예외
 

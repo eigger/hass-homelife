@@ -29,6 +29,7 @@ class MergeTest(unittest.TestCase):
             "base": {"ref": "main", "repo": {"full_name": "owner/home"}},
         }
         self.run = {
+            "display_title": "Frontend PR #12 into main",
             "event": "pull_request",
             "id": 42,
             "head_sha": "head",
@@ -100,6 +101,8 @@ class MergeTest(unittest.TestCase):
 
     def test_only_latest_matching_run(self):
         for changes in (
+            {"display_title": "Frontend PR #13 into main"},
+            {"display_title": "Frontend PR #12 into release"},
             {"event": "push"},
             {"head_sha": "other"},
             {"status": "in_progress"},

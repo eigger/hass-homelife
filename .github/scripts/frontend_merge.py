@@ -81,7 +81,10 @@ def verified_merge():
         if run["head_sha"] == head and run["event"] == "pull_request"
     ]
     latest = max(matching, key=lambda run: run["id"], default=None)
-    if latest and tested(latest):
+    # GitHub can clear pull_requests after deleting the source branch. The
+    # workflow sets this title from the event, independent of the PR title.
+    expected = f"Frontend PR #{pulls[0]['number']} into main"
+    if latest and latest["display_title"] == expected and tested(latest):
         return f"PR #{pulls[0]['number']} ({latest['html_url']})"
     return None
 
