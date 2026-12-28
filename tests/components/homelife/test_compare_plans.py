@@ -48,6 +48,19 @@ def test_the_map_finds_what_decides_and_what_writes(tmp_path):
     assert [s.line for s in found if "nap" in s.words] == [7, 7]
 
 
+def test_the_map_follows_a_resident_turn(tmp_path):
+    source = (
+        SOURCE
+        + "        turn.current_room_id = room\n        turn.activity, turn.target_item = choice\n"
+    )
+    found = planner_map.sites(_tree(tmp_path, source))
+    assert {(s.line, s.kind) for s in found if s.line > 11} == {
+        (12, "room"),
+        (13, "activity"),
+        (13, "furniture"),
+    }
+
+
 def test_the_map_reads_the_real_decision_function():
     kinds = [site.kind for site in planner_map.sites()]
     assert kinds.count("activity") > 40

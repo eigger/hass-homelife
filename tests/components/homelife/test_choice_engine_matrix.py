@@ -130,10 +130,10 @@ def test_a_read_that_differs_from_its_plan_is_caught(hass, monkeypatch):
 def test_a_night_awake_is_caught(hass, monkeypatch):
     monkeypatch.setattr(routine, "sleeps_through_night", lambda kind: False)
     monkeypatch.setattr(routine, "is_night", lambda hour: False)
-    from custom_components.homelife import room_snapshot
+    from custom_components.homelife.planner import turn
 
-    monkeypatch.setattr(room_snapshot, "sleeps_through_night", lambda kind: False)
-    monkeypatch.setattr(room_snapshot, "is_night", lambda hour: False)
+    monkeypatch.setattr(turn, "sleeps_through_night", lambda kind: False)
+    monkeypatch.setattr(turn, "is_night", lambda hour: False)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert "night_asleep" in found
 
