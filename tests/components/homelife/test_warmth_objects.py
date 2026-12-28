@@ -586,7 +586,7 @@ def test_charging_robot_leaves_its_planned_nap_spot_free(hass, monkeypatch):
             choice.Choice("nap", "home", "bed", "bed", now, now + 900, now, now)
         )
 
-    monkeypatch.setattr("custom_components.homelife.room_choice.ChoiceMixin._pick", nap)
+    monkeypatch.setattr("custom_components.homelife.planner.rules.leisure.pick", nap)
     views = _by_id(runtime._resident_members_snapshot(NOON, {"home", "away"}))
     assert "r" in planned
     assert views["r"]["activity"] == "charge"

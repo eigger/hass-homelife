@@ -236,7 +236,9 @@ def test_saves_without_seats_still_restore():
 
 
 def test_comfortable_leisure_spot_is_occasional_and_quiet():
-    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+    from custom_components.homelife.planner.rules.leisure import (
+        _comfortable_leisure_spot,
+    )
 
     person = _person("a")
     chair = Furniture("chair", "home", "armchair", 10, 10)
@@ -254,7 +256,9 @@ def test_comfortable_leisure_spot_is_occasional_and_quiet():
 
 
 def test_comfortable_sofa_requires_nearby_rug_and_free_seat():
-    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+    from custom_components.homelife.planner.rules.leisure import (
+        _comfortable_leisure_spot,
+    )
 
     member = _person("a")
     chair = Furniture("chair", "home", "chair", 10, 10)
@@ -378,7 +382,9 @@ def test_bound_and_placed_lamps_only_attract_readers_when_on(hass, monkeypatch):
 
 
 def test_rest_follows_rug_without_displacing_occupants():
-    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+    from custom_components.homelife.planner.rules.leisure import (
+        _comfortable_leisure_spot,
+    )
 
     member = _person("a")
     left = Furniture("left", "home", "sofa", 20, 25)

@@ -3,12 +3,12 @@
 import pytest
 
 from custom_components.homelife.planner.rules.hobbies import HUMAN_LEISURE_SCHEDULE
-from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_perception import Reading
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.rules.leisure import (
     _ice_cream_weather,
     _stars_out,
 )
+from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_perception import Reading
 
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 

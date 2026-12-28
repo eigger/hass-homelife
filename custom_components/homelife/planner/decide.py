@@ -3,11 +3,20 @@
 from dataclasses import replace
 
 from .proposal import Proposal, SeatsView, Who
-from .rules import comfort, devices, fixed, hobbies, hygiene, meals, sleep, urgent
+from .rules import (
+    comfort,
+    devices,
+    fixed,
+    hobbies,
+    hygiene,
+    leisure,
+    meals,
+    sleep,
+    urgent,
+)
 from .tick import Tick
 
-# The only place the priority is written. What no rule here answers is still
-# decided by the rest of the old decision function.
+# A complete turn always ends with a leisure proposal if nothing else is due.
 RULES = (
     fixed.onboarding,
     fixed.reaction,
@@ -31,6 +40,7 @@ RULES = (
     devices.shared_event,
     devices.ambient,
     hobbies.library_book,
+    leisure.propose,
 )
 
 

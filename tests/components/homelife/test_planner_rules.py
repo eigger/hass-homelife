@@ -8,7 +8,7 @@ import pytest
 from custom_components.homelife import feelings, outings
 from custom_components.homelife.planner import decide
 from custom_components.homelife.planner.proposal import Proposal, Who
-from custom_components.homelife.planner.rules import fixed, meals, urgent
+from custom_components.homelife.planner.rules import fixed, leisure, meals, urgent
 
 NOBODY_SITS = SimpleNamespace(full=lambda item, who=None: False)
 ALL_TAKEN = SimpleNamespace(full=lambda item, who=None: True)
@@ -213,3 +213,22 @@ def test_a_new_meal_in_another_room_keeps_its_table_and_turn():
     assert following.record.next_turn is None
     assert following.record.meal.done == 2
     assert start.record.meal.done == 1
+
+
+def test_leisure_uses_only_choices_and_jobs_in_the_final_room():
+    table = _item("table", "dining_table")
+    tick = _tick()
+    tick.furniture = {"table": table}
+    job = Proposal("leisure", "snack", "home", "table", leisure=True)
+    pick = SimpleNamespace(
+        kept=True,
+        choice=SimpleNamespace(room_id="home", activity="read", furniture_id="desk"),
+    )
+    who = _who(leisure_turn=leisure.Turn(job, pick, True))
+    assert decide.first(tick, replace(who, items=[table]), NOBODY_SITS) == job
+    assert leisure.propose(tick, who, NOBODY_SITS) == Proposal(
+        "keep_choice", "read", "home", "desk", leisure=True
+    )
+    assert decide.first(tick, replace(who, room_id="other"), NOBODY_SITS) == Proposal(
+        "leisure", "play", "other", leisure=True
+    )

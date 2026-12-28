@@ -10,9 +10,9 @@ import pytest
 
 from custom_components.homelife import choice
 from custom_components.homelife.choice import Choice, Home, Spot, blocked, choose
+from custom_components.homelife.planner.rules.leisure import _meal_soon
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_choice import NOT_IDLE, ChoiceMixin
-from custom_components.homelife.room_snapshot import _meal_soon
 
 from . import choice_metrics
 from .choice_engine import _place
