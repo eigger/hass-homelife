@@ -123,6 +123,25 @@ def _occasional_leisure(
     return (places[turn % len(places)] if places else item), step, item
 
 
+def reading_room(tick, member, seats, rooms, routine):
+    """A free reading seat in a lit room first, then in visit order."""
+    if routine == "rest" and outings.has_book(member, tick.now):
+        return next(
+            (
+                room
+                for room in sorted(rooms, key=lambda room: room not in tick.lit_rooms)
+                if any(
+                    i.kind in outings.READING_SEATS
+                    and i.room_id == room
+                    and not seats.full(i, member.id)
+                    for i in tick.apartment.furniture.values()
+                )
+            ),
+            None,
+        )
+    return None
+
+
 def library_book(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:
     member, room_items = who.member, who.items
     if (

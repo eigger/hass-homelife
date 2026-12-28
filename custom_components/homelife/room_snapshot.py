@@ -2162,31 +2162,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     rooms = [current_room_id]
                 elif start.napping:
                     pass
-                elif (
-                    routine == "rest"
-                    and outings.has_book(member, now)
-                    and (
-                        nook := next(
-                            (
-                                room
-                                for room in sorted(
-                                    rooms,
-                                    key=lambda room: (
-                                        not self._room_context(room, lit_rooms)[2]
-                                    ),
-                                )
-                                if any(
-                                    i.kind in outings.READING_SEATS
-                                    and i.room_id == room
-                                    and not seats.full(i, member.id)
-                                    for i in self.apartment.furniture.values()
-                                )
-                            ),
-                            None,
-                        )
-                    )
-                ):
-                    # A borrowed book is read where there is somewhere to sit.
+                elif nook := hobbies.reading_room(tick, member, seats, rooms, routine):
                     errand_room = nook
                 elif start.errand is not None and start.errand in ("", *rooms):
                     errand_room = start.errand or None

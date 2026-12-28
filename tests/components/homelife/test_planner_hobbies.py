@@ -40,3 +40,16 @@ def test_loan_needs_the_previous_step_and_keeps_the_source():
     assert hobbies._occasional_leisure(
         *args, errand={"source": "c", "step": "take_cloth"}
     ) == (table, "wipe", cabinet)
+
+
+def test_borrower_visits_lit_room_unless_the_seat_is_taken():
+    reader = NS(kind="person_a", id="a", outing={"book": "held", "at": 1})
+    chairs = {room: NS(kind="chair", room_id=room) for room in ("home", "study")}
+    tick = NS(now=86401, lit_rooms={"study"}, apartment=NS(furniture=chairs))
+    busy = set()
+    seats = NS(full=lambda i, who: i.room_id in busy)
+    assert hobbies.reading_room(tick, reader, seats, chairs, "rest") == "study"
+    busy.add("study")
+    assert hobbies.reading_room(tick, reader, seats, chairs, "rest") == "home"
+    busy.add("home")
+    assert hobbies.reading_room(tick, reader, seats, chairs, "rest") is None
