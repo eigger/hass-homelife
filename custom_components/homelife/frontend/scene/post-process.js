@@ -18,15 +18,21 @@ export function isOpaqueForDepth(obj) {
   return m.visible !== false && m.depthWrite !== false && !m.transparent;
 }
 
-export function hasActiveEmissive(scene) {
-  if (!scene?.scene) return false;
-  if (scene.fireflyGroup?.visible && scene.fireflies?.some((f) => f.mesh?.visible)) return true;
+const BLOOM_THRESHOLD = 0.45;
+
+export function hasActiveEmissive(sceneObj) {
+  if (!sceneObj?.scene) return false;
+  if (sceneObj.fireflyGroup?.visible && sceneObj.fireflies?.some((f) => f.mesh?.visible)) return true;
+  const roots = [sceneObj.houseRoot, sceneObj.residentRoot].filter(Boolean);
+  if (!roots.length) roots.push(sceneObj.scene);
   let found = false;
-  scene.scene.traverseVisible((obj) => {
-    if (found || obj === scene.skyFxGroup || obj === scene.weatherFxGroup) return;
-    if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
-    if (emissiveLuminance(obj.material) >= 0.25) found = true;
-  });
+  for (const root of roots) {
+    root.traverseVisible((obj) => {
+      if (found || !obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+      if (emissiveLuminance(obj.material) >= BLOOM_THRESHOLD) found = true;
+    });
+    if (found) break;
+  }
   return found;
 }
 
@@ -207,7 +213,8 @@ export class DioramaPostProcess {
 
     this._compositeMat = new THREE.ShaderMaterial({
       toneMapped: false,
-      depthTest: false,
+      depthTest: true,
+      depthFunc: THREE.AlwaysDepth,
       depthWrite: true,
       uniforms: {
         tColor: { value: null },
@@ -282,7 +289,8 @@ export class DioramaPostProcess {
 
     this._tiltShiftMat = new THREE.ShaderMaterial({
       toneMapped: false,
-      depthTest: false,
+      depthTest: true,
+      depthFunc: THREE.AlwaysDepth,
       depthWrite: true,
       uniforms: {
         tColor: { value: null },
@@ -429,7 +437,7 @@ export class DioramaPostProcess {
 
   _getEmissiveMat(mat) {
     const lum = emissiveLuminance(mat);
-    if (lum < 0.25) return null;
+    if (lum < BLOOM_THRESHOLD) return null;
     const e = mat.emissive;
     const ei = mat.emissiveIntensity || 0;
     const key = `${e.getHexString()}|${ei.toFixed(2)}`;
@@ -496,27 +504,33 @@ export class DioramaPostProcess {
 
       // Pass 3: Emissive-mask-only Selective Bloom (skipped entirely when nothing glows)
       if (needBloom) {
-        scene.traverseVisible((obj) => {
-          if (obj === sceneObj.skyFxGroup || obj === sceneObj.weatherFxGroup) return;
-          if (obj.isSprite || obj.isPoints || obj.isLine || obj.userData?.floorShadow) {
-            hidden.push(obj);
-            obj.visible = false;
-            return;
+        hideNode(sceneObj.skyFxGroup);
+        // Hide weatherFX children except visible fireflies so clouds/rain/snow never bloom.
+        if (sceneObj.weatherFxGroup?.visible) {
+          for (const child of sceneObj.weatherFxGroup.children) {
+            if (child !== sceneObj.fireflyGroup) hideNode(child);
           }
-          if (!obj.isMesh || !obj.material) return;
-          const m = obj.material;
-          if (Array.isArray(m)) {
+        }
+        const roots = [sceneObj.houseRoot, sceneObj.residentRoot].filter(Boolean);
+        for (const root of roots) {
+          root.traverseVisible((obj) => {
+            if (obj.isSprite || obj.isPoints || obj.isLine || obj.userData?.floorShadow) {
+              hideNode(obj);
+              return;
+            }
+            if (!obj.isMesh || !obj.material) return;
+            const m = obj.material;
+            if (Array.isArray(m)) {
+              swapped.push([obj, m]);
+              obj.material = this._blackMat;
+              return;
+            }
+            const targetMat = this._getEmissiveMat(m);
             swapped.push([obj, m]);
-            obj.material = this._blackMat;
-            return;
-          }
-          let targetMat = this._getEmissiveMat(m);
-          if (!targetMat && m.isMeshBasicMaterial && sceneObj.fireflyGroup?.children.includes(obj)) {
-            targetMat = m;
-          }
-          swapped.push([obj, m]);
-          obj.material = targetMat ?? this._blackMat;
-        });
+            obj.material = targetMat ?? this._blackMat;
+          });
+        }
+        hideNode(sceneObj.studioGround);
         scene.background = this._blackBg;
         gl.setRenderTarget(this.bloomSrcRT);
         gl.clear();
