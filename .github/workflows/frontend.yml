@@ -1,4 +1,9 @@
 name: Frontend
+# Keep the PR identity even after branch deletion clears the run's pull_requests.
+run-name: >-
+  ${{ github.event_name == 'pull_request'
+  && format('Frontend PR #{0} into {1}', github.event.pull_request.number, github.base_ref)
+  || format('Frontend {0} on {1}', github.event_name, github.ref_name) }}
 'on':
   push:
     branches:
@@ -13,6 +18,7 @@ name: Frontend
     - custom_components/homelife/planner/rules/meals.py
     - custom_components/homelife/kimjang.py
     - .github/scripts/*frame_changes.py
+    - .github/scripts/*frontend_merge.py
     - .github/scripts/backend_changes.py
     - .github/workflows/frontend.yml
     - scripts/capture-frames.mjs
@@ -32,20 +38,35 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       frames: ${{ steps.scope.outputs.frames }}
+      verified: ${{ steps.merge.outputs.verified }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
         persist-credentials: false
     - run: python .github/scripts/test_frame_changes.py
+    - run: python .github/scripts/test_frontend_merge.py
+    - id: merge
+      if: github.event_name == 'push' && !github.event.forced
+      env:
+        BEFORE: ${{ github.event.before }}
+        FORCED: ${{ github.event.forced }}
+        GH_TOKEN: ${{ github.token }}
+      run: python .github/scripts/frontend_merge.py >> "$GITHUB_OUTPUT"
     - id: scope
       env:
         EVENT: ${{ github.event_name }}
         BASE: ${{ github.event.pull_request.base.sha }}
       run: python .github/scripts/frame_changes.py >> "$GITHUB_OUTPUT"
   unit:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.verified != 'true' }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
@@ -60,6 +81,8 @@ jobs:
     - run: npm test
   # One browser run takes close to an hour, so six jobs share its tests by the time each takes.
   browser:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.verified != 'true' }}
     timeout-minutes: 20
     runs-on: ubuntu-latest
     strategy:

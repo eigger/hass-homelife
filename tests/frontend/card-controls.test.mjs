@@ -345,6 +345,27 @@ test("a held key neither repeats a command nor answers the dialog, and OK waits"
   assert.equal(view.dialog.nodes[".ok"].disabled, false);
 });
 
+test("confirm requires a fresh pointer press after the guard, but accepts keyboard activation", async () => {
+  const view = setup();
+  await view.tap(obj("o:front"));
+  const ok = view.dialog.nodes[".ok"];
+  const fire = (type, pointerId, detail = 1, pointerType = "") =>
+    ok.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerId, detail, pointerType }));
+  fire("pointerdown", 4);
+  mock.timers.tick(CONFIRM_GUARD_MS);
+  assert.equal(fire("click", 4), false);
+  assert.equal(fire("click", 4, 0, "touch"), false);
+  fire("pointerdown", 5);
+  fire("pointercancel", 5);
+  assert.equal(fire("click", 5), false);
+  fire("pointerdown", 6);
+  assert.equal(fire("click", 7), false);
+  fire("pointerdown", 8);
+  assert.equal(fire("click", 8), true);
+  assert.equal(fire("click", 8), false);
+  assert.equal(fire("click", -1, 0), true);
+});
+
 test("a state that is already old is not acted on", async () => {
   const stale = `Living room Sofa: the state changed, try again`;
   const view = setup();
