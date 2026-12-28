@@ -136,3 +136,20 @@ def test_second_tick_stays_with_the_first_bather(hass, monkeypatch, kind):
     if kind == "shower_booth":
         assert second["b"][1] == "dry"
     assert look(now + TICK + 30, False) == second
+
+
+def test_a_taken_humidifier_falls_back_without_claiming_a_seat():
+    from types import SimpleNamespace
+
+    from custom_components.homelife.planner.rules import chores
+    from custom_components.homelife.planner.seats import _Seats
+
+    member = SimpleNamespace(id="a")
+    unit = SimpleNamespace(id="tank", kind="humidifier")
+    seats = _Seats()
+    free = chores.tank(member, seats, "home", "refill_water", unit)
+    assert (free.activity, free.target_id) == ("refill_water", "tank")
+    assert seats.empty(unit)
+    seats.take(unit, "b", whole=True)
+    busy = chores.tank(member, seats, "home", "refill_water", unit)
+    assert (busy.activity, busy.target_id) == ("rest", None)

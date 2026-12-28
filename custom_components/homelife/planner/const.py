@@ -2,6 +2,8 @@
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
+from .. import chores
+
 NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 HUMIDIFIER = "humidifier"
@@ -136,3 +138,30 @@ CHORE_ACTIVITIES = CHORE_ACTIVITIES | NOTICE_PERSON_ACTIVITIES
 VIRTUAL_MAIL_WINDOW = (9 * 60, 120, 10)
 VIRTUAL_CALENDAR_WINDOW = (7 * 60, 120, 5)
 VIRTUAL_PANEL_WINDOWS = ((7 * 60 + 30, 120, 5), (18 * 60 + 30, 180, 5))
+
+REFILL_BOWL = "refill_bowl"
+CHORES = {
+    "plant": "water_plant",
+    "washer": "laundry",
+    "dryer": "fold_laundry",
+    "dishwasher": "load_dishwasher",
+    "kitchen_counter": "wash_dishes",
+    "bathtub": "bathe",
+    "shower_booth": "bathe",
+}
+
+# What the two leave to begin one. A chore that is left counts as not done.
+EVENT_LEAVES = chores.PACED | frozenset(
+    (
+        "play",
+        "rest",
+        "sit",
+        "sweep",
+        "tv",
+        "watch_game",
+        "read",
+        "window",
+        "listen",
+        "computer",
+    )
+)

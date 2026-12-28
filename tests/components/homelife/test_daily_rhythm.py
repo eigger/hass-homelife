@@ -956,7 +956,7 @@ async def test_friends_at_the_table_still_eat_their_own_meals(monkeypatch):
 
 
 def test_chore_options_across_rooms_keep_the_claim_and_check_devices():
-    from custom_components.homelife.room_snapshot import _chore_options
+    from custom_components.homelife.planner.rules.chores import _chore_options
 
     log = ChoreLog()
     _meals(log, 10, 100)

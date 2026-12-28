@@ -204,7 +204,7 @@ SHOWN = frozenset(
     re.findall(
         r"\w+",
         """
-    admire airflow answer_door bathe charge chase_vacuum check_mail
+    admire airflow answer_door bathe charge chase_vacuum check_batteries check_mail
     check_meter check_panel coffee cold_rest computer cook create
     dance_together device_start drink eat_bowl enjoy_mist family_away
     family_leave family_return empty_tank flee_vacuum fold_laundry fresh_air greet
