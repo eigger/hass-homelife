@@ -118,6 +118,7 @@ class StorageMixin:
         self.lamp_hidden = minimal
         self.newsletters = Newsletters()
         self.memory_book = MemoryBook()
+        self._restore_photos(None)
         self.outing_day: str | None = None
         # Which resident stands for which person, and what was seen since (family.py).
         self.family_links: dict[str, str] = {}
@@ -282,6 +283,7 @@ class StorageMixin:
         else:
             self.memory_book = MemoryBook()
             self.memory_book.backfill(self.journal, self.memories, names)
+        self._restore_photos(saved.get("photo_album"))
         self._last_ball_plays = {}
         self._throw = None
         self._memory_observations = {}
@@ -415,4 +417,6 @@ class StorageMixin:
             data["event_props"] = props
         if snow := self._snowman_data():
             data["snowman"] = snow
+        if album := self._photos_data():
+            data["photo_album"] = album
         return data

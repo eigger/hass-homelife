@@ -109,6 +109,7 @@ class HomeLifePanel extends HTMLElement {
       requestError: () => this.lastRequestError,
       awaySummary: () => this._hass.callWS({ type: "homelife/away_summary" }),
       readMemoryScene: (card) => this._hass.callWS({ type: "homelife/memory_scene", card }),
+      readPhoto: (photo_id) => this._hass.callWS({ type: "homelife/read_photo", photo_id }),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
       listAreas: () => this._hass.callWS({ type: "homelife/areas" }),
       listEntities: (domain) =>

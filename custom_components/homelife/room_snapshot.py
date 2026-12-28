@@ -68,6 +68,7 @@ from .planner.const import (
 from .plants import PLANT, SOIL_KINDS
 from .room_choice import ChoiceMixin
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
+from .room_photos import PhotosMixin
 from .routine import (
     is_night,
 )
@@ -110,7 +111,7 @@ def _copied(value):
     return value
 
 
-class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
+class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
     """Building the state snapshot sent to the frontend."""
 
     @staticmethod
@@ -178,6 +179,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             "memories": list(self.memories),
             "newsletters": self.newsletters.view(now),
             "memory_book": self.memory_book.view(),
+            **({"photos": photos} if (photos := self._photos_view()) else {}),
             "unlocks": sorted(self.unlocks),
             "requests": self._requests_snapshot(),
             "notices": self._notices_snapshot(),
@@ -472,6 +474,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         )
         # Those in the yard too: nothing indoors may choose them or move them.
         plans.extend(self._yard_views(now))
+        self._show_photo_poses(plans, now)
         return plans
 
     def _evaluate_residents(

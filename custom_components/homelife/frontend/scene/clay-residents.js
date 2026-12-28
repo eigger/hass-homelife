@@ -999,6 +999,21 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
     rig.hands.at(-1).userData.skin = p.skin;
   }
 
+  // Two fingers extend from the right hand's socket for the shutter's peace sign.
+  // They are built once with the figure and hidden during every other pose.
+  const fingers = rig.peaceFingers = new THREE.Group();
+  const digit = new THREE.CapsuleGeometry(0.0055, 0.023, 3, 6);
+  const skin = plainMat(ctx, p.skin, 0.66);
+  for (const side of [-1, 1]) {
+    const finger = new THREE.Mesh(digit, skin);
+    finger.rotation.z = side * 0.31;
+    finger.position.set(side * 0.009, -0.023, 0);
+    finger.castShadow = true;
+    fingers.add(finger);
+  }
+  fingers.visible = false;
+  rig.hands[1].add(fingers);
+
   const headOps = humanHeadOps(p.skin);
   const headField = fieldOf(headOps);
   const bodyOps = humanBodyOps(kind, p);

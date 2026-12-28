@@ -1,12 +1,20 @@
-# Scenes whose review frames CI draws for a pull request: "<scene>" or "<scene>/<kind>".
-# The ids are in scenes.mjs. A PLAY task puts its new and changed motions here.
-# The snowman (PLAY-03)
-shared_snow_warm/person_casual
-shared_snow_base_a+snow_base_b/person_casual
-shared_snow_head_a+snow_head_b/person_casual
-shared_snow_lift_a+snow_lift_b/person_casual
-shared_snow_trim_a+snow_trim_b/person_casual
-shared_snow_admire/person_casual
-shared_snow_base_alone/person_casual
-shared_snow_head_alone/person_casual
-shared_snow_trim_alone/person_casual
+# Photo poses (PLAY-04). Two shutter windows, the second one interrupted.
+photo_peace/person_casual
+photo_wave/person_casual
+photo_group/person_casual
+photo_group/person_cozy
+photo_group/person_glasses
+photo_group/person_formal
+photo_group/person_active
+photo_group/person_classic
+photo_group/person_relaxed
+photo_group/person_maker
+photo_seat/person_casual
+photo_floor/person_casual
+photo_look/mori
+photo_look/robot
+photo_look/cat
+photo_look/dog
+photo_look/dog_shiba
+photo_look/dog_husky
+photo_look/fox

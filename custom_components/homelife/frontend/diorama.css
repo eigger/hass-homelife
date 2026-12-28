@@ -920,6 +920,29 @@
 .album-photos figure { min-width: 0; margin: 0; font-size: 11px; overflow-wrap: anywhere; }
 .album-photos img { display: block; width: 100%; border-radius: 6px; }
 .album-photos button { margin-top: 3px; }
+.shared-photo-album { display: grid; gap: 6px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.shared-photo-album[hidden] { display: none; }
+.shared-photo-album h3, .shared-photo-album-status, .shared-photo-list { margin: 0; }
+.shared-photo-album h3 { font-size: 14px; }
+.shared-photo-list { padding: 0; list-style: none; }
+.shared-photo-list li { display: flex; gap: 6px; margin-block: 4px; }
+.shared-photo-list button { min-height: 36px; }
+.shared-photo-list button:first-child { flex: 1; text-align: start; overflow-wrap: anywhere; }
+.shared-photo-album-status:empty, .photo-shutter-status:empty { display: none; }
+.photo-shutter-status {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 5px);
+  width: max-content;
+  max-width: min(240px, 100%);
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #222c27ed;
+  color: #eef5e8;
+  font-size: 12px;
+  pointer-events: none;
+}
+.diorama-camera-bar > button[hidden] { display: none; }
 
 .frame-rate-control, .quality-control, .orientation-control {
   display: flex;
