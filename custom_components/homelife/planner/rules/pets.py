@@ -253,7 +253,6 @@ def ball_offer(tick: Tick, who: Who, seats: SeatsView, frozen, record):
         if phase is not None and member.kind not in BALL_FETCHERS:
             # The ball is kept free for the dogs' round: cats and foxes roll it
             # (alone) on the other ticks only.
-
             return None, ("fetchers_only", {"target_id": ball.id})
         if ball is not None and member.kind in BALL_FETCHERS:
             if (
@@ -277,3 +276,87 @@ def ball_offer(tick: Tick, who: Who, seats: SeatsView, frozen, record):
     )
 
     return Proposal(reason, "play", room_id, ball.id, step=step, record=person), None
+
+
+IDLE_PET = ("play", "rest", "groom")
+
+
+def care(
+    tick: Tick,
+    who: Who,
+    seats: SeatsView,
+    *,
+    leisure_pick,
+    activity,
+    target_item,
+    tree_turn,
+    cat_prop_step,
+    ball_role,
+    coping,
+    sleep_places,
+    busy_litter_boxes,
+    cat_phase,
+) -> Proposal | None:
+    member, room_items = who.member, who.items
+    slot_base, feeding = tick.slot_base, tick.feeding
+    # Pet supplies, for a pet with nothing else to do. Only what it does on the
+    # floor or a rug is replaced, and the activity stays what it was.
+    # The stretch after a sleep in a pet bed comes first.
+    woke = sleep_places.sleeping_run(member) if member.kind in PET_KINDS else None
+    if (
+        member.kind in PET_KINDS
+        and not (woke and woke["last"] == slot_base - 1)
+        and leisure_pick
+        and activity in IDLE_PET
+        and (target_item is None or target_item.kind in RUG_KINDS)
+        and tree_turn is None
+        and cat_prop_step is None
+        and ball_role is None
+        and not (who.pinned or who.reaction or coping or who.climate_axis)
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+    ):
+        busy_boxes = busy_litter_boxes(room_items)
+        offers = [pet_care.solo_step(member.kind, cat_phase)]
+        if feeding:
+            offers.insert(0, (pet_care.PET_FEEDER, feeding))
+        for kind, step in filter(None, offers):
+            supply = next(
+                (
+                    item
+                    for item in room_items
+                    if item.kind == kind
+                    and item.id not in busy_boxes
+                    and not seats.full(item, member.id)
+                ),
+                None,
+            )
+            if supply is not None:
+                return Proposal("pet_care", activity, who.room_id, supply.id, step=step)
+    return None
+
+
+def cushion(
+    tick: Tick, who: Who, seats: SeatsView, *, activity, target_item, seat_index, coping
+) -> Proposal | None:
+    member, room_items, slot_base = who.member, who.items, tick.slot_base
+    # An idle dog can curl up on a free cushion without changing its activity.
+    if (
+        member.kind in BALL_FETCHERS
+        and activity in ("rest", "play", "groom")
+        and (slot_base + sum(ord(ch) for ch in member.id)) % 5 == 0
+        and target_item is None
+        and seat_index is None
+        and not (who.pinned or who.reaction or coping or who.climate_axis)
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+    ):
+        cushion = next(
+            (
+                item
+                for item in room_items
+                if item.kind == "dog_cushion" and not seats.full(item, member.id)
+            ),
+            None,
+        )
+        if cushion is not None:
+            return Proposal("cushion", activity, who.room_id, cushion.id)
+    return None

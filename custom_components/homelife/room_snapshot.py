@@ -705,7 +705,6 @@ def _pair_friends(awake):
                 break
 
 
-IDLE_PET = ("play", "rest", "groom")
 # Seconds until a meal below which nobody lies down for a nap.
 NAP_WORTH = 900
 
@@ -732,10 +731,10 @@ def _pet_play_candidate(member, activity, furniture_kind, cat_phase) -> bool:
         return True
     if furniture_kind is not None and furniture_kind not in RUG_KINDS:
         return False
-    if pet_care.pair_step(member.kind, cat_phase) and activity in IDLE_PET:
+    if pet_care.pair_step(member.kind, cat_phase) and activity in pet_rule.IDLE_PET:
         return True
     if member.kind == "cat":
-        return cat_phase in (2, 3, 10, 18) and activity in IDLE_PET
+        return cat_phase in (2, 3, 10, 18) and activity in pet_rule.IDLE_PET
     return member.kind.startswith("person_") and activity in ("play", "rest", "sweep")
 
 
@@ -1484,7 +1483,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         airing = tick.airing
         lid_day = tick.lid_day
 
-        feeding = tick.feeding
         notices = tick.notices
 
         def base_room(res) -> tuple[str, bool]:
@@ -2562,45 +2560,28 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     ball_role = target_item, offer.step, offer.record
             if decision:
                 decision.choice("ball_target", activity, target_item)
-            # Pet supplies, for a pet with nothing else to do. Only what it does on the
-            # floor or a rug is replaced, and the activity stays what it was.
-            care_step = None
-            care_seat = None
-            # The stretch after a sleep in a pet bed comes first.
-            woke = (
-                sleep_places.sleeping_run(member) if member.kind in PET_KINDS else None
+            care = pet_rule.care(
+                tick,
+                pet_who,
+                seats,
+                leisure_pick=leisure_pick,
+                activity=activity,
+                target_item=target_item,
+                tree_turn=tree_turn,
+                cat_prop_step=cat_prop_step,
+                ball_role=ball_role,
+                coping=coping,
+                sleep_places=sleep_places,
+                busy_litter_boxes=self._busy_litter_boxes,
+                cat_phase=cat_phase,
             )
-            if (
-                member.kind in PET_KINDS
-                and not (woke and woke["last"] == slot_base - 1)
-                and leisure_pick
-                and activity in IDLE_PET
-                and (target_item is None or target_item.kind in RUG_KINDS)
-                and tree_turn is None
-                and cat_prop_step is None
-                and ball_role is None
-                and not (pinned or reaction or coping or climate_axis)
-                and not (urgent_sleep or urgent_food or urgent_fun)
-            ):
-                busy_boxes = self._busy_litter_boxes(room_items)
-                offers = [pet_care.solo_step(member.kind, cat_phase)]
-                if feeding:
-                    offers.insert(0, (pet_care.PET_FEEDER, feeding))
-                for kind, step in filter(None, offers):
-                    supply = next(
-                        (
-                            item
-                            for item in room_items
-                            if item.kind == kind
-                            and item.id not in busy_boxes
-                            and not seats.full(item, member.id)
-                        ),
-                        None,
-                    )
-                    if supply is not None:
-                        target_item, care_step = supply, step
-                        care_seat = seats.take(supply, member.id)
-                        break
+            care_step = care_seat = None
+            if care:
+                target_item, care_step = (
+                    self.apartment.furniture[care.target_id],
+                    care.step,
+                )
+                care_seat = seats.take(target_item, member.id)
             if decision:
                 decision.choice("pet_care", activity, target_item)
             day_turn = (local_day, slot_base // 2)
@@ -3090,28 +3071,18 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     seat_index = seats.take(target_item, member.id)
             if decision:
                 decision.choice("reservation", activity, target_item)
-            # An idle dog can curl up on a free cushion without changing its activity.
-            if (
-                member.kind in pet_rule.BALL_FETCHERS
-                and activity in ("rest", "play", "groom")
-                and (slot_base + sum(ord(ch) for ch in member.id)) % 5 == 0
-                and target_item is None
-                and seat_index is None
-                and not (pinned or reaction or coping or climate_axis)
-                and not (urgent_sleep or urgent_food or urgent_fun)
-            ):
-                cushion = next(
-                    (
-                        item
-                        for item in room_items
-                        if item.kind == "dog_cushion"
-                        and not seats.full(item, member.id)
-                    ),
-                    None,
-                )
-                if cushion is not None:
-                    target_item = cushion
-                    seat_index = seats.take(cushion, member.id)
+            cushion = pet_rule.cushion(
+                tick,
+                replace(who, room_id=current_room_id, items=room_items),
+                seats,
+                activity=activity,
+                target_item=target_item,
+                seat_index=seat_index,
+                coping=coping,
+            )
+            if cushion:
+                target_item = self.apartment.furniture[cushion.target_id]
+                seat_index = seats.take(target_item, member.id)
             pet_bed_step = None
             if member.kind in PET_KINDS:
                 pet = sleep_rule.pet_bed(
