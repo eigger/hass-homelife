@@ -71,6 +71,7 @@ class Tick:
     purifier_rooms: frozenset[str]
     humidifier_roles: Mapping[str, str]
     space_ids: Any
+    chore_log: Any
     real_pots: Any
     bowl_items: Mapping[str, Any]
     pet_beds: Mapping[str, Any]
@@ -301,6 +302,7 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
         ),
         humidifier_roles=humidifier_roles,
         space_ids=space_ids,
+        chore_log=home._chore_log,
         real_pots=real_pots,
         bowl_items=of_kind("pet_bowl"),
         pet_beds=of_kind(PET_BED),

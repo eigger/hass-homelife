@@ -8,7 +8,7 @@ from ...apartment import BOWL_FULL
 from ...const import PET_KINDS
 from ..checks import sipping
 from ..commit import bowl_entry
-from ..const import BOWL_LOW
+from ..const import BOWL_LOW, REFILL_BOWL
 from ..proposal import Proposal, SeatsView, Who
 from ..tick import Tick
 
@@ -144,7 +144,6 @@ def coffee(tick: Tick, who: Who, seats: SeatsView) -> Proposal:
 # that always has a whole meal in it. A day of meals takes about as much as before.
 BOWL_BITE = 10
 EAT_BOWL = "eat_bowl"
-REFILL_BOWL = "refill_bowl"
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,17 +170,6 @@ class Bowls:
         return (
             self.levels[bowl.id] <= BOWL_LOW or self.logged(bowl.id)["refiller"] == who
         )
-
-
-def refill_job(free, slot, bowls, who):
-    refill = {
-        i.id for i in free if i.kind == "pet_bowl" and bowls.bowl_wants_food(i, who)
-    }
-    if slot // 2 % 2 == 0:
-        for item in free:
-            if item.id in refill:
-                return REFILL_BOWL, item
-    return None
 
 
 def refill(who: Who, seats: SeatsView, target_item) -> Proposal:

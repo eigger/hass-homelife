@@ -136,3 +136,14 @@ CHORE_ACTIVITIES = CHORE_ACTIVITIES | NOTICE_PERSON_ACTIVITIES
 VIRTUAL_MAIL_WINDOW = (9 * 60, 120, 10)
 VIRTUAL_CALENDAR_WINDOW = (7 * 60, 120, 5)
 VIRTUAL_PANEL_WINDOWS = ((7 * 60 + 30, 120, 5), (18 * 60 + 30, 180, 5))
+
+REFILL_BOWL = "refill_bowl"
+CHORES = {
+    "plant": "water_plant",
+    "washer": "laundry",
+    "dryer": "fold_laundry",
+    "dishwasher": "load_dishwasher",
+    "kitchen_counter": "wash_dishes",
+    "bathtub": "bathe",
+    "shower_booth": "bathe",
+}

@@ -4,13 +4,13 @@ from datetime import datetime
 
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import room_snapshot
 from custom_components.homelife.apartment import (
     Apartment,
     Furniture,
     ResidentMember,
     Space,
 )
+from custom_components.homelife.planner.rules import chores as chore_rule
 from custom_components.homelife.room import RoomRuntime
 
 from .helpers import evaluate
@@ -206,7 +206,7 @@ def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch
     runtime.apartment.furniture[tub.id] = tub
     booth = runtime.apartment.furniture["shower_booth0"]
     monkeypatch.setattr(
-        room_snapshot,
+        chore_rule,
         "_chore_options",
         lambda *args, **kwargs: (("bathe", booth), [], []),
     )
@@ -238,7 +238,7 @@ def test_completed_day_survives_booth_replacement(hass, monkeypatch):
     replacement = Furniture("replacement", "bath", "shower_booth", 30, 40)
     runtime.apartment.furniture[replacement.id] = replacement
     monkeypatch.setattr(
-        room_snapshot,
+        chore_rule,
         "_chore_options",
         lambda *args, **kwargs: (("bathe", replacement), [], []),
     )
