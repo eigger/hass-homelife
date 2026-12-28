@@ -982,6 +982,40 @@ export function createMaterialKit(maxAnisotropy = 4) {
     ...fallbackPrints.map((fb, idx) => [fb, () => prints[idx]]),
   ]);
   let detailEnabled = true;
+  const microVarUniform = { value: 1.0 };
+
+  function attachWorldVariation(mat, macroAmp, roughAmp, tag) {
+    if (!mat?.isMeshStandardMaterial) return;
+    const prevCompile = mat.onBeforeCompile;
+    const key = `homelife-mvar|${tag}`;
+    const mAmp = Number(macroAmp).toFixed(4);
+    const fAmp = (Number(macroAmp) * 0.36).toFixed(4);
+    const rAmp = Number(roughAmp).toFixed(4);
+    const rfAmp = (Number(roughAmp) * 0.4).toFixed(4);
+    mat.onBeforeCompile = (shader, renderer) => {
+      prevCompile?.call(mat, shader, renderer);
+      shader.uniforms.uMicroVar = microVarUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", "varying vec3 vMvWorld;\nvoid main() {")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvMvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "uniform float uMicroVar;\nvarying vec3 vMvWorld;\nvoid main() {")
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+           float mvMacro = sin(vMvWorld.x * 1.9 + sin(vMvWorld.z * 1.6)) * cos(vMvWorld.z * 2.1 + vMvWorld.y * 1.4);
+           float mvFine = sin(vMvWorld.x * 34.0 + vMvWorld.y * 28.0) * cos(vMvWorld.z * 31.0);
+           diffuseColor.rgb *= (1.0 + (mvMacro * ${mAmp} + mvFine * ${fAmp}) * uMicroVar);`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+           roughnessFactor = clamp(roughnessFactor + (mvMacro * ${rAmp} + mvFine * ${rfAmp}) * uMicroVar, 0.05, 0.98);`,
+        );
+    };
+    mat.customProgramCacheKey = () => key;
+    mat.needsUpdate = true;
+  }
 
   const matOakFloor = new THREE.MeshStandardMaterial({
     map: fallbackOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, roughness: 0.88, metalness: 0.01,
@@ -1082,10 +1116,15 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   function setDetailMapsEnabled(enabled) {
     detailEnabled = Boolean(enabled);
+    microVarUniform.value = detailEnabled ? 1.0 : 0.0;
     matPlaster.vertexColors = detailEnabled;
     for (const binding of detailBindings) {
       applyBinding(binding);
     }
+  }
+
+  function setVariationStrength(strength) {
+    microVarUniform.value = detailEnabled ? Math.max(0, Math.min(1.5, Number(strength) || 0)) : 0.0;
   }
 
   function applyLoadedAlbedos() {
@@ -1379,6 +1418,13 @@ export function createMaterialKit(maxAnisotropy = 4) {
     });
   }
 
+  attachWorldVariation(matPlaster, 0.024, 0.036, "plaster");
+  attachWorldVariation(matOakFloor, 0.022, 0.042, "oak");
+  attachWorldVariation(matLivingFloor, 0.022, 0.042, "oak");
+  attachWorldVariation(matHallFloor, 0.022, 0.042, "oak");
+  attachWorldVariation(matWoodLight, 0.020, 0.035, "wood");
+  attachWorldVariation(matWoodMid, 0.020, 0.035, "wood");
+
   applyAnisotropy(maxAnisotropy);
 
   const materials = [
@@ -1435,6 +1481,8 @@ export function createMaterialKit(maxAnisotropy = 4) {
     matMetalDark, matStainless, matSnow, matGlass,
     applyAnisotropy,
     setDetailMapsEnabled,
+    setVariationStrength,
+    attachWorldVariation,
     syncDynamicMaterial,
     loadSurfaceAssets,
     loadSpriteAndDecalAssets,

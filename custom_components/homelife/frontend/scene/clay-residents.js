@@ -56,8 +56,20 @@ function material(key, make, ctx) {
   ctx?.sharedMaterials?.add(mat);
   return mat;
 }
-// Matte clay with a soft rim light that lifts the silhouette off the floor.
+// Matte clay with a soft rim light and lightweight subsurface warmth that lifts the silhouette.
 // Optional weave > 0 adds a bind-pose fabric micro-grain and matte roughness to clothing zones.
+const CLAY_SSS_UNIFORMS = {
+  uSssDir: { value: new THREE.Vector3(-0.5, 0.7, 0.4).normalize() },
+  uSssStrength: { value: 1.0 },
+};
+
+export function setClaySssLight(direction, strength = 1.0) {
+  if (direction && direction.lengthSq?.() > 1e-6) {
+    CLAY_SSS_UNIFORMS.uSssDir.value.copy(direction).normalize();
+  }
+  CLAY_SSS_UNIFORMS.uSssStrength.value = Math.max(0, Math.min(1.5, Number(strength) || 0));
+}
+
 function clay(ctx, roughness = 0.64, rim = 0.12, weave = 0) {
   return material(`clay|${roughness}|${rim}|${weave}`, () => {
     const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness, metalness: 0 });
@@ -65,11 +77,13 @@ function clay(ctx, roughness = 0.64, rim = 0.12, weave = 0) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRim = { value: rimValue };
       shader.uniforms.uWeave = { value: weave };
+      shader.uniforms.uSssDir = CLAY_SSS_UNIFORMS.uSssDir;
+      shader.uniforms.uSssStrength = CLAY_SSS_UNIFORMS.uSssStrength;
       shader.vertexShader = shader.vertexShader
         .replace("void main() {", "varying vec3 vClayPos;\nvoid main() {")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvClayPos = position;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("void main() {", "uniform vec2 uRim;\nuniform float uWeave;\nvarying vec3 vClayPos;\nvoid main() {")
+        .replace("void main() {", "uniform vec2 uRim;\nuniform float uWeave;\nuniform vec3 uSssDir;\nuniform float uSssStrength;\nvarying vec3 vClayPos;\nvoid main() {")
         .replace("#include <color_fragment>", `#include <color_fragment>
         float clayClothMask = 0.0;
         float clayGrain = 0.0;
@@ -101,7 +115,13 @@ function clay(ctx, roughness = 0.64, rim = 0.12, weave = 0) {
           }
         }`)
         .replace("#include <opaque_fragment>", `{
-          float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), uRim.y);
+          vec3 clayV = normalize(vViewPosition);
+          float rimF = pow(1.0 - clamp(dot(normal, clayV), 0.0, 1.0), uRim.y);
+          vec3 clayL = normalize((viewMatrix * vec4(uSssDir, 0.0)).xyz);
+          float wrapSss = clamp(dot(normal, clayL) * -0.5 + 0.5, 0.0, 1.0);
+          float edgeSss = pow(1.0 - clamp(dot(normal, clayV), 0.0, 1.0), 2.1);
+          vec3 sssTint = mix(vec3(1.0, 0.64, 0.46), vec3(1.0, 0.90, 0.80), diffuseColor.rgb);
+          outgoingLight += diffuseColor.rgb * sssTint * edgeSss * (0.22 + 0.28 * wrapSss) * uSssStrength;
           outgoingLight += vec3(1.0, 0.965, 0.92) * rimF * uRim.x * (0.35 + 0.65 * diffuseColor.rgb);
         }
         #include <opaque_fragment>`);

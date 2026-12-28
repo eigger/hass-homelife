@@ -184,6 +184,8 @@ export class SceneRoomMethods {
         material.userData.fallbackColor = color;
         this.kit.syncDynamicMaterial?.(material);
       }
+      // Material.clone() in Three.js r170 does not copy onBeforeCompile hooks.
+      this.kit.attachWorldVariation?.(material, 0.024, 0.036, "plaster");
       this.finishMaterials.push(material);
       this.sharedMaterials.add(material);
       return [space.id, material];
@@ -358,7 +360,7 @@ export class SceneRoomMethods {
           this.cutawayWalls.push(wall);
           wallCells.set(cellKey, wall);
           if (!shared && height === WALL_H && length >= 1) {
-            decorationSites.push({ wall, room: sp, sign: interiorSign });
+            decorationSites.push({ wall, room: sp, sign: interiorSign, length });
           }
         }
       };

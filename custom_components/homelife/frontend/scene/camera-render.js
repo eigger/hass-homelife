@@ -21,7 +21,10 @@ import { shadowRefreshDue } from "../render-policy.js";
 import { animatePaper } from "./paper.js";
 import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
-import { applyCharacterMotion, walkSag, idleBreath } from "../character-motion.js";
+import { applyCharacterMotion, walkSag, walkBounceScale, secondaryLag, idleBreath } from "../character-motion.js";
+import { setClaySssLight } from "./clay-residents.js";
+import { updateWind } from "./wind-shader.js";
+import { DioramaPostProcess } from "./post-process.js";
 import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
@@ -473,6 +476,8 @@ export class SceneCameraRenderMethods {
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig, info);
+        info._earLag = 0;
+        for (const ear of info.group.userData.rig?.ears ?? []) ear.rotation.x = 0;
         info.group.position.y = info.walk ? 0.02 : info.baseY;
         if (info.arrivalPose && !info.walk) {
           const { at } = info.arrivalPose;
@@ -519,7 +524,8 @@ export class SceneCameraRenderMethods {
           const beat = rig?.knees?.length ? -walkSag(rig, info.gaitPhase ?? 0, info.gaitStrength ?? 0) * info.baseScale
             : Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
           info.group.position.y = info.stepDown?.y ?? 0.02 + beat;
-          info.group.scale.setScalar(info.baseScale);
+          const bs = walkBounceScale(info.gaitPhase, info.gaitStrength ?? 0, animateMotion && !info.stepDown);
+          info.group.scale.set(info.baseScale * bs.sx, info.baseScale * bs.sy, info.baseScale * bs.sz);
         } else if (info.sleeping || curledAfterCircle) {
           info.group.position.y = info.baseY;
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
@@ -545,6 +551,14 @@ export class SceneCameraRenderMethods {
         }
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);
+        // Subtle damped secondary sway on pet ears during movement/idle without disturbing poses.
+        if (rig?.ears?.length && animateMotion) {
+          const targetEar = info.walk ? Math.sin(info.gaitPhase ?? 0) * 0.08 * (info.gaitStrength ?? 0) : 0;
+          info._earLag = secondaryLag(info._earLag ?? 0, targetEar, dt, 11);
+          for (const ear of rig.ears) {
+            ear.rotation.x = info._earLag;
+          }
+        }
         const greeting = this.viewerGreeting?.id === id;
         const resting = rig?.spine && (rig.remote || rig.book || rig.waking ||
           (rig.seat && info.activity === "sit") || info.activity === "computer" || info.activity === "wake_alarm");
@@ -728,8 +742,18 @@ export class SceneCameraRenderMethods {
       if (spine) contactShadow.position.set(pelvis.position.x, contactShadow.position.y, pelvis.position.z);
     }
     updateGlows(this);
+    setClaySssLight(this.dirLight?.position, this.quality === "low" ? 0 : this.quality === "high" ? 1 : 0.85);
+    updateWind(dt, animateMotion, this.quality);
     this.climate?.animate(now, animateMotion);
-    this.renderer.render(this.scene, this.camera);
+    let rendered = false;
+    if (this.quality === "high" && this.allowPostProcess) {
+      this.postProcess ??= new DioramaPostProcess(this.renderer);
+      rendered = this.postProcess.render(this, {
+        tiltShift: Boolean(this.tiltShift && !this.editMode),
+        aoScale: this.resolution?.postScale ?? 0.75,
+      });
+    }
+    if (!rendered) this.renderer.render(this.scene, this.camera);
     drawOutline(this);
   }
 
@@ -739,6 +763,8 @@ export class SceneCameraRenderMethods {
     this._disposed = true;
     this.outlineMask?.dispose();
     this.outlineBox?.dispose();
+    this.postProcess?.dispose();
+    this.postProcess = null;
     this._lastRoom = null;
     this.setClimate?.(null);
     if (this.dirLight?.shadow?.map) {
@@ -755,6 +781,15 @@ export class SceneCameraRenderMethods {
     disposeObjectTree(this.weatherFxGroup, this.sharedMaterials, this.sharedGeometries);
     this.studioGround?.geometry?.dispose();
     this.studioGround?.material?.dispose();
+    for (const mat of this._pottedLeafMats?.values() ?? []) {
+      this.sharedMaterials.delete(mat);
+      mat.dispose();
+    }
+    this._pottedLeafMats?.clear();
+    if (this.bounceLights) {
+      for (const light of Object.values(this.bounceLights)) light.dispose?.();
+      this.bounceLights = null;
+    }
     if (this.skyTextures) {
       for (const tex of this.skyTextures.values()) tex.dispose();
       this.skyTextures.clear();

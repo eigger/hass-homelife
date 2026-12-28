@@ -12,6 +12,8 @@ import { SceneRoomMethods } from "./scene/room.js";
 import { SceneInteractionMethods } from "./scene/interaction.js";
 import { SceneCameraRenderMethods } from "./scene/camera-render.js";
 import { SceneClimateMethods } from "./scene/climate-rugs.js";
+import { setClaySssLight } from "./scene/clay-residents.js";
+import { installPcssShadow } from "./scene/pcss-shadow.js";
 import { installMixin } from "./class-mixin.js";
 export { weatherScene } from "./scene/environment.js";
 
@@ -21,10 +23,14 @@ const SHADOW_SIZES = { low: 1024, balanced: 1024, high: 2048 };
 const ANISOTROPY_LEVELS = { low: 1, balanced: 4, high: 8 };
 
 export class Diorama3DRenderer {
-  constructor(canvas) {
+  constructor(canvas, options = {}) {
+    installPcssShadow();
     this.canvas = canvas;
     this.autoCutaway = true;
     this.quality = "balanced";
+    this.allowPostProcess = options.allowPostProcess !== false;
+    this.tiltShift = false;
+    this.postProcess = null;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
@@ -73,6 +79,17 @@ export class Diorama3DRenderer {
       this.scene.add(light);
       this.pointLightPool.push(light);
     }
+
+    // Soft non-shadow-casting indirect bounce fill lights (warm floor/wall bounce + sky fill)
+    this.bounceLights = {
+      warmA: new THREE.PointLight("#ffd7a8", 0, 5.8, 1.45),
+      warmB: new THREE.PointLight("#ffebd2", 0, 4.8, 1.5),
+      skyFill: new THREE.PointLight("#cfe4ff", 0, 6.4, 1.35),
+    };
+    this.bounceLights.warmA.position.set(-1.1, 0.62, 0.05);
+    this.bounceLights.warmB.position.set(1.6, 0.68, 0.05);
+    this.bounceLights.skyFill.position.set(-2.2, 1.72, -1.5);
+    this.scene.add(this.bounceLights.warmA, this.bounceLights.warmB, this.bounceLights.skyFill);
 
     this.studioGround = new THREE.Mesh(
       new THREE.PlaneGeometry(46, 46),
@@ -387,8 +404,14 @@ export class Diorama3DRenderer {
   rebuildEnvironment() {
     this.outlineMask?.dispose();
     this.outlineMask = null;
+    this.postProcess?.dispose();
+    this.postProcess = null;
     this._buildStudioEnvironment();
     this.setWeather(this.weather);
+  }
+
+  setTiltShift(enabled) {
+    this.tiltShift = Boolean(enabled);
   }
 
   _assignPracticalLightPool() {
@@ -413,6 +436,7 @@ export class Diorama3DRenderer {
       light.decay = req.decay ?? 1.4;
       light.intensity = req.baseIntensity * (this._practicalScale ?? 1);
     }
+    this._updateBounceLights?.();
   }
 
   setQuality(quality, room) {
@@ -420,9 +444,22 @@ export class Diorama3DRenderer {
     this.quality = ["low", "balanced", "high"].includes(quality) ? quality : "balanced";
     const ratio = { low: 1, balanced: 1.5, high: 2 }[this.quality];
     const maxRatio = Math.min(window.devicePixelRatio || 1, ratio);
-    this.resolution = this.quality === "balanced" && maxRatio > 1 ? new BalancedResolution(maxRatio) : null;
+    this.resolution = this.quality === "high" && (this.allowPostProcess || maxRatio > 1)
+      ? new BalancedResolution(maxRatio, {
+        minRatio: 1,
+        postScale: this.allowPostProcess ? 0.75 : 1,
+        minPostScale: this.allowPostProcess ? 0.5 : 1,
+      })
+      : this.quality === "balanced" && maxRatio > 1
+        ? new BalancedResolution(maxRatio)
+        : null;
     this.renderer.setPixelRatio(maxRatio);
     this.renderer.shadowMap.enabled = this.quality !== "low";
+    this.dirLight.shadow.radius = this.quality === "high" ? 3.5 : 1.0;
+    if (this.quality !== "high" || !this.allowPostProcess) {
+      this.postProcess?.dispose();
+      this.postProcess = null;
+    }
     if (this.studioGround) this.studioGround.visible = this.quality !== "low";
     const shadowSize = SHADOW_SIZES[this.quality] ?? 1024;
     if (this.dirLight.shadow.mapSize.x !== shadowSize) {
@@ -438,9 +475,12 @@ export class Diorama3DRenderer {
     this.kit.applyAnisotropy?.(aniso);
     this.assets?.applyAnisotropy?.(aniso);
     this.kit.setDetailMapsEnabled?.(this.quality !== "low");
+    this.kit.setVariationStrength?.(this.quality === "low" ? 0 : this.quality === "high" ? 1 : 0.75);
+    setClaySssLight(this.dirLight?.position, this.quality === "low" ? 0 : this.quality === "high" ? 1 : 0.85);
     this._syncPbrMaterials();
     this._syncActiveEnvironment();
     if (this.rainSystem) this.setWeather(this.weather);
+    this._updateBounceLights?.();
     // Geometry is chosen at build time. Reuse the current snapshot so a
     // quality change cannot restore residents from an older layout update.
     if (wasLow !== (this.quality === "low") && room?.apartment?.spaces?.length) {

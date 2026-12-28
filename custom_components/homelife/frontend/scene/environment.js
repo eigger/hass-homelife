@@ -840,6 +840,7 @@ export class SceneEnvironmentMethods {
     this._assignPracticalLightPool?.();
 
     this.windowLight = lightVec;
+    this._updateBounceLights();
     for (const sb of this.sunbeams) {
       sb.opacity = !isNightSky && this.weather?.sky === "day" && sun.altitudeDeg > 0 ? 0.24 * (0.4 + 0.6 * tw.daylight) : 0.0;
     }
@@ -909,6 +910,57 @@ export class SceneEnvironmentMethods {
       }
       lineAttr.needsUpdate = true;
       this.constellationLines.geometry.setDrawRange(0, lineVertCount);
+    }
+  }
+
+  _updateBounceLights() {
+    const bl = this.bounceLights;
+    if (!bl) return;
+    if (this.quality === "low") {
+      bl.warmA.intensity = 0;
+      bl.warmB.intensity = 0;
+      bl.skyFill.intensity = 0;
+      return;
+    }
+    const qScale = this.quality === "high" ? 1.0 : 0.7;
+    const hw = Math.max(1.2, (this.bounds?.width ?? 6) * 0.24);
+    const cz = this.bounds?.baseZ ?? -0.1;
+    bl.warmA.position.set(-hw * 0.7, 0.62, cz);
+    bl.warmB.position.set(hw * 0.85, 0.68, cz);
+    bl.skyFill.position.set(-hw * 1.35, 1.72, cz - 1.3);
+
+    const sky = this.weather?.sky ?? "neutral";
+    const isNight = Boolean(this._isNightEnv);
+    const anyPracticalOn = (this.practicalRequests ?? []).some((req) => req.active && req.baseIntensity > 0);
+    if (isNight) {
+      bl.warmA.color.set("#ffbe78");
+      bl.warmB.color.set("#ffd09c");
+      bl.skyFill.color.set("#88a8e0");
+      bl.warmA.intensity = (anyPracticalOn ? 0.68 : 0.08) * qScale;
+      bl.warmB.intensity = (anyPracticalOn ? 0.48 : 0.06) * qScale;
+      bl.skyFill.intensity = 0.26 * qScale;
+    } else if (sky === "day") {
+      bl.warmA.color.set("#ffd7a8");
+      bl.warmB.color.set("#ffebd2");
+      bl.skyFill.color.set("#cfe4ff");
+      bl.warmA.intensity = 0.56 * qScale;
+      bl.warmB.intensity = 0.36 * qScale;
+      bl.skyFill.intensity = 0.34 * qScale;
+    } else if (["rain", "fog", "snow"].includes(sky)) {
+      const cool = sky === "snow" ? "#edf4fb" : "#d0dce8";
+      bl.warmA.color.set(cool);
+      bl.warmB.color.set(cool);
+      bl.skyFill.color.set("#bfd2e6");
+      bl.warmA.intensity = (anyPracticalOn ? 0.34 : 0.22) * qScale;
+      bl.warmB.intensity = (anyPracticalOn ? 0.26 : 0.16) * qScale;
+      bl.skyFill.intensity = 0.24 * qScale;
+    } else {
+      bl.warmA.color.set("#f2e0c8");
+      bl.warmB.color.set("#e9e0d4");
+      bl.skyFill.color.set("#d4e2f0");
+      bl.warmA.intensity = 0.32 * qScale;
+      bl.warmB.intensity = 0.24 * qScale;
+      bl.skyFill.intensity = 0.24 * qScale;
     }
   }
 
