@@ -247,7 +247,7 @@ async def test_play_raises_awake_resident_fun(
     hass, entry, hass_ws_client, monkeypatch, freezer
 ):
     """Playing adds fun and bond for an awake resident."""
-    from custom_components.homelife import room_snapshot as room_module
+    from custom_components.homelife.planner import round as room_module
 
     client = await hass_ws_client()
     added = await _command(

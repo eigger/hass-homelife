@@ -53,7 +53,7 @@ def _house(hass, monkeypatch, furniture, residents):
     _readings(monkeypatch, runtime, {})
     visit = {"room": "home"}
     monkeypatch.setattr(
-        "custom_components.homelife.room_snapshot.resident_room",
+        "custom_components.homelife.planner.round.resident_room",
         lambda member, space_ids, now: visit["room"],
     )
     return runtime, visit
@@ -889,7 +889,7 @@ def test_an_event_takes_somebody_from_a_chore_which_stays_undone(
 ):
     runtime = _kitchen(hass, monkeypatch, "a", "b")
     monkeypatch.setattr(
-        "custom_components.homelife.room_snapshot.resident_room",
+        "custom_components.homelife.planner.round.resident_room",
         lambda member, space_ids, now: a_visits if member.id == "a" else b_is_in,
     )
     runtime.apartment.furniture["g"] = Furniture("g", mat, "gift_boxes", 20, 20)
