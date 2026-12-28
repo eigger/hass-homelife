@@ -990,6 +990,43 @@ async def test_simulation_cleanup(api, scenario, action, monkeypatch, freezer, h
     await _read(api, "simulate", **(scenario | {"clone_id": replacement}))
 
 
+async def test_yard_tools(api, entry, hass, freezer):
+    freezer.move_to("2026-01-05 12:00:00")
+    room = entry.runtime_data
+    yard_id = room.apartment.add_space("home", "yard", "south")
+    seat = room.apartment.add_furniture(yard_id, "chair", 50, 50)
+    now = dt_util.utcnow().timestamp()
+    room.yard_history = [
+        {
+            "resident_id": "mori",
+            "room_id": yard_id,
+            "at": now - age,
+            "activities": ["sweep", "sit"],
+        }
+        for age in (86401, 86400, 60)
+    ]
+    _tick(room)
+    with _block_updates(hass, entry):
+        world = (await _read(api, "get_world", room_id=yard_id))["data"]
+        assert any(item["id"] == seat.id for item in world["items"])
+        summary = (await _read(api, "get_daily_summary", resident_id="mori"))["data"]
+        assert summary["yard_visits"] == 2
+        assert summary["yard_activities"] == {"sweep": 2, "sit": 2}
+        args = {
+            "resident_id": "mori",
+            "source": "yard",
+            "since": "2026-01-04T12:00:00Z",
+            "limit": 1,
+        }
+        first = (await _read(api, "get_memories", **args))["data"]
+        second = (
+            await _read(api, "get_memories", **args, cursor=first["next_cursor"])
+        )["data"]
+        assert first["items"][0]["activities"] == ["sweep", "sit"]
+        assert second["items"][0]["at"] != first["items"][0]["at"]
+        assert second["next_cursor"] is None
+
+
 async def test_daily_summary(api, entry, hass, freezer):
     freezer.move_to("2026-01-05 12:00:00")
     room = entry.runtime_data

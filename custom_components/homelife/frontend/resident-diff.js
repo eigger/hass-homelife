@@ -1,5 +1,7 @@
 export function residentOutfit(member) {
   if (!member.kind?.startsWith("person_")) return null;
+  if (member.in_yard && member.activity === "play" && member.yard_step === "rain_walk") return "raincoat";
+  if (member.in_yard && member.activity === "play" && /^snow_(throw|dodge)$/.test(member.yard_step ?? "")) return "coat";
   // For the whole holiday or first birthday, also on a cold day.
   if (/^(seollal|chuseok|holiday|yut|dol)_/.test(member.shared_step ?? "")) return "hanbok";
   if (/^snow_/.test(member.shared_step ?? "")) return "coat";
@@ -20,7 +22,7 @@ export function idleStep(member) {
 // Compare only fields that affect the 3D character; needs and names belong to the HUD.
 export function residentVisual(member) {
   return {
-    pose: JSON.stringify([member.kind, member.color, residentOutfit(member), member.activity, member.activity === "create" && [member.project?.goal?.kind, member.project?.goal?.stage], member.furniture_kind, member.computer_mode ?? null, member.coffee_stage ?? null, member.mirror_step ?? null, member.wash_step ?? null, member.shower_step ?? null, member.toilet_step ?? null, member.pet_bed_step ?? null, member.cat_tree_step ?? null, member.cat_prop_step ?? null, member.pet_care_step ?? null, member.exercise_step ?? null, member.household_step ?? null, member.music?.step ?? null, member.music?.level ?? null, member.listening_to ?? null, member.meal_kind ?? null, member.shared_step ?? null, member.shared_id ?? null, member.tv_id ?? null, member.dance_peer_id ?? null, member.pet_step ?? null, member.pet_partner_id ?? null, member.ball_step ?? null, member.calendar_step ?? null, idleStep(member), member.coping?.kind === "blanket", Boolean(member.sun_spot)]),
+    pose: JSON.stringify([member.kind, member.color, residentOutfit(member), member.activity, Boolean(member.in_yard), member.in_yard && member.yard_step, member.in_yard && member.yard_peer_id, member.activity === "create" && [member.project?.goal?.kind, member.project?.goal?.stage], member.furniture_kind, member.computer_mode ?? null, member.coffee_stage ?? null, member.mirror_step ?? null, member.wash_step ?? null, member.shower_step ?? null, member.toilet_step ?? null, member.pet_bed_step ?? null, member.cat_tree_step ?? null, member.cat_prop_step ?? null, member.pet_care_step ?? null, member.exercise_step ?? null, member.household_step ?? null, member.music?.step ?? null, member.music?.level ?? null, member.listening_to ?? null, member.meal_kind ?? null, member.shared_step ?? null, member.shared_id ?? null, member.tv_id ?? null, member.dance_peer_id ?? null, member.pet_step ?? null, member.pet_partner_id ?? null, member.ball_step ?? null, member.calendar_step ?? null, idleStep(member), member.coping?.kind === "blanket", Boolean(member.sun_spot)]),
     location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id, member.seat_index ?? null, member.opening_id ?? null, member.sun_spot?.yaw ?? null]),
   };
 }

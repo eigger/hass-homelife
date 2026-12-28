@@ -586,12 +586,14 @@ class RoomRuntime(
             self.apartment, self.events, plans, self._plan[1], now, turn.offered
         )
         self._update_requests(now)
+        yard_views = self._yard_views(now)
+        yard_changed = self._record_yard_visits(yard_views, now)
         if self.diagnostics_enabled:
             self.proposal = None
             self.debug_clones.prune(when)
             try:
                 self.observation = (
-                    observe(self, now, plans + self._yard_views(now), decisions)
+                    observe(self, now, plans + yard_views, decisions)
                     if decisions is not None
                     else None
                 )
@@ -603,7 +605,8 @@ class RoomRuntime(
             self.request_forecast_check(now)
         self._schedule_and_publish(now)
         if (
-            previous_talk != self.conversations.dump()
+            yard_changed
+            or previous_talk != self.conversations.dump()
             or before != self.events.dump()
             or any(
                 previous_needs.get(member.id) is None

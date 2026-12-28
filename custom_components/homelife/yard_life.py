@@ -428,6 +428,7 @@ class YardLifeMixin:
         self._stop_yard_garden(member.id, now)
         # A builder of a snowman may be the one: what they were at is counted first.
         self._settle_snow(member.id)
+        visit.pop("weather", None)
         visit["until"] = slot + 1
         self._lift_lid(jar.id, slot, day, member.id, jangdok.COVER)
         self._give_yard_chore(member, visit, jar.id, slot, (jangdok.COVER,))
@@ -619,7 +620,8 @@ class YardLifeMixin:
                 who
                 for who in guests
                 # Whoever only sweeps leaves off for the cat.
-                if (self._yard_visits[who].get("task") or {}).get("name", SWEEP)
+                if not self._yard_visits[who].get("weather")
+                and (self._yard_visits[who].get("task") or {}).get("name", SWEEP)
                 == SWEEP
                 and not (stray and who in stray["who"])
             ),

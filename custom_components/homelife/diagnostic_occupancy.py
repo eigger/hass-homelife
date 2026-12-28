@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from .const import SNOW_TASK
 from .planner.const import WAKE_ALARM
 from .planner.seats import SEAT_COUNTS
 
@@ -106,7 +107,9 @@ def inspect_occupancy(views):
                 "occupants": [],
                 "reservations": [],
             }
-            for index in range(SEAT_COUNTS.get(item["kind"], 1))
+            for index in range(
+                2 if item["kind"] == SNOW_TASK else SEAT_COUNTS.get(item["kind"], 1)
+            )
         ]
 
     targets = {

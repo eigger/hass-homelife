@@ -138,6 +138,11 @@ solo("take_umbrella", "umbrella_stand", {}, HELPERS);
 solo("watch_stray", "curtain", {}, MAKERS);
 solo("vacuum", "vacuum_stand", {}, ANYONE);
 solo("sweep", null, {}, HELPERS);
+solo("rain_walk", null, { activity: "play", in_yard: true, yard_step: "rain_walk" }, PERSON, { room: "yard" });
+add("snow_throw", { room: "yard", also: ["snow_dodge"], actors: [
+  actor({ activity: "play", in_yard: true, yard_step: "snow_throw", yard_peer_id: "q", x: 34 }),
+  actor({ activity: "play", in_yard: true, yard_step: "snow_dodge", yard_peer_id: "p", x: 66 }),
+] });
 solo("sweep_yard", null, { activity: "sweep", in_yard: true }, MAKERS, { room: "yard" });
 solo("vacuum_help", "robot_vacuum");
 solo("laundry", "washer", {}, HELPERS);

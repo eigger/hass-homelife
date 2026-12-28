@@ -2,7 +2,7 @@
 // group in resident units, so chore-motion.js can place it from a hand socket. Contacts are points
 // in the piece's own frame. Robots and Mori keep the one-piece props in characters.js.
 import * as THREE from "../vendor/three.module.min.js";
-import { BRUSH_NECK, VACUUM_NECK, brushHandle, brushHead, vacuumHandle, vacuumHead } from "./floor-care.js";
+import { BRUSH_NECK, VACUUM_NECK, broomHead, brushHandle, brushHead, vacuumHandle, vacuumHead } from "./floor-care.js";
 import { addGuitar } from "./hobby.js";
 import { CRATE } from "./dish-motion.js";
 
@@ -111,7 +111,7 @@ export function addCrate(put) {
   for (let i = 0; i < 3; i++) put(cylinder(0.048, 0.036, 0.008, 18), "#f4efe6", x, y - 0.038 + i * 0.009, z);
 }
 
-export function addChoreParts(rig, prop, activity, tool = "vacuum") {
+export function addChoreParts(rig, prop, activity, tool = "vacuum", inYard = false) {
   const chore = CHORES[activity];
   if (!chore || !rig.spine) return false;
   prop.userData.chore = chore;
@@ -122,7 +122,7 @@ export function addChoreParts(rig, prop, activity, tool = "vacuum") {
     prop.userData.tool = tool;
     prop.userData.vacuum = vacuum;
     // Each put() adds to its own piece.
-    (vacuum ? vacuumHead : brushHead)(add("head", { neck: vacuum ? VACUUM_NECK : BRUSH_NECK }));
+    (vacuum ? vacuumHead : inYard ? broomHead : brushHead)(add("head", { neck: vacuum ? VACUUM_NECK : BRUSH_NECK }));
     (vacuum ? vacuumHandle : brushHandle)(add("handle", { low: 0.17, high: 0.225 }));
     // Where each hand is along the handle right now (it slides to stay in reach).
     prop.userData.parts.handle.userData.held = [0.225, 0.17];

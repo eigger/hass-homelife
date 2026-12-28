@@ -39,6 +39,7 @@ from .routine import advance_needs
 from .wall_mount import remount_fixtures
 from .welcome import Welcome
 from .world_events import WorldEvents
+from .yard import MAX_YARD_HISTORY
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.world"
@@ -124,6 +125,7 @@ class StorageMixin:
         # Which resident stands for which person, and what was seen since (family.py).
         self.family_links: dict[str, str] = {}
         self._presence: dict = {}
+        self.yard_history = []
         self.journal = []
         self.memories = []
         self._last_ball_plays = {}
@@ -263,6 +265,32 @@ class StorageMixin:
         self.conversations = Conversations.restore(
             saved.get("conversations"), apartment, now
         )
+        self.yard_history = []
+        for row in _dict_list(saved.get("yard_history"))[-MAX_YARD_HISTORY:]:
+            at = row.get("at")
+            actions = row.get("activities")
+            if (
+                type(at) in (int, float)
+                and 0 <= at <= now
+                and all(
+                    isinstance(row.get(k), str) and 0 < len(row[k]) <= 128
+                    for k in ("resident_id", "room_id")
+                )
+                and isinstance(actions, list)
+                and 0 < len(actions) <= 64
+                and all(
+                    isinstance(a, str) and a.isidentifier() and len(a) <= 128
+                    for a in actions
+                )
+            ):
+                self.yard_history.append(
+                    {
+                        "at": at,
+                        "resident_id": row["resident_id"],
+                        "room_id": row["room_id"],
+                        "activities": list(dict.fromkeys(actions)),
+                    }
+                )
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
@@ -374,6 +402,10 @@ class StorageMixin:
             "lamp_hidden": self.lamp_hidden,
             "events": self.events.dump(),
             "conversations": self.conversations.dump(),
+            "yard_history": [
+                {**row, "activities": list(row["activities"])}
+                for row in self.yard_history
+            ],
             "journal": list(self.journal),
             "memories": list(self.memories),
             "newsletters": self.newsletters.dump(),

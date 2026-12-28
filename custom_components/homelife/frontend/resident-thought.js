@@ -12,6 +12,7 @@ const sharedKey = ({ shared_step: step, furniture_kind: kind }) => `shared_${ste
 
 // The label for what a resident is doing: the way they cope, else the activity.
 export function residentActivityKey(member, renderer = null) {
+  if (member?.in_yard && member.yard_step) return `act_${member.yard_step}`;
   if (member?.activity === "toilet") {
     const actor = renderer?.residentGroups?.get(member.id);
     if (actor?.activity === "toilet_wait") return "act_toilet_wait";
@@ -190,6 +191,7 @@ export function residentThought(member) {
   if (reaction === "sleepy" || reaction === "reading") return reaction;
   if (["greet", "play", "pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(reaction)) return `interaction_${reaction}`;
   if (!member) return null;
+  if (member.in_yard && member.yard_step) return member.yard_step;
   // The backend decides how a resident feels and copes; nothing is derived from temperature here.
   if (member.coping?.kind) return `coping_${member.coping.kind}`;
   // On the bench they have cooled off as well as they could; the breeze is what they think of. So it is

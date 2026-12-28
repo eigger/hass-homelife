@@ -22,6 +22,7 @@ import { animatePaper } from "./paper.js";
 import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion, walkSag, walkBounceScale, secondaryLag, idleBreath } from "../character-motion.js";
+import { updateYardWeather } from "./yard-weather.js";
 import { setClaySssLight } from "./clay-residents.js";
 import { updateWind } from "./wind-shader.js";
 import { DioramaPostProcess } from "./post-process.js";
@@ -493,6 +494,7 @@ export class SceneCameraRenderMethods {
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, furniture: this._reachFurniture(info) });
+        if (info.yardPeer) updateYardWeather(info, this.residentGroups.get(info.yardPeer), 0, false);
         const snacking = applySnack(this, info, photoTime, false);
         if (applyPhotoPose(info, photoTime, false) || snacking) {
           if (this.viewerGreeting?.id === id) this.viewerGreeting = null;
@@ -569,6 +571,7 @@ export class SceneCameraRenderMethods {
         const sleeps = info.sleeping || curledAfterCircle;
         const posed = info.seatPose ? { ...info, ...info.seatPose } : { walk: info.walk, sitting: info.sitting, sleeping: sleeps };
         applyCharacterMotion(rig, { focused: pause, quiet: greeting, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(posed.walk), cleaning: info.walk?.cleaning, sitting: posed.sitting, sleeping: posed.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !((selected || info.held) && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+        if (info.yardPeer) updateYardWeather(info, this.residentGroups.get(info.yardPeer), t, true);
         if (info.activity === "pet_welcome" && !info.walk && !info.arrivalTurning) {
           info.group.rotation.y = info.finalRotation + rig.welcomeTurn;
         }

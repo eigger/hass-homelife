@@ -23,7 +23,7 @@ from custom_components.homelife import (
 from custom_components.homelife.apartment import Apartment, Furniture
 from custom_components.homelife.const import MOVEMENT_SECONDS, PET_KINDS, ROOM_ID
 from custom_components.homelife.diagnostic_clone import DebugClones
-from custom_components.homelife.diagnostic_world import observe
+from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.room import RoomRuntime
 
 WEATHER = "weather.home"
@@ -342,11 +342,72 @@ async def test_bad_or_unknown_weather_calls_everybody_in(hass, monkeypatch, stat
     assert not any(clock.run(yard.SETTLE_SECONDS))
 
 
-@pytest.mark.parametrize("degrees", [2, 33])
+@pytest.mark.parametrize("degrees", [-5.1, 30.1])
 async def test_cold_and_heat_keep_everybody_in(hass, monkeypatch, degrees):
     clock = Clock(hass, monkeypatch)
     hass.states.async_set(WEATHER, "sunny", {"temperature": degrees})
     assert not any(clock.run(3 * 3600))
+
+
+@pytest.mark.parametrize("degrees", [-5, -4.7, 2, 30])
+async def test_empty_yard_in_fair_weather(hass, monkeypatch, degrees):
+    clock = Clock(hass, monkeypatch)
+    del clock.home.furniture[clock.seat]
+    hass.states.async_set(WEATHER, "sunny", {"temperature": degrees})
+    assert any(clock.run(3600))
+    visits = clock.runtime.yard_history
+    assert any("sweep" in v["activities"] for v in visits)
+    assert any("fresh_air" in v["activities"] for v in visits)
+
+
+async def test_yard_diagnostics_and_history_survive_restart(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch)
+    runtime = clock.runtime
+    who = clock.until_out()
+    # Observing a visit repeatedly does not add another visit, even when its activity changes.
+    clock.run(2 * MOVEMENT_SECONDS)
+    runtime.snapshot(clock.now)
+    runtime.snapshot(clock.now)
+    sample = observe(runtime, clock.now, list(clock.plans().values()), {})
+    world = query(sample, "get_world", {"room_id": clock.out})["items"]
+    assert {r["id"] for r in world if r["type"] == "furniture"} == {clock.seat}
+    assert clock.seat not in {f.id for f in clock.home.floor_items()}
+    assert query(sample, "get_occupancy", {"furniture_id": clock.seat})["items"]
+    args = {"resident_id": who}
+    rows = query(sample, "get_memories", {**args, "source": "yard"})["items"]
+    assert len(rows) == 1 and rows[0]["room_id"] == clock.out
+    assert rows[0]["kind"] == "yard_visit"
+    summary = query(sample, "get_daily_summary", args)
+    assert summary["yard_visits"] == 1
+    assert summary["yard_activities"] == {a: 1 for a in rows[0]["activities"]}
+    saved = runtime._storage_data()
+    saved["yard_history"].extend([{}, {"at": "bad"}, None])
+    restored = RoomRuntime(hass)
+    restored._restore_world(saved, clock.now)
+    assert restored.yard_history == runtime.yard_history
+    assert not restored._yard_visits
+    later = observe(restored, clock.now + 86401, [], {})
+    assert query(later, "get_daily_summary", {})["yard_visits"] == 0
+    del saved["yard_history"]
+    restored._restore_world(saved, clock.now)
+    assert not restored.yard_history
+
+
+async def test_yard_history_is_bounded_and_does_not_mutate_saved_rows(
+    hass, monkeypatch
+):
+    clock = Clock(hass, monkeypatch)
+    runtime = clock.runtime
+    entry = {"id": "mori", "activity": "fresh_air"}
+    for i in range(yard.MAX_YARD_HISTORY + 2):
+        visit(clock, "mori")
+        assert runtime._record_yard_visits([entry], clock.now + i)
+    assert len(runtime.yard_history) == yard.MAX_YARD_HISTORY
+    assert runtime.yard_history[0]["at"] == clock.now + 2
+    saved = runtime._storage_data()
+    assert runtime._record_yard_visits([dict(entry, activity="sweep")], clock.now + 300)
+    assert saved["yard_history"][-1]["activities"] == ["fresh_air"]
+    assert runtime.yard_history[-1]["activities"] == ["fresh_air", "sweep"]
 
 
 async def test_night_keeps_everybody_in_and_brings_them_back(hass, monkeypatch):

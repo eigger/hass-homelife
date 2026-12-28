@@ -1,7 +1,6 @@
 """The snowman (PLAY-03): after a long snow one or two people build one in the yard.
 
-It is the one thing that takes somebody out in the cold: the yard stays closed to every
-other visit (``yard.py``), and only the builders go out, for at most eight ticks. The
+Builders go out for at most eight ticks, before a snowball game can begin. The
 snowman is a temporary prop in the yard (``Apartment.props``), so the scene of the memory
 book can show it. What is saved is the figure and how often a winter has had one; who is
 out building lives in memory only, like every yard visit, and an unfinished snowman
@@ -17,14 +16,12 @@ import zlib
 from datetime import UTC, datetime
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .apartment import Furniture
-from .const import MOVEMENT_SECONDS, SNOW_TASK
+from .const import MOVEMENT_SECONDS, SNOW_SECONDS, SNOW_TASK
 from .event_sites import door_points
 from .memory_book import build_scene
 from .routine import connected
@@ -35,7 +32,6 @@ PROP = "event_prop_snowman"
 EVENT = "resident_snowman"
 
 # How long it has to have snowed, and how long after that a snowman may still be made.
-SNOW_SECONDS = 1800
 READY_SECONDS = 18 * 3600
 # Snowing, or stopped under a calm sky. Rain, sleet, hail, wind and fog keep them in.
 SKIES = frozenset({"snowy", "sunny", "partlycloudy", "cloudy"})
@@ -277,24 +273,9 @@ class SnowmanMixin:
         figure = self._snow["figure"]
         return {**self._snow, "figure": dict(figure) if figure else None}
 
-    def _snow_weather(self) -> tuple[str | None, float | None, float]:
-        """The sky, the temperature in °C and since when the sky has been so."""
-        source = self._weather_source()
-        state = self.hass.states.get(source) if source else None
-        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
-            return None, None, 0.0
-        value = state.attributes.get("temperature")
-        if type(value) not in (int, float):
-            value = None
-        else:
-            unit = state.attributes.get("temperature_unit")
-            if unit in TemperatureConverter.VALID_UNITS:
-                value = TemperatureConverter.convert(value, unit, "°C")
-        return state.state, value, state.last_changed.timestamp()
-
     def _snow_may_be_out(self, now: float) -> bool:
         """Whether the builders may be outside at this moment."""
-        sky, celsius, _ = self._snow_weather()
+        sky, celsius, _ = self._yard_weather()
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         if (
             sky not in SKIES
@@ -327,7 +308,7 @@ class SnowmanMixin:
     def _advance_snowman(self, yard, now: float, slot: int) -> None:
         """Melt, clear away and go on with the snowman; plan ticks only."""
         snow = self._snow
-        sky, celsius, since = self._snow_weather()
+        sky, celsius, since = self._yard_weather()
         if yard is not None and sky == "snowy" and now - since >= SNOW_SECONDS:
             ready = now + READY_SECONDS
             # Saved now and then, not on every tick of a long snowfall.
@@ -393,7 +374,7 @@ class SnowmanMixin:
         self._yard_visits.pop(who, None)
         self._yard_rest[who] = now + REST_SECONDS
 
-    def _snow_builders(self, now: float, count: int) -> list | None:
+    def _yard_players(self, now: float, count: int) -> list | None:
         """That many free people, friends if two, in an order of the day's own."""
         busy = self._outing_busy()
         day = dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
@@ -443,7 +424,7 @@ class SnowmanMixin:
             or not self._snow_time_for(len(PAIR_STEPS), now)
         ):
             return
-        builders = self._snow_builders(now, 2) or self._snow_builders(now, 1)
+        builders = self._yard_players(now, 2) or self._yard_players(now, 1)
         if not builders:
             return
         spot = find_spot(
@@ -481,7 +462,7 @@ class SnowmanMixin:
         steps = steps_for(figure["solo"], figure["built"])
         if not self._snow_may_be_out(now) or not self._snow_time_for(len(steps), now):
             return
-        builders = self._snow_builders(now, 1 if figure["solo"] else 2)
+        builders = self._yard_players(now, 1 if figure["solo"] else 2)
         if builders:
             figure["who"] = [member.id for member in builders]
             self._send_builders(yard, builders, figure, slot)

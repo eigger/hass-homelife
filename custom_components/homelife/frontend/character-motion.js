@@ -5,7 +5,8 @@ import { poseCup } from "./scene/cup-motion.js";
 import { playPose, posePlay, resetPlay } from "./scene/play-motion.js";
 import { companionPose, poseCompanion, resetCompanion } from "./scene/companion-motion.js";
 import { choreOf, chorePropShown, poseChore, poseParcel } from "./scene/chore-motion.js";
-import { holdTool, moveTool } from "./scene/floor-care.js";
+import { animateYardLeaves, holdTool, moveTool } from "./scene/floor-care.js";
+import { poseYardWeather } from "./scene/yard-weather.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
@@ -485,4 +486,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     moveTool(rig, { walking, stroke: motion && !walking && !focused && !arriving && !sleeping, time: time + phase });
     if (!greeting) holdTool(rig);
   }
+  if (rig.yardLeaves) animateYardLeaves(rig.yardLeaves, time + phase, motion,
+    activity === "sweep" && !walking && !arriving && !sleeping && !focused && rig.prop?.visible);
+  if (activity === "play") poseYardWeather(rig, motion, time);
 }

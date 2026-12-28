@@ -673,6 +673,7 @@ export function humanPalette(kind, accent, outfit) {
   const shirt = new THREE.Color(accent);
   if (mode === "pajamas") shirt.lerp(new THREE.Color("#b8d0ff"), 0.58);
   if (mode === "coat") shirt.lerp(new THREE.Color("#2f4a69"), 0.72);
+  if (mode === "raincoat") shirt.set("#f4cc3f");
   const shirtHex = `#${shirt.getHexString()}`;
   const cream = "#faf5ea";
   return {
@@ -684,9 +685,9 @@ export function humanPalette(kind, accent, outfit) {
     hair: HAIR[kind] ?? "#3b2b25",
     trim: mode === "pajamas" || mode === "coat" ? "#f5ede0" : kind === "person_formal" || kind === "person_glasses" ? "#f8f3ea" : shade(shirtHex, 0.82),
     stripe: mode === "pajamas" ? cream : null,
-    longSleeve: LONG_SLEEVES.has(kind) || mode === "coat" || mode === "pajamas",
+    longSleeve: LONG_SLEEVES.has(kind) || mode === "coat" || mode === "raincoat" || mode === "pajamas",
     apron: mode === "apron",
-    plain: mode === "coat" || mode === "pajamas",
+    plain: mode === "coat" || mode === "raincoat" || mode === "pajamas",
   };
 }
 
@@ -701,7 +702,7 @@ export function humanBodyOps(kind, p) {
   const dress = isHanbok ? p.skirt : kind === "person_cozy";
   const w = kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
   const isPajamas = p.outfit === "pajamas";
-  const isCoat = p.outfit === "coat";
+  const isCoat = p.outfit === "coat" || p.outfit === "raincoat";
   const isApron = Boolean(p.apron);
   const cream = "#faf5ea";
   const apronCloth = "#f6efe2";

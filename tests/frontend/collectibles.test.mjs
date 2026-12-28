@@ -38,7 +38,7 @@ test("the journal has a tab for the memory book in place of the challenges", () 
 });
 
 test("the screen lists the same cards as the server", () => {
-  const source = readFileSync(new URL("../../custom_components/homelife/memory_book.py", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../custom_components/homelife/memory_book.py", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const shared = source.match(/_SHARED = \(([\s\S]*?)\)\n/)[1];
   const others = source.match(/\} \| \{\n([\s\S]*?)\n\}\n/)[1];
   const server = [
