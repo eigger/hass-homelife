@@ -25,7 +25,7 @@ function writeKey(values, info, rig, sleeping) {
   scratch[20] = rig.speaking ?? null; scratch[21] = rig.social ?? null; scratch[22] = rig.pairRole ?? null;
   // Play with the cat wand poses the cat on top (cat-play.js).
   scratch[23] = Boolean(rig.playing);
-  scratch[24] = info.photoPose?.kind ?? null;
+  scratch[24] = info.photoActive ?? null;
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }

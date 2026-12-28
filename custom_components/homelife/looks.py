@@ -66,6 +66,12 @@ class LooksMixin:
             self._start_mower_looks,
         ):
             start(plans, now)
+        self._show_looks(plans, now)
+        # Last, around where everybody else is shown (SUN-01).
+        self._show_sun_naps(plans, now)
+
+    def _show_looks(self, plans: list[dict[str, Any]], now: float) -> None:
+        """Apply only the looks already chosen by the server to an outgoing plan."""
         # Who watches a visitor or the nest was chosen on the server clock.
         views = (
             *self._earlier_views(),
@@ -77,8 +83,6 @@ class LooksMixin:
             shown = next(filter(None, (view(plan, now) for view in views)), None)
             # What only marks an ordinary plan goes on those with no look of their own.
             plans[index] = shown or self._air_hold_view(plan)
-        # Last, around where everybody else is shown (SUN-01).
-        self._show_sun_naps(plans, now)
 
     def _earlier_views(self):
         """The looks that are shown before a visitor's watcher, in order."""

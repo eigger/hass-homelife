@@ -216,6 +216,7 @@ class RoomRuntime(
     async def async_stop(self) -> None:
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
+        self._clear_live_photo()
         self._stop_welcome()
         self._stop_family()
         self.diagnostics_enabled = False
@@ -708,6 +709,14 @@ class RoomRuntime(
             self._wake_by(wake_at)
         if _subscribers(self.hass):
             async_dispatcher_send(self.hass, SIGNAL_ROOM, self.snapshot(now))
+
+    @callback
+    def _publish_photo_change(self, now: float) -> None:
+        """Share the album and reaction on the current plan without starting a tick."""
+        if not self._stopped and _subscribers(self.hass):
+            async_dispatcher_send(
+                self.hass, SIGNAL_ROOM, self.snapshot(now, advance=False)
+            )
 
     @callback
     def _wake_by(self, deadline: float) -> None:

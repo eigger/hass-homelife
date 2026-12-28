@@ -12,7 +12,7 @@ import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import { alignMeal } from "./meal-motion.js";
 import { applyPhotoPose } from "./photo-pose.js";
 import { alignCup } from "./cup-motion.js";
-import { blendPose } from "./pose-blend.js";
+import { blendPose, keepPose } from "./pose-blend.js";
 import { groundKneeler } from "./arm-ik.js";
 import { plantFeet } from "./foot-steps.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -364,6 +364,7 @@ export class SceneCameraRenderMethods {
   _express(id, info, now, motion) {
     if (this.viewerGreeting?.id === id) {
       applyViewerGreeting(info, this.viewerGreeting, this.camera, now, motion);
+      if (motion) keepPose(info.group.userData.rig);
       return;
     }
     const time = now / 1000;
@@ -482,8 +483,10 @@ export class SceneCameraRenderMethods {
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, furniture: this._reachFurniture(info) });
-        if (applyPhotoPose(info, photoTime, false)) this.expressionActive = true;
-        else this._express(id, info, now, false);
+        if (applyPhotoPose(info, photoTime, false)) {
+          if (this.viewerGreeting?.id === id) this.viewerGreeting = null;
+          this.expressionActive = true;
+        } else this._express(id, info, now, false);
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
@@ -550,6 +553,8 @@ export class SceneCameraRenderMethods {
           info.group.rotation.y = info.finalRotation + rig.welcomeTurn;
         }
         const photographed = applyPhotoPose(info, photoTime, true);
+        info.photoActive = photographed ? info.photoPose.kind : null;
+        if (photographed && greeting) this.viewerGreeting = null;
         blendPose(rig, info.seatPose ? posed : info, t, posed.sleeping);
         if (!photographed) this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {

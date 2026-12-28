@@ -18,3 +18,8 @@ photo_look/dog
 photo_look/dog_shiba
 photo_look/dog_husky
 photo_look/fox
+photo_bed/person_casual
+photo_rug/person_casual
+photo_yard/person_casual
+photo_rear/person_casual
+photo_greeting/person_casual

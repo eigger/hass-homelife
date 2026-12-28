@@ -9167,6 +9167,27 @@ test("the live shutter keeps a room in the shared album and reopens it after edi
     await panel.locator(".confirm-dialog-ok").click();
     await row.waitFor({ state: "detached" });
     assert.equal(await panel.locator(".album-photos img").count(), 1);
+
+    // A deletion from another screen may come in while a read is still in flight.
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const hass = document.querySelector("homelife-panel")._hass;
+      const original = hass.callWS.bind(hass);
+      state.photos = [{ id: "test_photo", at: 1700000000, name: "Original kitchen" }];
+      hass.callWS = (message) => message.type !== "homelife/read_photo" ? original(message)
+        : new Promise((resolve) => { window.finishPhotoRead = () => { void original(message).then(resolve); }; });
+      publish();
+    });
+    await row.getByRole("button", { name: /Original kitchen/ }).first().click();
+    await dialog.waitFor();
+    await page.waitForFunction(() => Boolean(window.finishPhotoRead));
+    await page.evaluate(() => {
+      window.fixture.state.photos = [];
+      window.fixture.publish();
+      window.finishPhotoRead();
+    });
+    await dialog.getByText("That photo is no longer in the shared album.").waitFor();
+    assert.equal(await dialog.locator("canvas").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

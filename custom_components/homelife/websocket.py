@@ -1205,6 +1205,7 @@ def websocket_memory_scene(hass, connection, msg) -> None:
     """Read the scene or the latest moment of one card; nothing is changed."""
     connection.send_result(msg["id"], _runtime(hass).memory_book.scene(msg["card"]))
 
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/take_photo",

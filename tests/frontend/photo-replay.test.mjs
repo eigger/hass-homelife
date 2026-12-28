@@ -62,6 +62,43 @@ test("active poses win over the viewer greeting, then return to the old motion",
   stage.dispose();
 });
 
+test("a rear shot preserves the standing person's, sitter's and pet's original direction", () => {
+  for (const [id, kind] of [["peace", "person_casual"], ["seat", "person_casual"], ["look", "dog"]]) {
+    const stage = createStage(scene(id), kind);
+    stage.plan(false);
+    stage.step(false);
+    const info = stage.infos()[0];
+    const rig = info.group.userData.rig;
+    const head = rig.head ?? rig.petPose.head;
+    const neutral = head.rotation.y;
+    stage.plan(true);
+    info.photoPose.angle = Math.PI;
+    stage.step(false);
+    assert.equal(head.rotation.y, neutral, id);
+    assert.equal(rig.peaceFingers?.visible ?? false, false, id);
+    stage.dispose();
+  }
+});
+
+test("a greeting across the shutter boundaries does not snap the arm", () => {
+  const stage = createStage(scene("peace"), "person_casual");
+  stage.plan(false);
+  const greet = (start) => {
+    stage.ctx.viewerGreeting = { id: "p", start, duration: 2500, wave: true };
+  };
+  greet(stage.now);
+  for (let i = 0; i < 35; i++) stage.step();
+  stage.plan(true);
+  const arm = stage.infos()[0].group.userData.rig.arms[1];
+  for (let i = 0; i < 140; i++) {
+    if (i === 50) greet(stage.now);
+    const before = arm.rotation.x;
+    stage.step();
+    assert.ok(Math.abs(arm.rotation.x - before) < 0.24, `frame ${i}: ${before} → ${arm.rotation.x}`);
+  }
+  stage.dispose();
+});
+
 test("reduced motion keeps the posed joint only while the shot is active", () => {
   for (const kind of scene("look").kinds) {
     const stage = createStage(scene("look"), kind);

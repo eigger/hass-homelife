@@ -61,11 +61,16 @@ export class MemoryPlayer {
     let record;
     try {
       record = await (photo ? view.readPhoto(cardId) : view.readMemoryScene(cardId));
-    } catch {
-      if (token === this.token) this.say(view.copy.replayFailed);
+    } catch (error) {
+      if (token === this.token) this.say(photo && error?.message === "photo_missing"
+        ? view.copy.photo_missing : view.copy.replayFailed);
       return;
     }
     if (token !== this.token) return;
+    if (photo && !view.room?.photos?.some((entry) => entry.id === cardId)) {
+      this.say(view.copy.photo_missing);
+      return;
+    }
     const world = view.world;
     const replay = photo ? buildPhotoReplay(record, world?.furniture_sizes)
       : buildReplay(cardId, record ?? null, card, { residents: world?.residents, sizes: world?.furniture_sizes });

@@ -86,6 +86,9 @@ async function sheet({ scene, kind }) {
     };
     window.stage = {
       now: performance.now(), busy: false,
+      greet() {
+        renderer.viewerGreeting = { id: "p", start: this.now, duration: 2500, wave: true };
+      },
       plan(residents) {
         const at = renderer.photoClock + this.now / 1000;
         state.apartment.residents = named(residents).map((one) => one.photo_pose ? {
@@ -132,7 +135,7 @@ async function sheet({ scene, kind }) {
   const tail = photo ? 1.5 : AFTER;
   const times = [];
   for (let at = -BEFORE; at <= work + tail + 1e-9; at += STEP) times.push(at);
-  const png = await page.evaluate(({ times, staged, cell, columns, step, work, title, photo }) => {
+  const png = await page.evaluate(({ times, staged, cell, columns, step, work, title, extra, photo }) => {
     const rows = Math.ceil(times.length / columns);
     const canvas = document.createElement("canvas");
     canvas.width = columns * cell;
@@ -147,9 +150,14 @@ async function sheet({ scene, kind }) {
     window.stage.step(3);
     let busy = false, left = false;
     times.forEach((at, i) => {
+      if (extra.greeting && [-0.5, 1, 3.25].includes(at)) window.stage.greet();
       if (!busy && at >= 0) { window.stage.plan(staged.busy); busy = true; }
       if (photo && at === 3) window.stage.plan(staged.busy);
-      if (!left && at >= work) { window.stage.plan(staged.rest); left = true; }
+      if (!left && at >= work) {
+        window.stage.plan(extra.next ? staged.rest.map((one) => one.id === "p"
+          ? { ...one, activity: extra.next, furniture_id: "it", furniture_kind: extra.nextPiece, seat_index: 0 } : one) : staged.rest);
+        left = true;
+      }
       const x = (i % columns) * cell, y = 24 + Math.floor(i / columns) * cell * 2;
       window.stage.shoot(context, x, y);
       context.fillStyle = "#000a";
@@ -162,7 +170,7 @@ async function sheet({ scene, kind }) {
       window.stage.step(step);
     });
     return canvas.toDataURL("image/png").split(",")[1];
-  }, { times, staged, cell: CELL, columns: COLUMNS, step: STEP, work, photo,
+  }, { times, staged, cell: CELL, columns: COLUMNS, step: STEP, work, photo, extra: scene.extra,
     title: `${scene.id} / ${kind} — front above, side below, every ${STEP} s` });
   const file = join(out, `${scene.id}-${kind}.png`);
   await writeFile(file, Buffer.from(png, "base64"));

@@ -39,6 +39,7 @@ import { residentPace, residentPhase, smoothProgress } from "./resident-animatio
 import { carryPoseBlend } from "./pose-blend.js";
 import { carryFeet } from "./foot-steps.js";
 import { buildCharacterModel } from "./character-models.js";
+import { photoFingers } from "./clay-residents.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
@@ -606,6 +607,9 @@ export class SceneCharacterMethods {
           : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
         info.mood = member.mood;
         info.photoPose = member.photo_pose ?? null;
+        if (info.photoPose?.kind === "peace" && rig.hands?.[1]) {
+          rig.peaceFingers ??= photoFingers(this, rig);
+        }
         const sighting = witnessedEvent(member, room);
         info.greetingBird = sighting?.live && sighting.kind === "bird" &&
           sighting.room === member.current_room_id && sighting.room === info.currentRoomId

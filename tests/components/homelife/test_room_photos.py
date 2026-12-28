@@ -12,7 +12,7 @@ from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_photos import PHOTO_LIMIT, PHOTO_SECONDS
 from custom_components.homelife.room_storage import STORAGE_VERSION
 
-from .helpers import _command
+from .helpers import _command, _room
 from .test_pet_bed import _person, _runtime
 from .test_storage import _setup
 
@@ -47,13 +47,11 @@ def staged(hass, freezer, monkeypatch):
     runtime = _runtime(
         hass,
         [_person(p["id"], p["kind"], energy=85) for p in plans],
-        kinds=("sofa", "bed"),
+        kinds=("sofa", "bed", "pet_ball", "desk", "guitar"),
     )
     runtime._stopped = True
-    snapshot = runtime.snapshot(AT.timestamp())
-    snapshot["apartment"]["residents"] = plans
     runtime._plan = (plans, set(), None)
-    monkeypatch.setattr(runtime, "snapshot", lambda _: snapshot)
+    monkeypatch.setattr(runtime, "_resident_scene_views", lambda _: deepcopy(plans))
     return runtime, plans
 
 
@@ -161,6 +159,62 @@ def test_capture_only_uses_current_places_and_interruptions_win(staged, block):
     assert runtime.async_read_photo(photo_id)["actors"][0]["furniture_id"] == "sofa0"
 
 
+def test_keeps_a_project_instrument_and_in_progress_ball(staged):
+    runtime, plans = staged
+    at = AT.timestamp()
+    plans[0].update(
+        activity="create",
+        project={
+            "goal": {
+                "kind": "memo",
+                "stage": "draft",
+                "desk": "desk3",
+                "private": True,
+            }
+        },
+    )
+    plans[1].update(
+        activity="play", music={"step": "recital", "level": 2, "private": True}
+    )
+    runtime._throw = {
+        "room": "home",
+        "pet": "e",
+        "target": "pet_ball2",
+        "started": at - 1,
+        "ends": at + 9,
+        "x": 85,
+        "y": 85,
+    }
+    photo = runtime.async_read_photo(runtime.async_take_photo("home", 0)["id"])
+    by_id = {actor["id"]: actor for actor in photo["actors"]}
+    assert by_id["a"]["project"] == {
+        "goal": {"kind": "memo", "stage": "draft", "desk": "desk3"}
+    }
+    assert by_id["b"]["music"] == {"step": "recital", "level": 2}
+    assert "photo_pose" not in by_id["e"]
+    assert by_id["e"]["x"] == 85
+    assert (
+        next(piece for piece in photo["furniture"] if piece["kind"] == "pet_ball")["x"]
+        == 85
+    )
+    assert runtime.apartment.furniture["pet_ball2"].x == 70
+
+
+def test_expired_pose_cannot_return_when_wall_clock_goes_back(staged, monkeypatch):
+    runtime, plans = staged
+    clock = 10.0
+    monkeypatch.setattr(runtime.hass.loop, "time", lambda: clock)
+    runtime.async_take_photo("home", 0)
+    clock += 1
+    current = deepcopy(plans)
+    runtime._show_photo_poses(current, AT.timestamp() + 1)
+    assert current[0]["photo_pose"]["kind"] == "peace"
+    clock += 2
+    resumed = deepcopy(plans)
+    runtime._show_photo_poses(resumed, AT.timestamp() + 1)
+    assert not any("photo_pose" in actor for actor in resumed)
+
+
 def test_pose_limit_empty_room_and_corruption(staged):
     runtime, plans = staged
     ready = _plan("d")
@@ -209,6 +263,29 @@ def test_cooldown_deletion_and_clock_rollback(staged, freezer):
     assert runtime.async_take_photo("home", 0)["id"] != second
     with pytest.raises(HomeAssistantError, match="photo_cooldown"):
         runtime.async_take_photo("home", 0)
+
+
+async def test_shutter_uses_the_existing_plan_even_with_subscribers(
+    hass, hass_ws_client, monkeypatch
+):
+    await _setup(hass, hass_ws_client)
+    client = await hass_ws_client()
+    await _room(client)
+    runtime = hass.data[DOMAIN]["room"]
+    before = deepcopy(runtime._plan)
+
+    def planning_called(*_args, **_kwargs):
+        pytest.fail("the shutter or its notification started a new plan")
+
+    with monkeypatch.context() as capture:
+        capture.setattr(runtime, "_advance_world", planning_called)
+        result = await _command(client, "take_photo", room_id="home", angle=0)
+        assert result["success"], result
+        assert runtime._plan == before
+        assert (
+            await _command(client, "delete_photo", photo_id=result["result"]["id"])
+        )["success"]
+    await client.close()
 
 
 async def test_shared_commands_validate_input_are_admin_only_and_do_not_control_devices(

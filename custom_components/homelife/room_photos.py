@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from . import hazards
@@ -100,7 +101,21 @@ def _photo_actor(raw: dict, pieces: dict, openings: set) -> dict | None:
         actor["photo_pose"] = raw["photo_pose"]
     project = raw.get("project")
     if isinstance(project, dict) and isinstance(goal := project.get("goal"), dict):
-        actor["project"] = {"goal": _fields(goal, ("kind", "stage"))}
+        details = _fields(goal, ("kind", "stage"))
+        if (desk := _text(goal.get("desk"))) in pieces:
+            details["desk"] = desk
+        actor["project"] = {"goal": details}
+    if isinstance(music := raw.get("music"), dict) and (
+        step := _text(music.get("step"))
+    ):
+        level = _bounded(music.get("level"), 0, 5)
+        actor["music"] = {"step": step, "level": int(level or 0)}
+    if (
+        isinstance(comfort := raw.get("discomfort"), dict)
+        and isinstance(cold := comfort.get("cold"), dict)
+        and cold.get("active") is True
+    ):
+        actor["discomfort"] = {"cold": {"active": True}}
     sun = raw.get("sun_spot")
     if isinstance(sun, dict) and (yaw := _bounded(sun.get("yaw"), -pi, pi)) is not None:
         actor["sun_spot"] = {"yaw": yaw}
@@ -111,14 +126,10 @@ def _photo_actor(raw: dict, pieces: dict, openings: set) -> dict | None:
 
 def _photo_piece(raw: dict) -> dict | None:
     pieces = _pieces([raw])
-    if (
-        not pieces
-        or pieces[0]["kind"] not in _PIECE_KINDS
-        or _bounded(raw.get("x"), 0, 100) is None
-        or _bounded(raw.get("y"), 0, 100) is None
-    ):
+    x, y = (_bounded(raw.get(key), 0, 100) for key in ("x", "y"))
+    if not pieces or pieces[0]["kind"] not in _PIECE_KINDS or x is None or y is None:
         return None
-    piece = pieces[0]
+    piece = {**pieces[0], "x": x, "y": y}
     if piece["rotation"] not in VALID_ROTATIONS:
         piece["rotation"] = 0
     for key in ("shade_open", "lid_open", "trimmed"):
@@ -207,6 +218,13 @@ class PhotosMixin:
             if (photo := clean_photo(row))
         }
         self._last_photo = _bounded(raw.get("last"), 1, 4e9)
+        self._last_photo_clock = None
+        self._clear_live_photo()
+
+    def _clear_live_photo(self) -> None:
+        if (cancel := getattr(self, "_photo_timer", None)) is not None:
+            cancel()
+        self._photo_timer = None
         self._live_photo = None
 
     def _photos_data(self) -> dict | None:
@@ -242,6 +260,11 @@ class PhotosMixin:
                 view.get(key) for key in (*BUSY_KEYS, "listening_to", "sun_spot")
             )
             and not (view.get("player") or {}).get("reaction")
+            and not (
+                self._throw
+                and self._throw["pet"] == who
+                and self._throw["started"] <= now < self._throw["ends"]
+            )
             and not (member.creative.goal and member.creative.goal.since_us is not None)
             and not any(axis.get("active") for axis in member.discomfort.values())
             and not any(
@@ -277,7 +300,10 @@ class PhotosMixin:
     def _photo_deadline(self, now: float) -> float | None:
         if self._live_photo is not None:
             at = self._live_photo["at"]
-            if at <= now < at + PHOTO_SECONDS:
+            if (
+                at <= now < at + PHOTO_SECONDS
+                and self.hass.loop.time() < self._live_photo["end_clock"]
+            ):
                 return at + PHOTO_SECONDS
         return None
 
@@ -317,22 +343,37 @@ class PhotosMixin:
             raise HomeAssistantError("photo_invalid_room")
         if len(self._photos) >= PHOTO_LIMIT:
             raise HomeAssistantError("photo_album_full")
-        if self._last_photo is not None and 0 <= now - self._last_photo < PHOTO_SECONDS:
+        clock = self.hass.loop.time()
+        if (
+            self._last_photo is not None and 0 <= now - self._last_photo < PHOTO_SECONDS
+        ) or (
+            self._last_photo_clock is not None
+            and 0 <= clock - self._last_photo_clock < PHOTO_SECONDS
+        ):
             raise HomeAssistantError("photo_cooldown")
-        snapshot = self.snapshot(now)
+        snapshot = self.snapshot(now, advance=False)
         world = snapshot["apartment"]
         space = next(space for space in world["spaces"] if space["id"] == room_id)
         views = [
             view
             for view in world["residents"]
-            if not view.get("away") and view["current_room_id"] == room_id
+            if view["current_room_id"] == room_id and not view.get("away")
         ]
         poses = self._photo_poses(views, now)
         pieces = [
-            piece
+            {**piece, "rotation": world["rotations"].get(piece["id"], 0)}
             for piece in (*world["furniture"], *world.get("event_props", ()))
             if piece["room_id"] == room_id
         ]
+        if (
+            (throw := world.get("throw"))
+            and throw["room"] == room_id
+            and throw["started"] <= now < throw["ends"]
+        ):
+            for piece in pieces:
+                if piece["id"] == throw["target"]:
+                    piece.update(x=throw["x"], y=throw["y"])
+                    break
         photo = clean_photo(
             {
                 "id": uuid4().hex,
@@ -343,10 +384,7 @@ class PhotosMixin:
                 "actors": [
                     {**view, "photo_pose": poses.get(view["id"])} for view in views
                 ],
-                "furniture": [
-                    {**piece, "rotation": world["rotations"].get(piece["id"], 0)}
-                    for piece in pieces
-                ],
+                "furniture": pieces,
                 "openings": [
                     opening
                     for opening in world["openings"]
@@ -359,9 +397,12 @@ class PhotosMixin:
             raise HomeAssistantError("photo_invalid_room")
         self._photos[photo["id"]] = photo
         self._last_photo = now
+        self._last_photo_clock = clock
+        self._clear_live_photo()
         if poses:
             self._live_photo = {
                 "at": now,
+                "end_clock": clock + PHOTO_SECONDS,
                 "room": room_id,
                 "angle": angle,
                 "poses": poses,
@@ -380,9 +421,20 @@ class PhotosMixin:
                     if view["id"] in poses
                 },
             }
+            if not self._stopped:
+                self._photo_timer = async_call_later(
+                    self.hass, PHOTO_SECONDS, self._expire_photo
+                )
         self.store.async_delay_save(self._storage_data, 1)
-        self._schedule_and_publish(now)
+        self._publish_photo_change(now)
         return {"id": photo["id"]}
+
+    @callback
+    def _expire_photo(self, _when) -> None:
+        """Drop the live reaction on the scheduler's monotonic clock."""
+        self._photo_timer = None
+        self._clear_live_photo()
+        self._publish_photo_change(dt_util.utcnow().timestamp())
 
     @callback
     def async_read_photo(self, photo_id: str) -> dict:
@@ -397,4 +449,4 @@ class PhotosMixin:
         if self._photos.pop(photo_id, None) is not None:
             now = dt_util.utcnow().timestamp()
             self.store.async_delay_save(self._storage_data, 1)
-            self._schedule_and_publish(now)
+            self._publish_photo_change(now)

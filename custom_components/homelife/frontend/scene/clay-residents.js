@@ -165,6 +165,18 @@ function mergeData(list) {
   }
   return out;
 }
+// Created on receipt of the pose only. Both digits share a single mesh at the
+// hand socket, and the renderer's pool owns its geometry even when detached.
+export function photoFingers(ctx, rig) {
+  const geometry = ctx.pool.getDetailGeometry("photo-peace", () => wrap(mergeData(
+    [-1, 1].map((side) => new THREE.CapsuleGeometry(0.0055, 0.023, 3, 6)
+      .rotateZ(side * 0.31).translate(side * 0.009, -0.023, 0)),
+  )));
+  const fingers = new THREE.Mesh(geometry, plainMat(ctx, rig.hands[1].userData.skin, 0.66));
+  fingers.castShadow = true;
+  return fingers;
+}
+
 const tinted = (geo, color) => {
   geo.userData.color = color;
   return geo;
@@ -998,21 +1010,6 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
     rig.hands.push(joint(elbow, "hand", 0, ELBOW_T - HAND_T, HAND_Z));
     rig.hands.at(-1).userData.skin = p.skin;
   }
-
-  // Two fingers extend from the right hand's socket for the shutter's peace sign.
-  // They are built once with the figure and hidden during every other pose.
-  const fingers = rig.peaceFingers = new THREE.Group();
-  const digit = new THREE.CapsuleGeometry(0.0055, 0.023, 3, 6);
-  const skin = plainMat(ctx, p.skin, 0.66);
-  for (const side of [-1, 1]) {
-    const finger = new THREE.Mesh(digit, skin);
-    finger.rotation.z = side * 0.31;
-    finger.position.set(side * 0.009, -0.023, 0);
-    finger.castShadow = true;
-    fingers.add(finger);
-  }
-  fingers.visible = false;
-  rig.hands[1].add(fingers);
 
   const headOps = humanHeadOps(p.skin);
   const headField = fieldOf(headOps);

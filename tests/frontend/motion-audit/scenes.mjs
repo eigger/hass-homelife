@@ -277,8 +277,8 @@ for (const [step, built, name] of [["snow_base_a", 1, "base"], ["snow_head_a", 3
 // movement is measured without adding a new activity name or a walk to the pose.
 const outfits = ["casual", "cozy", "glasses", "formal", "active", "classic", "relaxed", "maker"]
   .map((style) => `person_${style}`);
-const photoScene = (id, kinds, actors, piece = null) => ({
-  id: `photo_${id}`, keys: ["rest"], kinds, piece, room: "living", actors, extra: { photo: true },
+const photoScene = (id, kinds, actors, piece = null, { room = "living", ...extra } = {}) => ({
+  id: `photo_${id}`, keys: ["rest"], kinds, piece, room, actors, extra: { photo: true, ...extra },
 });
 const photo = (kind, x = 50, y = 50, fields = {}) => actor({
   activity: "rest", x, y, ...fields,
@@ -293,6 +293,14 @@ export const photoScenes = [
   photoScene("seat", PERSON, [photo("tilt", 50, 40, { activity: "sit", seat_index: 0 })], "sofa"),
   photoScene("floor", PERSON, [photo("tilt", 43, 50, { idle_step: "floor_sit" })]),
   photoScene("look", ["mori", "robot", "cat", "dog", "dog_shiba", "dog_husky", "fox"], [photo("look")]),
+  photoScene("bed", PERSON, [photo("peace", 30, 67, { use_piece: false }),
+    photo(null, 50, 40, { activity: "sleep" })], "bed", { room: "bedroom" }),
+  photoScene("rug", PERSON, [photo("wave", 50, 40)], "rug"),
+  photoScene("yard", PERSON, [photo("peace", 32, 50, { activity: "fresh_air" }),
+    photo("look", 60, 48, { kind: "dog", activity: "play" })], null, { room: "yard" }),
+  photoScene("rear", PERSON, [photo("peace", 50, 50, { photo_pose: { kind: "peace", angle: Math.PI } })]),
+  photoScene("greeting", PERSON, [photo("peace", 50, 60, { use_piece: false })], "sofa",
+    { greeting: true, next: "sit", nextPiece: "sofa" }),
 ];
 
 // Activities with a name that has no body to look at.
@@ -316,8 +324,8 @@ export function sceneResidents(scene, kind, busy) {
     const id = String.fromCharCode(112 + i);
     const base = { id, kind: one.kind ?? kind, color: i ? "#6c92b8" : "#d98b6a", personality: "playful", current_room_id: "r", player: {} };
     if (scene.extra.photo) {
-      const { photo_pose, kind: fixedKind, ...fields } = one.fields;
-      const anchor = scene.piece ? { furniture_id: "it", furniture_kind: scene.piece } : {};
+      const { photo_pose, kind: fixedKind, use_piece = true, ...fields } = one.fields;
+      const anchor = scene.piece && use_piece ? { furniture_id: "it", furniture_kind: scene.piece } : {};
       return { ...base, ...anchor, ...fields, kind: fixedKind ?? base.kind, ...(busy && { photo_pose }) };
     }
     if (!busy) return { ...base, activity: "rest", ...IDLE[i] };

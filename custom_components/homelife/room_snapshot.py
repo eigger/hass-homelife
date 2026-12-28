@@ -133,14 +133,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         return view
 
     @callback
-    def snapshot(self, now: float) -> dict[str, Any]:
+    def snapshot(self, now: float, *, advance: bool = True) -> dict[str, Any]:
         """Read the authoritative room for both camera views."""
         state = (
             self.hass.states.get(self.onboarding.light_id)
             if self.onboarding.light_id
             else None
         )
-        season = self._record_season(now)
+        season = self._record_season(now) if advance else self._season(now)[0]
         events = self.events.view(now)
         self._mark_yard_visitor(events, now)
         if nest := self._nest_view(now):
@@ -152,7 +152,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
             "events": events,
             "event_time": now,
             "weather_entity_id": self.weather_entity_id,
-            "apartment": self._apartment_snapshot(now),
+            "apartment": self._apartment_snapshot(now, advance=advance),
             "lamp": {
                 "id": "lamp",
                 "entity_id": self.onboarding.light_id,
@@ -431,9 +431,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         }
 
     def _resident_members_snapshot(
-        self, now: float, lit_rooms: set[str]
+        self, now: float, lit_rooms: set[str], *, advance: bool = True
     ) -> list[dict[str, Any]]:
-        """Compute live room, furniture target and activity for added residents."""
+        """Read the live plan, advancing the world for an ordinary publish."""
+        if not advance:
+            return self._resident_views_without_advance(now)
         throw = self._throw
         if throw and not throw["started"] <= now < throw["ends"]:
             self._throw = throw = None
@@ -441,9 +443,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
             self._throw = None
             return []
         self._advance_world(now, lit_rooms=lit_rooms)
-        plans = self._read_plan(now)
-        for plan in plans:
-            creativity.scene_view(self.apartment, plan)
+        plans = self._resident_scene_views(now)
         if throw:
             self._throw = throw_site(
                 self.apartment,
@@ -457,14 +457,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
                 throw,
             )
             if self._throw:
-                pet = next(p for p in plans if p["id"] == throw["pet"])
-                space = self.apartment.spaces[throw["room"]]
-                pet.update(
-                    activity="play",
-                    opening_id=None,
-                    x=throw["x"],
-                    y=throw["y"] - 25 / space.height,
-                )
+                self._show_throw(plans, self._throw)
         self._stage_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
         plans.extend(
@@ -474,6 +467,57 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         )
         # Those in the yard too: nothing indoors may choose them or move them.
         plans.extend(self._yard_views(now))
+        self._show_photo_poses(plans, now)
+        return plans
+
+    def _resident_scene_views(self, now: float) -> list[dict[str, Any]]:
+        plans = self._read_plan(now)
+        for plan in plans:
+            creativity.scene_view(self.apartment, plan)
+        return plans
+
+    def _show_throw(self, plans: list[dict[str, Any]], throw: dict) -> None:
+        pet = next((view for view in plans if view["id"] == throw["pet"]), None)
+        room = self.apartment.spaces.get(throw["room"])
+        if pet and room and pet["current_room_id"] == room.id:
+            pet.update(
+                activity="play",
+                opening_id=None,
+                x=throw["x"],
+                y=throw["y"] - 25 / room.height,
+            )
+
+    def _resident_views_without_advance(self, now: float) -> list[dict[str, Any]]:
+        """Read the stored plan and the places already staged as display reactions."""
+        guests = self._yard_guests(now)
+        plans = [
+            plan
+            for plan in self._resident_scene_views(now)
+            if plan["id"] not in guests
+            and outings.at_home(self.apartment.residents[plan["id"]], now)
+        ]
+        if (throw := self._throw) and throw["started"] <= now < throw["ends"]:
+            self._show_throw(plans, throw)
+        self._show_looks(plans, now)
+        for index, plan in enumerate(plans):
+            nap = self._sun_naps.get(plan["id"])
+            if (
+                nap
+                and nap["at"]
+                and nap["room"] in self.apartment.spaces
+                and nap["room"] == plan["current_room_id"]
+                and self._may_sunbathe(plan, now)
+            ):
+                plans[index] = {
+                    **self._lain_at(plan, nap["at"]),
+                    "sun_spot": {"yaw": nap["yaw"]},
+                }
+        plans.extend(self._yard_views(now))
+        plans.extend(
+            self._away_view(member, now)
+            for member in self.apartment.residents.values()
+            if not outings.at_home(member, now)
+        )
         self._show_photo_poses(plans, now)
         return plans
 
@@ -597,7 +641,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         )
 
     @callback
-    def _apartment_snapshot(self, now: float) -> dict:
+    def _apartment_snapshot(self, now: float, *, advance: bool = True) -> dict:
         data = self.apartment.dump()
         clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         for piece in data["furniture"]:
@@ -830,7 +874,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         data["bindings"] = enriched_bindings
         if mower := self._mower_view_data(now):
             data["mower"] = mower
-        data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        data["residents"] = self._resident_members_snapshot(
+            now, lit_rooms, advance=advance
+        )
         # Read after the plans: the tick may just have laid one out or put one away.
         if self.apartment.props:
             data["event_props"] = [
