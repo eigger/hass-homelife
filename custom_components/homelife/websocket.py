@@ -47,6 +47,7 @@ from .const import (
 from .controls import SCHEMAS as CONTROL_SCHEMAS
 from .memory_book import CARDS
 from .room import RoomRuntime, async_add_subscriber
+from .room_snacks import SNACKS
 from .snowman import PARTS
 from .websocket_validators import strict_float, strict_int
 
@@ -638,6 +639,21 @@ def websocket_decorate_snowman(hass, connection, msg) -> None:
     """Choose the hat, scarf and nose of the snowman in the yard."""
     look = {part: msg[part] for part in PARTS if part in msg}
     connection.send_result(msg["id"], _runtime(hass).async_decorate_snowman(look))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/give_snack",
+        vol.Required("resident_id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("snack"): vol.In(SNACKS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_give_snack(hass, connection, msg) -> None:
+    """Hand a resident a snack; no device is controlled and no meal recorded."""
+    result = _runtime(hass).async_give_snack(msg["resident_id"], msg["snack"])
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -1288,6 +1304,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_throw_ball,
         websocket_decorate_snowman,
         websocket_interact_resident,
+        websocket_give_snack,
         websocket_add_resident,
         websocket_update_resident,
         websocket_remove_resident,

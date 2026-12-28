@@ -6,7 +6,7 @@ const LENGTH = 2.4;
 const EXCERPTS = new Set(["fan", "rub", "yawn", "sigh"]);
 
 export function handsFree(rig) {
-  return !rig.prop && !rig.book && !rig.instrument && !rig.weights;
+  return !rig.prop && !rig.snackProp && !rig.book && !rig.instrument && !rig.weights;
 }
 
 const periodOf = (phase) => 45 + Math.abs(Math.floor(phase * 31)) % 76;

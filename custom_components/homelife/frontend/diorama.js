@@ -704,6 +704,7 @@ export class DioramaView {
     this.requestSettingsFailed = false;
     this.requestCandidates = undefined;
     this.homeQuestionResident = null;
+    this.snackResident = null;
     this.homeConditionsRoom = null;
     this.reasonResidentId = null;
     this.undoMoves = [];

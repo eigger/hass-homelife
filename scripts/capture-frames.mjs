@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { chromium } from "playwright";
 import { CYCLE } from "../tests/frontend/motion-audit/audit.mjs";
-import { photoScenes, sceneResidents, sceneWorld, scenes } from "../tests/frontend/motion-audit/scenes.mjs";
+import { photoScenes, sceneResidents, sceneWorld, scenes, snackScenes } from "../tests/frontend/motion-audit/scenes.mjs";
 
 const [out = "frames", ...asked] = process.argv.slice(2);
 const list = asked.length ? asked
@@ -19,7 +19,7 @@ const list = asked.length ? asked
     .split("\n").map((line) => line.replace(/#.*/, "").trim()).filter(Boolean);
 const wanted = list.map((entry) => {
   const [id, kind] = entry.split("/");
-  const scene = [...scenes, ...photoScenes].find((one) => one.id === id);
+  const scene = [...scenes, ...photoScenes, ...snackScenes].find((one) => one.id === id);
   if (!scene) throw new Error(`Unknown scene: ${id}`);
   if (kind && !scene.kinds.includes(kind)) throw new Error(`${id} has no kind ${kind}: ${scene.kinds.join(", ")}`);
   return { scene, kind: kind ?? scene.kinds[0] };
@@ -91,9 +91,11 @@ async function sheet({ scene, kind }) {
       },
       plan(residents) {
         const at = renderer.photoClock + this.now / 1000;
-        state.apartment.residents = named(residents).map((one) => one.photo_pose ? {
-          ...one, photo_pose: { ...one.photo_pose, at, until: at + 2 },
-        } : one);
+        state.apartment.residents = named(residents).map((one) => ({
+          ...one,
+          ...(one.photo_pose && { photo_pose: { ...one.photo_pose, at, until: at + 2 } }),
+          ...(one.snack && { snack: { ...one.snack, at, until: at + (one.snack.full ? 8 : 13) } }),
+        }));
         publish();
         view.stop();
       },

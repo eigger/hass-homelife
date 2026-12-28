@@ -217,6 +217,25 @@ export class ViewActionMethods {
       }
       return;
     }
+    if (action === "toggle-snacks") {
+      this.attendResident();
+      this.snackResident = this.snackResident === this.selectedResidentId ? null : this.selectedResidentId;
+      this.refreshLiveResident();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
+    if (action === "give-snack") {
+      if (!this.editing && this.live && !this.pending) {
+        this.attendResident();
+        await this.request("give_snack", { resident_id: this.selectedResidentId, snack: button.dataset.snack });
+        this.snackResident = null;
+        this.refreshLiveResident();
+        this.overlayCache = null;
+        this.wake();
+      }
+      return;
+    }
     if (action === "ask-home-conditions") {
       this.attendResident();
       this.homeQuestionResident = this.homeQuestionResident === this.selectedResidentId

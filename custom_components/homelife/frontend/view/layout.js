@@ -47,8 +47,13 @@ export const dioramaLayout = `
                 <button type="button" data-diorama-action="interact-resident" data-interaction="greet" data-diorama-text="interactionGreet"></button>
                 <button type="button" data-diorama-action="interact-resident" data-interaction="play" data-diorama-text="interactionPlay"></button>
                 <button type="button" data-diorama-action="interact-resident" data-interaction="pet" data-diorama-text="interactionPet" hidden></button>
+                <button type="button" data-diorama-action="toggle-snacks" data-diorama-text="snackGive" aria-expanded="false" aria-controls="resident-snacks"></button>
                 <button type="button" data-diorama-action="ask-home-conditions" data-diorama-text="homeAskConditions" aria-expanded="false" aria-controls="resident-home-conditions"></button>
               </div>
+              <div id="resident-snacks" class="player-actions resident-snacks" hidden>
+                ${["cookie", "fruit", "tea", "pet_treat", "battery"].map((snack) => `<button type="button" data-diorama-action="give-snack" data-snack="${snack}" data-diorama-text="snack_${snack}"></button>`).join("")}
+              </div>
+              <p class="resident-snack-note" hidden></p>
               <div id="resident-home-conditions" class="resident-home-conditions" hidden>
                 <label><span data-diorama-text="homeSensorRoom"></span><select class="home-conditions-room"></select></label>
                 <p class="home-conditions-summary" role="status"></p>

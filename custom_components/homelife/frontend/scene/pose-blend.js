@@ -10,7 +10,7 @@ const smooth = (x) => x * x * (3 - 2 * x);
 
 // The motion inputs that pick a pose. Time, phase and speech only animate within one. Written into
 // a reused array so a steady frame allocates nothing.
-const KEY_LENGTH = 25;
+const KEY_LENGTH = 26;
 const scratch = new Array(KEY_LENGTH);
 function writeKey(values, info, rig, sleeping) {
   scratch[0] = info.activity; scratch[1] = Boolean(info.walk); scratch[2] = Boolean(info.sitting);
@@ -26,6 +26,7 @@ function writeKey(values, info, rig, sleeping) {
   // Play with the cat wand poses the cat on top (cat-play.js).
   scratch[23] = Boolean(rig.playing);
   scratch[24] = info.photoActive ?? null;
+  scratch[25] = info.snackActive ?? null;
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }

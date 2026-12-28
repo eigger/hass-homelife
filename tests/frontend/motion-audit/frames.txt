@@ -23,3 +23,17 @@ photo_rug/person_casual
 photo_yard/person_casual
 photo_rear/person_casual
 photo_greeting/person_casual
+# A snack handed over (PLAY-05): standing, seated, on the floor, full, and every kind.
+treat_cookie/person_casual
+treat_fruit_seat/person_casual
+treat_tea_seat/person_casual
+treat_tea/person_casual
+treat_full/person_casual
+treat_floor/person_casual
+treat_battery/robot
+treat_mori/mori
+treat_pet/cat
+treat_pet/dog
+treat_pet/dog_shiba
+treat_pet/dog_husky
+treat_pet/fox

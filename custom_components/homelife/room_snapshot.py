@@ -69,6 +69,7 @@ from .plants import PLANT, SOIL_KINDS
 from .room_choice import ChoiceMixin
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .room_photos import PhotosMixin
+from .room_snacks import SnacksMixin
 from .routine import (
     is_night,
 )
@@ -111,7 +112,7 @@ def _copied(value):
     return value
 
 
-class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
+class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMixin):
     """Building the state snapshot sent to the frontend."""
 
     @staticmethod
@@ -467,6 +468,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
         )
         # Those in the yard too: nothing indoors may choose them or move them.
         plans.extend(self._yard_views(now))
+        self._show_snacks(plans, now)
         self._show_photo_poses(plans, now)
         return plans
 
@@ -518,6 +520,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin):
             for member in self.apartment.residents.values()
             if not outings.at_home(member, now)
         )
+        self._show_snacks(plans, now)
         self._show_photo_poses(plans, now)
         return plans
 
