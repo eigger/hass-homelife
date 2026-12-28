@@ -195,6 +195,23 @@ def test_a_sun_nap_shown_over_the_plan_is_not_disturbed(staged, monkeypatch):
     assert runtime._treats["a"]["gift"]["start"] is None
 
 
+@pytest.mark.parametrize("furniture", [None, "piece"])
+@pytest.mark.parametrize("activity", ["rest", "sit", "fresh_air", "window", "tv"])
+@pytest.mark.parametrize(
+    ("who", "snack"),
+    [("a", "cookie"), ("b", "pet_treat"), ("c", "battery"), ("d", "tea")],
+)
+def test_only_who_eats_off_the_floor_waits_on_furniture(
+    staged, who, snack, activity, furniture
+):
+    runtime, views = staged
+    views[who].update(activity=activity, furniture_id=furniture)
+    floor_eater = who in ("b", "d")
+    assert runtime.async_give_snack(who, snack)["waiting"] == bool(
+        floor_eater and furniture
+    )
+
+
 def test_photo_and_ball_wait_their_turn(staged):
     runtime, views = staged
     runtime._live_photo = {"at": NOW, "end_clock": 1e12, "poses": {"a": "peace"}}

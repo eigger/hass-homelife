@@ -29,6 +29,10 @@ treat_fruit_seat/person_casual
 treat_tea_seat/person_casual
 treat_tea/person_casual
 treat_full/person_casual
+treat_tv/person_casual
+treat_full_battery/robot
+treat_full_mori/mori
+treat_full_pet/cat
 treat_floor/person_casual
 treat_battery/robot
 treat_mori/mori

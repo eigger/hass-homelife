@@ -118,7 +118,8 @@ class SnacksMixin:
             or view["activity"] == "tired_rest"
             or view["activity"] not in (_QUIET + ("play",) if pet else _QUIET)
             or view.get("idle_step") not in (None, "floor_sit")
-            or (pet and view.get("furniture_id"))
+            # A pet and Mori take it off the floor, so not from up on a piece.
+            or ((pet or member.kind == "mori") and view.get("furniture_id"))
             or any(view.get(key) for key in (*BUSY_KEYS, "listening_to", "sun_spot"))
             or self._posing(who, now)
             or (view.get("player") or {}).get("reaction")

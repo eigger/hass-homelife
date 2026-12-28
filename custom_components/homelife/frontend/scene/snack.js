@@ -106,7 +106,10 @@ function easeArm(rig, weight, solve) {
 }
 
 function inHand(ctx, info, rig, shot, age, weight, length) {
-  const socket = handSocket(rig, 1), prop = rig.snackProp, raise = lift(age);
+  // Somebody who is full only looks at it.
+  const socket = handSocket(rig, 1), prop = rig.snackProp, raise = shot.full ? 0 : lift(age);
+  // The other thing this hand can hold is put by until the snack is over (rest-motion.js).
+  if (rig.remote) rig.remote.visible = false;
   if (prop.parent !== socket) socket.add(prop);
   const eating = age >= EAT_FROM && !shot.full;
   const gone = !shot.full && age >= EAT_UNTIL && shot.kind !== "tea";
@@ -151,11 +154,13 @@ function inHand(ctx, info, rig, shot, age, weight, length) {
   return work;
 }
 
-function onFloor(info, rig, age, weight) {
+function onFloor(info, rig, shot, age, weight) {
   const prop = rig.snackProp, pet = rig.petPose, kind = rig.snackKind;
   if (prop.parent !== rig.root) rig.root.add(prop);
-  const down = smoothstep(age, 1.4, 2.4) * (1 - smoothstep(age, EAT_UNTIL - 0.2, EAT_UNTIL + 0.6)) * weight;
-  const bob = lift(age);
+  // A full one only glances down at it: the mouth stays clear.
+  const down = smoothstep(age, 1.4, 2.4) * (1 - smoothstep(age, EAT_UNTIL - 0.2, EAT_UNTIL + 0.6)) * weight *
+    (shot.full ? 0.4 : 1);
+  const bob = shot.full ? 0 : lift(age);
   let z = 0.19;
   if (pet) {
     // The head comes down as it does over a bowl (poseEating, social-motion.js); the treat
@@ -228,7 +233,7 @@ export function applySnack(ctx, info, time, motion) {
   consume(rig.snackProp, shot.full ? 1 : motion ? snackLeft(age) : 1);
   const hands = !rig.petPose && !rig.trunk;
   if (hands) inHand(ctx, info, rig, shot, age, weight, length);
-  else onFloor(info, rig, age, weight);
+  else onFloor(info, rig, shot, age, weight);
   if (motion) react(rig, shot, age, length);
   return true;
 }

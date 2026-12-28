@@ -306,8 +306,8 @@ export const photoScenes = [
 
 // A snack handed over (PLAY-05) lies over the activity too, standing, seated and for the kinds
 // that take it from the floor.
-const snackScene = (id, kinds, kind, fields = {}, piece = null, { full = false, liked = true, use_piece = true } = {}) => ({
-  id: `treat_${id}`, keys: ["rest"], kinds, piece, room: "living", extra: { snack: true },
+const snackScene = (id, kinds, kind, fields = {}, piece = null, { full = false, liked = true, use_piece = true, screen = false } = {}) => ({
+  id: `treat_${id}`, keys: ["rest"], kinds, piece, room: "living", extra: { snack: true, screen },
   actors: [actor({ activity: "rest", x: 50, y: 50, use_piece, snack: { kind, full, liked }, ...fields })],
 });
 const SEATED = [{ activity: "sit", seat_index: 0, y: 40 }, "armchair"];
@@ -316,7 +316,11 @@ export const snackScenes = [
   snackScene("fruit_seat", PERSON, "fruit", ...SEATED, { liked: false }),
   snackScene("tea_seat", PERSON, "tea", ...SEATED),
   snackScene("tea", PERSON, "tea", {}, null, { liked: false }),
+  snackScene("tv", PERSON, "fruit", { activity: "tv", seat_index: 0, tv_id: "screen" }, "sofa", { screen: true }),
   snackScene("full", PERSON, "cookie", {}, null, { full: true }),
+  snackScene("full_battery", ["robot"], "battery", {}, null, { full: true }),
+  snackScene("full_mori", ["mori"], "cookie", {}, null, { full: true }),
+  snackScene("full_pet", ["cat", "dog", "dog_shiba", "dog_husky", "fox"], "pet_treat", {}, null, { full: true }),
   snackScene("floor", PERSON, "fruit", { idle_step: "floor_sit" }),
   snackScene("battery", ["robot"], "battery"),
   snackScene("mori", ["mori"], "cookie"),
