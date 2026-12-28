@@ -304,6 +304,29 @@ export const photoScenes = [
     { greeting: true, next: "sit", nextPiece: "sofa" }),
 ];
 
+// A snack handed over (PLAY-05) lies over the activity too, standing, seated and for the kinds
+// that take it from the floor.
+const snackScene = (id, kinds, kind, fields = {}, piece = null, { full = false, liked = true, use_piece = true, screen = false } = {}) => ({
+  id: `treat_${id}`, keys: ["rest"], kinds, piece, room: "living", extra: { snack: true, screen },
+  actors: [actor({ activity: "rest", x: 50, y: 50, use_piece, snack: { kind, full, liked }, ...fields })],
+});
+const SEATED = [{ activity: "sit", seat_index: 0, y: 40 }, "armchair"];
+export const snackScenes = [
+  snackScene("cookie", outfits, "cookie"),
+  snackScene("fruit_seat", PERSON, "fruit", ...SEATED, { liked: false }),
+  snackScene("tea_seat", PERSON, "tea", ...SEATED),
+  snackScene("tea", PERSON, "tea", {}, null, { liked: false }),
+  snackScene("tv", PERSON, "fruit", { activity: "tv", seat_index: 0, tv_id: "screen" }, "sofa", { screen: true }),
+  snackScene("full", PERSON, "cookie", {}, null, { full: true }),
+  snackScene("full_battery", ["robot"], "battery", {}, null, { full: true }),
+  snackScene("full_mori", ["mori"], "cookie", {}, null, { full: true }),
+  snackScene("full_pet", ["cat", "dog", "dog_shiba", "dog_husky", "fox"], "pet_treat", {}, null, { full: true }),
+  snackScene("floor", PERSON, "fruit", { idle_step: "floor_sit" }),
+  snackScene("battery", ["robot"], "battery"),
+  snackScene("mori", ["mori"], "cookie"),
+  snackScene("pet", ["cat", "dog", "dog_shiba", "dog_husky", "fox"], "pet_treat"),
+];
+
 // Activities with a name that has no body to look at.
 export const NO_BODY = ["outing_away", "family_away"];
 
@@ -324,10 +347,10 @@ export function sceneResidents(scene, kind, busy) {
   return scene.actors.map((one, i) => {
     const id = String.fromCharCode(112 + i);
     const base = { id, kind: one.kind ?? kind, color: i ? "#6c92b8" : "#d98b6a", personality: "playful", current_room_id: "r", player: {} };
-    if (scene.extra.photo) {
-      const { photo_pose, kind: fixedKind, use_piece = true, ...fields } = one.fields;
+    if (scene.extra.photo || scene.extra.snack) {
+      const { photo_pose, snack, kind: fixedKind, use_piece = true, ...fields } = one.fields;
       const anchor = scene.piece && use_piece ? { furniture_id: "it", furniture_kind: scene.piece } : {};
-      return { ...base, ...anchor, ...fields, kind: fixedKind ?? base.kind, ...(busy && { photo_pose }) };
+      return { ...base, ...anchor, ...fields, kind: fixedKind ?? base.kind, ...(busy && { photo_pose, snack }) };
     }
     if (!busy) return { ...base, activity: "rest", ...IDLE[i] };
     const at = scene.piece ? (one.fields.shared_step || one.fields.pet_step ? PIECE : FRONT) : { x: 50 + i * 16, y: 50 };

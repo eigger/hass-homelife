@@ -221,6 +221,7 @@ class ResidentsMixin:
         now = dt_util.utcnow().timestamp()
         self._collect_memories(now, schedule_save=False)
         member = self.apartment.remove_resident(resident_id)
+        self._treats.pop(resident_id, None)
         self._sync_family()
         self._prune_traces(now)
         self._memory_observations = {
@@ -907,6 +908,8 @@ class ResidentsMixin:
                 decisions=decisions,
             )
         self._commit_unloading(plans, now)
+        if self._advance_snacks(now, plans):
+            self._world_dirty = True
         self._add_event_props(now, plans)
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)

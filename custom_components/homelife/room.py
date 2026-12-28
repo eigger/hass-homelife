@@ -674,6 +674,7 @@ class RoomRuntime(
             *self._mower_deadlines(now),
             *self._visitor_deadlines(now),
             *self._nest_deadlines(now),
+            *self._snack_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

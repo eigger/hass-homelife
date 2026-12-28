@@ -311,6 +311,7 @@ class PhotosMixin:
                 view.get(key) for key in (*BUSY_KEYS, "listening_to", "sun_spot")
             )
             and not (view.get("player") or {}).get("reaction")
+            and not view.get("snack")
             and not (
                 self._throw
                 and self._throw["pet"] == who

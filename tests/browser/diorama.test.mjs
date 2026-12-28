@@ -9348,3 +9348,45 @@ test("a memory card plays its scene apart from the live home and gives it back",
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// PLAY-05: the card offers this resident's snacks, sends one and says how it was taken.
+test("the resident card hands over a snack and shows the answer", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
+    const snack = (kind) => panel.locator(`[data-snack="${kind}"]`);
+    assert.equal(await snack("cookie").isVisible(), false);
+    await panel.locator('[data-diorama-action="toggle-snacks"]').click();
+    assert.equal(await snack("cookie").isVisible(), true);
+    assert.equal(await snack("pet_treat").isVisible(), false);
+    assert.equal(await snack("battery").isVisible(), false);
+    await snack("cookie").click();
+    await page.waitForFunction(() => window.fixture.calls.some((call) =>
+      call.type === "homelife/give_snack" && call.resident_id === "mori" && call.snack === "cookie"));
+    await snack("cookie").waitFor({ state: "hidden" });
+    const publish = (changes) => page.evaluate((changes) => {
+      const { state, publish } = window.fixture;
+      const mori = state.apartment.residents.find((item) => item.id === "mori");
+      delete mori.snack;
+      Object.assign(mori, changes);
+      publish();
+    }, changes);
+    await publish({ treats: { waiting: true } });
+    await panel.locator(".player-dialog").filter({ hasText: "손이 비면 받을게요" }).waitFor();
+    const at = Date.now() / 1000;
+    await publish({ treats: { favorite: "cookie" }, snack: { kind: "cookie", at, until: at + 13, full: false, liked: true } });
+    await panel.locator(".player-dialog").filter({ hasText: "제일 좋아하는 거예요" }).waitFor();
+    assert.match(await panel.locator(".resident-snack-note").innerText(), /좋아하는 간식: 쿠키/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

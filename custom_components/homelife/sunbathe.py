@@ -384,8 +384,13 @@ class SunbatheMixin:
         Those already lying keep their places first, so that nobody who starts a nap
         is given a sleeper's spot; only then are new spots chosen.
         """
+        taken = self._taken_for_look(now)
         napping = sorted(
-            (i for i, plan in enumerate(plans) if self._may_sunbathe(plan, now)),
+            (
+                i
+                for i, plan in enumerate(plans)
+                if plan["id"] not in taken and self._may_sunbathe(plan, now)
+            ),
             key=lambda i: plans[i]["id"],
         )
         naps: dict[int, dict[str, Any]] = {}

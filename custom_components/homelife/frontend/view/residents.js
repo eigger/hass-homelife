@@ -22,6 +22,10 @@ const RESIDENT_KINDS = [
 ];
 export const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 
+// The server checks the same choice again (room_snacks.py).
+export const snacksFor = (kind) => PET_KINDS.includes(kind) ? ["pet_treat"]
+  : kind === "robot" ? ["battery"] : ["cookie", "fruit", "tea"];
+
 export class ViewResidentMethods {
   attendResident() {
     this.visit?.consume();
@@ -118,8 +122,11 @@ export class ViewResidentMethods {
     const away = Boolean(member?.away);
     // Somebody linked to a real person is just out: no library, no book.
     const real = member?.activity === "family_away";
+    const snack = member?.snack, waiting = Boolean(member?.treats?.waiting);
     const dialog = away ? (real ? copy.familyDialog : copy.outingDialog)
       : player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "")
+      : snack ? copy[snack.full ? "snackFull" : snack.liked ? "snackLiked" : "snackThanks"]
+      : waiting ? copy.snackWaiting
       : member?.daily_talk ? (toldStory ?? copy[`thought_recall_${member.memory_recall}`] ?? copy[`dailyTalk_${member.daily_talk}`])
       : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt;
     this.setText(".player-dialog", dialog);
@@ -139,6 +146,20 @@ export class ViewResidentMethods {
       button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);
       button.disabled = this.pending || !this.live || away || !player?.can_interact;
     }
+    const snacks = this.find(".resident-snacks");
+    const offering = cardOpen && !away && this.snackResident === this.selectedResidentId;
+    snacks.hidden = !offering;
+    this.find('[data-diorama-action="toggle-snacks"]').setAttribute("aria-expanded", String(offering));
+    this.find('[data-diorama-action="toggle-snacks"]').disabled = away || !this.live;
+    const choices = member ? snacksFor(member.kind) : [];
+    for (const button of snacks.querySelectorAll('[data-diorama-action="give-snack"]')) {
+      button.hidden = !choices.includes(button.dataset.snack);
+      button.disabled = this.pending || !this.live || Boolean(snack) || waiting;
+    }
+    const note = this.find(".resident-snack-note");
+    const favorite = member?.treats?.favorite;
+    note.hidden = !favorite;
+    this.setText(".resident-snack-note", favorite ? `${copy.snackFavorite}: ${copy[`snack_${favorite}`]}` : "");
     this.setText(".live-resident-name", member ? this.residentName(member) : "");
     this.setText(".live-resident-kind", copy[`char_${member?.kind}`] ?? member?.kind ?? "");
     const where = away ? (real ? copy.familyPlace : copy.outingPlace) : space ? this.roomName(space) : copy.liveResidentUnknown;

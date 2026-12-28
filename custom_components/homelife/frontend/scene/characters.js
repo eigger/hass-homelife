@@ -607,6 +607,7 @@ export class SceneCharacterMethods {
           : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
         info.mood = member.mood;
         info.photoPose = member.photo_pose ?? null;
+        info.snack = member.snack ?? null;
         if (info.photoPose?.kind === "peace" && rig.hands?.[1]) {
           rig.peaceFingers ??= photoFingers(this, rig);
         }

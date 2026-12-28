@@ -26,7 +26,7 @@ const solidMesh = (node) => node.isMesh && node.material.visible !== false && !n
 
 // What a resident carries or stands on, which is not its body.
 export function extrasOf(rig) {
-  return [rig.prop, rig.instrument, rig.book, rig.tool, rig.stool, rig.step, rig.dish].filter((node) => node?.isObject3D);
+  return [rig.prop, rig.snackProp, rig.instrument, rig.book, rig.tool, rig.stool, rig.step, rig.dish].filter((node) => node?.isObject3D);
 }
 
 function meshes(root, skip = []) {
@@ -196,7 +196,7 @@ export function standGap(info, pieces) {
 // The loose things of a resident: the named parts of what is held, and what else is in use.
 export function partsOf(rig) {
   const parts = [];
-  for (const node of [rig.prop, rig.instrument, rig.book, rig.tool]) {
+  for (const node of [rig.prop, rig.snackProp, rig.instrument, rig.book, rig.tool]) {
     if (!node?.isObject3D || !shown(node)) continue;
     const named = Object.values(node.userData.parts ?? {}).filter((part) => part?.isObject3D);
     for (const part of named.length ? named : [node]) if (shown(part)) parts.push(part);

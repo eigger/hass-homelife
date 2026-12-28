@@ -96,7 +96,15 @@ class LooksMixin:
         )
 
     def _taken_for_look(self, now: float) -> set[str]:
-        """Who already has a look, so that no other one asks for them."""
+        """Who something shown already has, so that nothing else asks for them.
+
+        Every chooser of a display (looks, visitors, sun naps, the yard, photos) asks
+        this one question before it calls somebody.
+        """
+        return self._called_by_look(now) | self._eating(now)
+
+    def _called_by_look(self, now: float) -> set[str]:
+        """Who already has a look."""
         return {
             who
             for looks in (
