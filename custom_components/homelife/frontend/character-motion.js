@@ -42,6 +42,22 @@ export function walkSag(rig, gaitPhase, gaitStrength) {
   return (rig.pelvisY - (rig.soles?.[0][0] ?? 0.02)) * (1 - Math.cos(Math.sin(gaitPhase) * gaitStrength * 0.55));
 }
 
+// Volume-preserving squash & stretch along a walking stride: slight squash on plant, slight stretch mid-stride.
+export function walkBounceScale(gaitPhase, gaitStrength = 1, active = true) {
+  if (!active || !Number.isFinite(gaitStrength) || gaitStrength <= 0) return { sx: 1, sy: 1, sz: 1 };
+  const stretch = Math.cos((gaitPhase ?? 0) * 2) * -0.028 * Math.min(1, gaitStrength);
+  const sy = 1 + Math.max(-0.032, Math.min(0.035, stretch));
+  const radial = 1 / Math.sqrt(sy);
+  return { sx: radial, sy, sz: radial };
+}
+
+// Frame-rate-independent exponential spring lag for secondary motion (ears, gentle tilts, hops).
+export function secondaryLag(current, target, dt, rate = 10) {
+  if (!Number.isFinite(dt) || dt <= 0) return target;
+  if (!Number.isFinite(current)) return target;
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;

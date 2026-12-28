@@ -49,12 +49,85 @@ export function windowProjection(windows, space, origin, light) {
   return best;
 }
 
+export function buildVolumetricShaftGeometry() {
+  const offsets = [-0.14, 0, 0.14];
+  const positions = new Float32Array(offsets.length * 4 * 3);
+  const normals = new Float32Array(offsets.length * 4 * 3);
+  const uvs = new Float32Array(offsets.length * 4 * 2);
+  const indices = [];
+  offsets.forEach((z, slice) => {
+    const vBase = slice * 4;
+    const p = [
+      -0.5, -0.5, z,
+       0.5, -0.5, z,
+      -0.5,  0.5, z,
+       0.5,  0.5, z,
+    ];
+    const uv = [0, 0, 1, 0, 0, 1, 1, 1];
+    positions.set(p, vBase * 3);
+    uvs.set(uv, vBase * 2);
+    for (let k = 0; k < 4; k++) {
+      normals[(vBase + k) * 3 + 2] = 1;
+    }
+    indices.push(vBase, vBase + 1, vBase + 2, vBase + 2, vBase + 1, vBase + 3);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function makeShaft(scene) {
-  const mesh = new THREE.Mesh(scene.pool.unitPlane, new THREE.MeshBasicMaterial({
-    map: scene.kit.texShaft, color: "#ffdfa1", transparent: true, depthWrite: false,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-  }));
-  mesh.material.forceSinglePass = true;
+  const geo = scene.pool?.getDetailGeometry
+    ? scene.pool.getDetailGeometry("volumetric-shaft", buildVolumetricShaftGeometry)
+    : buildVolumetricShaftGeometry();
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color("#ffe0a3") },
+      uOpacity: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vNormalV = normalize(normalMatrix * normal);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        float horiz = pow(max(sin(vUv.x * 3.14159265), 0.0), 1.65);
+        float vert = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.08, vUv.y);
+        float streak = 0.78 + 0.22 * sin(vUv.x * 22.0 + vUv.y * 2.5);
+        float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+        float fresnel = smoothstep(0.04, 0.48, ndv);
+        float alpha = horiz * vert * streak * fresnel * uOpacity;
+        gl_FragColor = vec4(uColor * alpha * 1.45, alpha);
+      }`,
+  });
+  Object.defineProperty(mat, "opacity", {
+    enumerable: true,
+    configurable: true,
+    get() { return this.uniforms.uOpacity.value; },
+    set(v) { this.uniforms.uOpacity.value = v; },
+  });
+  mat.forceSinglePass = true;
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.matrixAutoUpdate = false;
   mesh.raycast = () => {};
   scene.houseRoot.add(mesh);

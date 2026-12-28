@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { addCurtain, addWallPanel, joinBoxes } from "./wall-details.js";
 import { OPENING_COLORS } from "../interior-finishes.js";
 import { WALL_T, WALL_H, CONTACT_Y, YARD_Y } from "./shared.js";
+import { applyWindShader } from "./wind-shader.js";
 
 export class ScenePropMethods {
   _tagPick(root, pick) {
@@ -205,10 +206,18 @@ export class ScenePropMethods {
       [0.0, 0.29, 0.09, 0.65, 0.0, 0.1, 0.076, 3],
       [0.0, 0.28, -0.09, -0.62, 0.0, -0.1, 0.076, 1],
     ];
+    this._pottedLeafMats ??= new Map();
     for (const [lx, ly, lz, rx, ry, rz, size, ci] of leaves) {
+      const hex = leafColors[ci % leafColors.length];
+      let leafMat = this._pottedLeafMats.get(hex);
+      if (!leafMat) {
+        leafMat = applyWindShader(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.78 }), { amplitude: 0.008, baseY: 0.22, topY: 0.45 });
+        this._pottedLeafMats.set(hex, leafMat);
+        this.sharedMaterials?.add(leafMat);
+      }
       const leaf = new THREE.Mesh(
         this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(size, 10, 8),
-        this._stdMat(leafColors[ci % leafColors.length], 0.78)
+        leafMat
       );
       if (this.pool) leaf.scale.set(size * 0.85, size * 0.36, size * 1.38);
       else leaf.scale.set(0.85, 0.36, 1.38);
@@ -472,7 +481,7 @@ export class ScenePropMethods {
     for (const [px, py, pz, r, col, hasSnow] of puffs) {
       const leaf = new THREE.Mesh(
         this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 14, 12),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.84 })
+        applyWindShader(new THREE.MeshStandardMaterial({ color: col, roughness: 0.84 }), { amplitude: 0.022, baseY: 0.35, topY: 1.35 })
       );
       if (this.pool) leaf.scale.set(r * 1.08, r * 0.88, r * 1.08);
       else leaf.scale.set(1.08, 0.88, 1.08);
@@ -513,7 +522,7 @@ export class ScenePropMethods {
     for (const [px, py, pz, r, col, hasSnow] of puffs) {
       const bush = new THREE.Mesh(
         this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 12, 10),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.86 })
+        applyWindShader(new THREE.MeshStandardMaterial({ color: col, roughness: 0.86 }), { amplitude: 0.014, baseY: 0.0, topY: 0.28 })
       );
       if (this.pool) bush.scale.set(r * 1.1, r * 0.84, r * 1.1);
       else bush.scale.set(1.1, 0.84, 1.1);
@@ -561,9 +570,11 @@ export class ScenePropMethods {
       ].forEach(([fx, fy, fz], idx) => {
         const fl = new THREE.Group();
         fl.position.set(fx, fy, fz);
+        const fCol = fCols[idx];
+        const petalMat = applyWindShader(new THREE.MeshStandardMaterial({ color: fCol, roughness: 0.72 }), { amplitude: 0.014, baseY: 0.0, topY: 0.28 });
         const petals = new THREE.Mesh(
           this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.026, 8, 6),
-          this._stdMat(fCols[idx], 0.72)
+          petalMat
         );
         if (this.pool) petals.scale.set(0.028, 0.018, 0.028);
         else petals.scale.set(1.08, 0.7, 1.08);
@@ -600,7 +611,11 @@ export class ScenePropMethods {
         for (const foliageMesh of foliageMeshes) {
           if (!foliageMesh?.isMesh || !foliageMesh.material || Array.isArray(foliageMesh.material)) continue;
           // Clone foliage material per instance so seasonal tinting never mutates the shared GLB template.
-          foliageMesh.material = foliageMesh.material.clone();
+          foliageMesh.material = applyWindShader(foliageMesh.material.clone(), {
+            amplitude: kind === "garden_tree" ? 0.022 : 0.014,
+            baseY: kind === "garden_tree" ? 0.35 : 0.0,
+            topY: kind === "garden_tree" ? 1.35 : 0.28,
+          });
           this.gardenBushes?.push({ mesh: foliageMesh, color: baseColor, owner: group });
         }
         this.updateGarden?.();
