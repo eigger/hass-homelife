@@ -390,25 +390,6 @@ class ChoiceMixin:
             **more,
         )
 
-    def _pick(self, member, start, home, now, *, own_bed, fun_only, expected, seed):
-        who = choice.Chooser(
-            member.id,
-            member.kind,
-            start.room_id,
-            member.personality,
-            start.energy,
-            start.fun,
-            own_bed,
-            fun_only,
-            expected,
-            member.traits,
-            start.habits,
-            start.company,
-            local_midnight(start.tick * MOVEMENT_SECONDS)[0],
-        )
-        held = self._choices.get(member.id)
-        return choice.choose(who, home, held, start.done, now, seed)
-
     @staticmethod
     def _show_idle(picks, plans) -> None:
         """Name what is done without furniture, where nothing else took its place.

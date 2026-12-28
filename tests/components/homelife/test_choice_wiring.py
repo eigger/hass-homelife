@@ -9,6 +9,7 @@ import pytest
 from custom_components.homelife import choice
 from custom_components.homelife.diagnostic_world import _shelter, observe, query
 from custom_components.homelife.paper import paper_sites
+from custom_components.homelife.planner.rules import leisure
 from custom_components.homelife.planner.seats import _Seats
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.world_events import Scene
@@ -542,7 +543,8 @@ def test_all_of_a_resident_reaches_the_score(hass):
     )
     seen = {}
     for day in range(12):
-        pick = runtime._pick(
+        pick = leisure.pick(
+            runtime._choices.get(a.id),
             a,
             replace(start, tick=start.tick + day * 86400 // TICK),
             home,
@@ -617,13 +619,15 @@ def test_what_a_rest_is_spent_on_is_told(hass, kind, activity):
     assert record["checks"][-1] == {"reason": "idle_step", "idle_step": activity}
 
 
-def test_a_plain_rest_is_told_as_nothing_more(hass):
+def test_a_plain_rest_is_told_as_nothing_more(hass, monkeypatch):
     now = _at(12)
     runtime = _home(hass, [_person("a", energy=90)], {"home": ("fridge",)}, now - TICK)
     runtime._choices["a"] = choice.Choice(
         "rest", "home", None, None, now - 60, now + 600, now - TICK, 0
     )
-    runtime._pick = lambda *args, **kwargs: choice.Pick(runtime._choices["a"])
+    monkeypatch.setattr(
+        leisure, "pick", lambda *args, **kwargs: choice.Pick(runtime._choices["a"])
+    )
     _, told = _told(runtime, now)
     seen, record = told["a"]
     assert (seen["activity"], seen["idle_step"]) == ("rest", None)

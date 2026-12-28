@@ -62,7 +62,6 @@ from .choice import (
     LEISURE_ACTIVITIES,
     NAP_FIRST,
     NAP_FROM,
-    QUIET,
 )
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
 from .device_roles import LINK_DOMAINS as SHOWN_ONLY
@@ -73,7 +72,6 @@ from .paper import plan_paper
 from .parcel import plan_parcel
 from .planner import commit, decide, hygiene_clock
 from .planner import present as present_view
-from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
 from .planner.commit import errand as write_errand
 from .planner.commit import (
@@ -123,7 +121,7 @@ from .planner.proposal import Who
 from .planner.rules import chores as chore_rule
 from .planner.rules import comfort as comfort_rule
 from .planner.rules import devices as device_rule
-from .planner.rules import hobbies, hygiene
+from .planner.rules import hobbies, hygiene, leisure
 from .planner.rules import meals as meal_rule
 from .planner.rules import pets as pet_rule
 from .planner.rules import sleep as sleep_rule
@@ -136,8 +134,6 @@ from .room_choice import ChoiceMixin
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
     ASLEEP_PLANS,
-    HUNGER_LOSS,
-    MEAL_BELOW,
     POTTER,
     WATCH_WEATHER,
     choose_activity,
@@ -190,31 +186,6 @@ WORK_INTERNALS = (
     "sources",
     "booked",
 )
-
-# Weather that hides the stars. Unknown weather counts as a clear sky.
-STARLESS_WEATHER = (
-    *feelings.WET_WEATHER,
-    "cloudy",
-    "windy-variant",
-    "fog",
-    "lightning",
-)
-
-
-def _stars_out(hour: int, weather: str | None) -> bool:
-    """Whether somebody at the telescope would see anything."""
-    return (hour >= 20 or hour < 5) and weather not in STARLESS_WEATHER
-
-
-ICE_CREAM_CELSIUS = 26.0
-
-
-def _ice_cream_weather(month: int, reading) -> bool:
-    """Whether a room is hot enough for ice cream; the season decides without a sensor."""
-    if reading is not None and reading.valid and not reading.is_stale():
-        return reading.value >= ICE_CREAM_CELSIUS
-    return 6 <= month <= 9
-
 
 # Shared leisure: first tick in the 53-tick cycle and how many ticks it lasts.
 SHARED_WINDOWS = {
@@ -281,49 +252,6 @@ FLOOR_TIDY = ("floor_clear", "floor_wipe")
 MEAL_TABLES = frozenset({"dining_table", "floor_table"})
 # What is watched from the seats of the room instead of having its own.
 SCREEN_KINDS = ("game_console", "home_theater")
-
-
-def _comfortable_leisure_spot(
-    items, seats, member, activity, target, lit, turn, *, lights=(), lux=None
-):
-    """Occasionally favor a quiet desk or sofa near a rug within the same activity.
-
-    A nearby TV is a simple proxy for a potentially noisy reading corner.
-    """
-    if activity not in ("read", "sit") or target is None or turn % 5:
-        return target
-    candidates = [
-        i
-        for i in items
-        if i.kind in LEISURE_ACTIVITIES
-        and not seats.full(i, member.id)
-        and armchair_activity(i, member) == activity
-    ]
-
-    def near(a, b):
-        return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= 1600
-
-    if activity == "read" and (lit or not feelings.darkness(lux)):
-        spots = [
-            i
-            for i in candidates
-            if i.kind == "desk"
-            and not any(near(i, other) for other in items if other.kind == "tv")
-        ]
-        if lit and len(spots) > 1:
-            sources = tuple(lights)
-            nearby = [i for i in spots if any(near(i, light) for light in sources)]
-            spots = nearby or spots
-    elif activity == "sit":
-        spots = [
-            i
-            for i in candidates
-            if i.kind == "sofa"
-            and any(near(i, other) for other in items if other.kind in RUG_KINDS)
-        ]
-    else:
-        spots = []
-    return sorted(spots, key=lambda i: i.id)[turn % len(spots)] if spots else target
 
 
 def _bird_spots(home, space, win, lamp):
@@ -703,16 +631,6 @@ def _pair_friends(awake):
                 view["social_peer_id"] = peer.id
                 other["social_peer_id"] = member.id
                 break
-
-
-# Seconds until a meal below which nobody lies down for a nap.
-NAP_WORTH = 900
-
-
-def _meal_soon(member) -> bool:
-    """Whether they get up to eat before a nap would be worth lying down for."""
-    left = member.hunger - MEAL_BELOW
-    return 0 <= left < HUNGER_LOSS * NAP_WORTH / 3600
 
 
 def _stroll_spot(who: str, slot: int) -> tuple[int, int]:
@@ -1479,7 +1397,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
         local_day = tick.local_day
-        local_clock = tick.local_clock
         airing = tick.airing
         lid_day = tick.lid_day
 
@@ -1645,31 +1562,20 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             self._baths,
         )
 
-        def company_of(res):
-            """The rooms where a friend was resting before this tick.
-
-            Nobody linked to a real person draws anybody: a dated choice of a room
-            would say that they were at home (see family.py). Nor does whoever was
-            linked until just now, of whom nothing done is known any more.
-            """
-            return frozenset(
-                turns[who].key[1]
-                for who, friend in present.items()
-                if who != res.id
-                and who in turns
-                and who not in self.family_links
-                and who in self._done
-                and turns[who].activity in QUIET
-                and connected(res, friend)
-            )
-
         def choice_start(res):
             return self._choice_start(
                 res,
                 slot_base,
                 turns.get(res.id),
                 activity_before[res.id] in ("sleep", "nap", "charge"),
-                partial(company_of, res),
+                partial(
+                    leisure.company_of,
+                    res,
+                    turns,
+                    present,
+                    self.family_links,
+                    self._done,
+                ),
             )
 
         def wanted_in(member, rooms, start, slot, hour) -> tuple[str | None, bool]:
@@ -1709,18 +1615,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 tick, member, rooms, items_of, look, tree_log, self._busy_litter_boxes
             )
 
-        def closed_now(items, room_id, hour) -> set[str]:
-            """Kinds and IDs of the things of a room that a hobby cannot use now."""
-            closed = {i.id for i in items if not self._dustbin_in_reach(i)}
-            if not _stars_out(hour, weather):
-                closed.add("telescope")
-            closed |= self._busy_litter_boxes(items)
-            if not airing:
-                closed.add(jangdok.JARS)
-            if not _ice_cream_weather(local_clock.month, temp_readings.get(room_id)):
-                closed.add("ice_cream_freezer")
-            return closed
-
+        closed_now = partial(
+            leisure.closed_now,
+            tick=tick,
+            airing=airing,
+            reachable=self._dustbin_in_reach,
+            busy=self._busy_litter_boxes,
+        )
         # Pinned residents choose first so nobody takes their desk; a turn at the
         # mirror, a meal at a bowl or a sleep in a pet bed that is under way keeps its
         # place before a new one starts (or a refill: the pourer waits for the next
@@ -2028,49 +1929,24 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 or chore_item
                 or outings.stage(member, now)
             ):
-                rooms = [
-                    room
-                    for room in dict.fromkeys(
-                        (start.room_id, member.room_id, *space_ids)
-                    )
-                    if room in space_ids and room not in start.avoid
-                ] or [start.room_id]
-                held = self._choices.get(member.id)
-                gathering = event_start or (
-                    event_phase == 0 and event_free and current_room_id in event_rooms
-                )
-                if gathering and (
-                    start.slept
-                    or start.napping
+                rooms = leisure.rooms_for(start, member, space_ids)
+                rooms, errand_room, errand_play, start.errand = leisure.destination(
+                    member,
+                    start,
+                    rooms,
+                    current_room_id,
+                    self._choices.get(member.id),
+                    gathering=event_start
                     or (
-                        held
-                        and held.room_id != current_room_id
-                        and held.ends > start.tick * MOVEMENT_SECONDS
-                    )
-                ):
-                    # Their rounds have them there as it starts, as ever. What they
-                    # were at elsewhere waits for a tick.
-                    if not start.napping:
-                        errand_room = current_room_id
-                elif gathering:
-                    # If it does not start, they do something there.
-                    rooms = [current_room_id]
-                elif start.napping:
-                    pass
-                elif nook := hobbies.reading_room(tick, member, seats, rooms, routine):
-                    errand_room = nook
-                elif start.errand is not None and start.errand in ("", *rooms):
-                    errand_room = start.errand or None
-                    errand_play = member.kind in PET_KINDS and not start.slept
-                elif not start.slept:
-                    errand_room, errand_play = wanted_in(
-                        member, rooms, start, slot, hour
-                    )
-                    start.errand = errand_room or ""
-                if errand_room is None and start.slept and not start.napping:
-                    # Up, and nothing taken up yet: a stretch beside the bed.
-                    errand_room = start.room_id
-                    start.errand = errand_room
+                        event_phase == 0
+                        and event_free
+                        and current_room_id in event_rooms
+                    ),
+                    reading_room=partial(
+                        hobbies.reading_room, tick, member, seats, rooms, routine
+                    ),
+                    wanted_in=partial(wanted_in, member, rooms, start, slot, hour),
+                )
                 if errand_room is None:
                     seen_home = self._home_seen(
                         member,
@@ -2092,7 +1968,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                             and (slot % 2 == 1 or event_start)
                         ),
                     )
-                    pick = self._pick(
+                    pick = leisure.pick(
+                        self._choices.get(member.id),
                         member,
                         start,
                         seen_home,
@@ -2105,7 +1982,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         fun_only=routine == "play",
                         expected=NAP_FIRST <= start.energy < NAP_FROM
                         and (
-                            _meal_soon(member)
+                            leisure._meal_soon(member)
                             or (
                                 human
                                 and hobbies.hobby_soon(
@@ -2130,24 +2007,16 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         # Now and then a better lit desk or a quieter sofa.
                         usual = self.apartment.furniture[pick.choice.furniture_id]
                         items, _, lit = self._room_context(usual.room_id, lit_rooms)
-                        spot = _comfortable_leisure_spot(
+                        pick = leisure.comfortable(
+                            pick,
                             items,
                             _Look(seats),
                             member,
-                            pick.choice.activity,
                             usual,
                             lit,
-                            slot // 2,
-                            lights=self._reading_lights(usual.room_id, items),
-                            lux=lux_readings.get(usual.room_id),
-                        )
-                        pick = replace(
-                            pick,
-                            choice=replace(
-                                pick.choice,
-                                furniture_id=spot.id,
-                                furniture_kind=spot.kind,
-                            ),
+                            slot,
+                            self._reading_lights(usual.room_id, items),
+                            lux_readings.get(usual.room_id),
                         )
                     picks[member.id] = pick
                     if decision:
@@ -2183,12 +2052,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                                     for one in pick.top
                                 ],
                             )
-                # Whoever got away on this very tick is in the refuge already, as they
-                # will be shown: what they chose before that waits.
-                if flight == start.flight or flight is None:
-                    current_room_id = errand_room or (
-                        pick.choice.room_id if pick else current_room_id
-                    )
+                current_room_id = leisure.room_for(
+                    start, flight, current_room_id, errand_room, pick
+                )
 
             def preempted(
                 room_id,
@@ -2340,9 +2206,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             # (percent of the room), and whether it is on a cat tree.
             vacuum_spot = None
             vacuum_tree = False
-            activity = "rest"
-            # Whether the activity is a leisure pick (a cat tree may take its place).
-            leisure_pick = False
             cover_jar = None
             # The step of a calendar glance ("special" when the event lasts all day).
             calendar_step = None
@@ -2365,6 +2228,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
             who = Who(
                 has_pick=pick is not None,
+                leisure_turn=leisure.Turn(job, pick, errand_play),
                 device_turn=device_rule.Turn(
                     room_windows,
                     greeted,
@@ -2402,56 +2266,39 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 seats,
                 vacuum=lambda who: device_rule.help_target(tick, who, error_helper),
             )
-            if proposal:
-                reason, activity = proposal.rule, proposal.activity
-                if proposal.room_id != current_room_id:
-                    current_room_id = proposal.room_id
-                    room_items, room_windows, room_lit = self._room_context(
-                        current_room_id, lit_rooms
-                    )
-                target_item = self.apartment.furniture.get(proposal.target_id)
-                welcome_door = self.apartment.openings.get(proposal.opening_id)
-                outing_step, leisure_pick = proposal.step, proposal.leisure
-                if proposal.coping_kind is not None:
-                    climate_coped = proposal.climate_coped
-                    if not climate_coped:
-                        self._coping_abandoned(member, climate_axis)
-                    coping = {"axis": climate_axis, "kind": proposal.coping_kind}
-                if proposal.rule in ("toilet", "wash", "mirror"):
+            assert proposal is not None
+            reason, activity = proposal.rule, proposal.activity
+            if proposal.room_id != current_room_id:
+                current_room_id = proposal.room_id
+                room_items, room_windows, room_lit = self._room_context(
+                    current_room_id, lit_rooms
+                )
+            target_item = self.apartment.furniture.get(proposal.target_id)
+            welcome_door = self.apartment.openings.get(proposal.opening_id)
+            outing_step, leisure_pick = proposal.step, proposal.leisure
+            if proposal.coping_kind is not None:
+                climate_coped = proposal.climate_coped
+                if not climate_coped:
+                    self._coping_abandoned(member, climate_axis)
+                coping = {"axis": climate_axis, "kind": proposal.coping_kind}
+            if proposal.rule in ("toilet", "wash", "mirror"):
+                seats.take(target_item, member.id)
+            if reason == "welcome":
+                greeted |= proposal.record
+            elif reason in ("appliance", "notice"):
+                calendar_step, outing_step = proposal.step, None
+                if activity in CHORE_ACTIVITIES:
+                    seats.take(target_item, member.id, whole=True)
+            elif reason == "device_reaction":
+                target_window, welcome_door = welcome_door, None
+                record = proposal.record
+                vacuum_spot, vacuum_tree = record.spot, record.tree
+                if record.entity is not None:
+                    entity = record.entity
+                    seats.reactions[entity] = seats.reactions.get(entity, 0) + 1
+                    seats.targets[member.id] = (entity, activity)
+                elif activity == FLEE_VACUUM and target_item:
                     seats.take(target_item, member.id)
-                if reason == "welcome":
-                    greeted |= proposal.record
-                elif reason in ("appliance", "notice"):
-                    calendar_step, outing_step = proposal.step, None
-                    if activity in CHORE_ACTIVITIES:
-                        seats.take(target_item, member.id, whole=True)
-                elif reason == "device_reaction":
-                    target_window, welcome_door = welcome_door, None
-                    record = proposal.record
-                    vacuum_spot, vacuum_tree = record.spot, record.tree
-                    if record.entity is not None:
-                        entity = record.entity
-                        seats.reactions[entity] = seats.reactions.get(entity, 0) + 1
-                        seats.targets[member.id] = (entity, activity)
-                    elif activity == FLEE_VACUUM and target_item:
-                        seats.take(target_item, member.id)
-            else:
-                if job and self.apartment.furniture[job.target_id] in room_items:
-                    reason, activity = job.rule, job.activity
-                    target_item = self.apartment.furniture[job.target_id]
-                    leisure_pick = job.leisure
-                elif pick and pick.choice.room_id == current_room_id:
-                    reason = "keep_choice" if pick.kept else "leisure"
-                    activity = pick.choice.activity
-                    if activity in IDLE:
-                        activity = "rest"
-                    target_item = self.apartment.furniture.get(pick.choice.furniture_id)
-                    leisure_pick = True
-                else:
-                    # Somebody expected here, or whose plans just fell through.
-                    reason = "leisure"
-                    activity = "play" if errand_play else "rest"
-                    leisure_pick = True
             if decision:
                 decision.choice(reason, activity, target_item)
             leisure_step = None

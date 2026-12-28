@@ -38,6 +38,7 @@ class Who:
     routine: str | None = None
     machine: Any = None
     has_pick: bool = False
+    leisure_turn: Any = None
 
 
 @dataclass(frozen=True, slots=True)
