@@ -1221,34 +1221,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         )
         return goal
 
-    def _project_places(self, room_id, room_items, member):
-        """Desks of this room, then planters and stoves here before other rooms.
-
-        A writing or a picture already under way is also worth walking to a desk
-        in another room for, or it would wait until its owner happened to be
-        there. A new one is still only begun at a desk in the resident's room.
-        """
-        desks = [i for i in room_items if i.kind == "desk"]
-        goal = member.creative.goal
-        resumed = goal is not None and goal.field in creativity.DESK
-        rooms = self._visit_rooms()
-        wanted = {
-            kind
-            for task in creativity.TASKS.values()
-            if task.field not in creativity.DESK or resumed
-            for kind in task.furniture
-        }
-        others = sorted(
-            (
-                i
-                for i in self.apartment.indoor_furniture()
-                if i.kind in wanted and i not in desks and i.room_id in rooms
-                if i.room_id == room_id or not member.refuge
-            ),
-            key=lambda i: (i.room_id != room_id, i.room_id, i.id),
-        )
-        return desks + others
-
     def _commit_unloading(self, plans, now):
         if not self._cycles:
             return
@@ -2862,39 +2834,57 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             recital = None
             if creativity.drop_recital(member, now, slot // 2):
                 self._world_dirty = True
-            if (
-                leisure_pick
-                and not event_start
-                and not urgent_fun
-                and leisure_step is None
-                and (
-                    activity in ("read", "rest", "window", "sit")
-                    or (activity == "play" and target_item is None)
-                )
-                and (
-                    song := creativity.recital_due(
-                        member, now, slot // 2, (slot_base - slot % 2) * 55
-                    )
-                )
+            if hobbies.creative_turn(
+                who, activity, target_item, leisure_pick, event_start, leisure_step
             ):
-                free = [
-                    i
-                    for i in self._project_places(current_room_id, room_items, member)
-                    if i.kind in creativity.INSTRUMENTS
-                    and not seats.full(i, member.id)
-                    and usable(i.room_id)
-                ]
-                spot = next((i for i in free if i.id == song["spot"]), None)
-                if spot or (free):
-                    spot = spot or free[0]
-                    recital = song
-                    activity, target_item = "create", spot
-                    if spot.room_id != current_room_id:
-                        current_room_id = spot.room_id
+                artist = replace(who, room_id=current_room_id, items=room_items)
+
+                def places(artist=artist):
+                    return hobbies.project_places(
+                        self.apartment,
+                        self._visit_rooms(),
+                        artist.room_id,
+                        artist.items,
+                        artist.member,
+                    )
+
+                art = hobbies.recital(
+                    tick, artist, seats, places, usable
+                ) or hobbies.project(
+                    tick,
+                    artist,
+                    seats,
+                    places=places,
+                    left_desks=self._left_desks(member.id, current_room_id),
+                    usable=usable,
+                    garden_open=self._yard_garden_open(member, now),
+                    season=self._season(now)[0],
+                    windows=room_windows,
+                    completed=self._completed_turns.get(member.id),
+                    activity=activity,
+                    target_item=target_item,
+                )
+                if art:
+                    if art.rule == "recital":
+                        recital = art.record
+                    else:
+                        drawn, pause = art.record.drawn, art.record.pause
+                        if art.record.start_outdoors:
+                            goal = self._start_project(
+                                member, drawn, current_room_id, now
+                            )
+                        if art.record.leave_refuge:
+                            self._air_holds.pop(member.id, None)
+                    activity = art.activity
+                    target_item = self.apartment.furniture.get(art.target_id)
+                    if art.room_id != current_room_id:
+                        current_room_id = art.room_id
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
-                    if song["turn"] is None:
+                    if recital and recital["turn"] is None:
+                        song = recital
+                        spot = target_item
                         song.update(turn=slot // 2, spot=spot.id)
                         self._world_dirty = True
                         self._log_journal(
@@ -2907,102 +2897,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                             work_id=song["work"]
                             if song["work"] in self.apartment.works
                             else None,
-                        )
-            if (
-                leisure_pick
-                and not event_start
-                and not urgent_fun
-                and self._completed_turns.get(member.id) != slot // 2
-                and leisure_step is None
-                and (
-                    activity in ("read", "rest", "window", "sit")
-                    or (activity == "play" and target_item is None)
-                )
-                and (
-                    creativity.work_turn(
-                        self.apartment,
-                        member,
-                        now,
-                        slot // 2,
-                        (slot_base - slot % 2) * 55,
-                    )
-                )
-            ):
-                # A workplace in another room is worth walking to, unless the
-                # resident is sheltering in this one.
-                places = self._project_places(current_room_id, room_items, member)
-                # Someone who left stuffy air still goes back to work at their desk.
-                places += self._left_desks(member.id, current_room_id)
-
-                if not goal:
-                    # Only places that can really be used now are drawn from, so
-                    # a dark kitchen never holds back a lit desk.
-                    drawn = creativity.draw(
-                        self.apartment,
-                        member,
-                        now,
-                        places={
-                            i.kind
-                            for i in places
-                            if not seats.full(i, member.id) and usable(i.room_id)
-                        }
-                        # A garden in the yard is chosen here and worked on there.
-                        | (
-                            {"planter_box"}
-                            if self._yard_garden_open(member, now)
-                            else set()
-                        ),
-                        season=self._season(now)[0],
-                        weather=weather if room_windows else None,
-                    )
-                    if drawn and creativity.outdoors(self.apartment, drawn.kind):
-                        goal = self._start_project(member, drawn, current_room_id, now)
-                project = goal or drawn
-                kinds = (
-                    creativity.TASKS[project.kind].furniture if project else ("desk",)
-                )
-                desks = [i for i in places if i.kind in kinds]
-                free = [i for i in desks if not seats.full(i, member.id)]
-                desk = next((i for i in free if goal and i.id == goal.desk), None)
-                spot = desk
-                if not desk or not usable(desk.room_id):
-                    # A second stove in a lit room is as good as the goal's own.
-                    spot = next(
-                        (i for i in free if usable(i.room_id)),
-                        desk or (free[0] if free else None),
-                    )
-                # A workplace in another room is dark only if a free spot there
-                # is; with none free it is busy, whatever this room is like.
-                dark = (
-                    not usable(spot.room_id)
-                    if spot
-                    else not (project and desks) and not usable(current_room_id)
-                )
-                waiting = (
-                    not desks
-                    and project is not None
-                    and creativity.outdoors(self.apartment, project.kind)
-                )
-                if waiting:
-                    # No lamp indoors would help it.
-                    pause = "yard"
-                elif dark:
-                    pause = "dark"
-                elif not spot:
-                    if desks:
-                        pause = "busy" if kinds == ("desk",) else "busy_place"
-                    elif project:
-                        pause = creativity.missing_reason(project.kind)
-                    else:
-                        pause = "missing_desk"
-                else:
-                    activity, target_item = "create", spot
-                    if spot in self._left_desks(member.id, current_room_id):
-                        self._air_holds.pop(member.id, None)
-                    if spot.room_id != current_room_id:
-                        current_room_id = spot.room_id
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
                         )
 
             if (
@@ -3018,41 +2912,31 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     goal, working = None, False
             if decision:
                 decision.choice("creative_project", activity, target_item)
-            if (
-                leisure_pick
-                and leisure_step is None
-                and cat_prop_step is None
-                and care_step is None
-                and tree_turn is None
-                and ball_role is None
-                and activity in ("rest", "sit", "window", "play")
-                and (
-                    activity != "play"
-                    or target_item is None
-                    or target_item.kind in RUG_KINDS
-                )
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and not (pinned or reaction or coping or climate_axis)
-            ):
-                offer = conversation_turn is not None
-                for interest in self.conversations.interests(member.id, now, offer):
-                    if interest.kind == "bird":
-                        win = self.apartment.openings.get(interest.target)
-                        if win not in room_windows:
-                            continue
-                        activity, target_item, target_window = "window", None, win
-                    else:
-                        display = self.apartment.furniture.get(interest.target)
-                        if (
-                            member.kind in PET_KINDS
-                            or display not in room_items
-                            or seats.full(display, member.id)
-                        ):
-                            continue
-                        activity, target_item = "admire", display
-                    if offer:
-                        conversation_turn.offered[member.id] = interest
-                    break
+            interest = hobbies.interest(
+                tick,
+                replace(who, room_id=current_room_id, items=room_items),
+                seats,
+                leisure_pick=leisure_pick,
+                leisure_step=leisure_step,
+                cat_prop_step=cat_prop_step,
+                care_step=care_step,
+                tree_turn=tree_turn,
+                ball_role=ball_role,
+                activity=activity,
+                target_item=target_item,
+                coping=coping,
+                room_windows=room_windows,
+                interests=self.conversations.interests(
+                    member.id, now, conversation_turn is not None
+                ),
+            )
+            if interest:
+                activity = interest.activity
+                target_item = self.apartment.furniture.get(interest.target_id)
+                if interest.opening_id:
+                    target_window = self.apartment.openings[interest.opening_id]
+                if conversation_turn is not None:
+                    conversation_turn.offered[member.id] = interest.record
 
             seat_index: int | None = care_seat
             if activity in SCREEN_REACTIONS and target_item:

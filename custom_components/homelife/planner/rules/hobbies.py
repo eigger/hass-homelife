@@ -1,7 +1,11 @@
 """Library visits, household pastimes and creative work on a free turn."""
 
-from ... import housework, jangdok, outings
-from ..const import ROBOT_VACUUM
+from dataclasses import dataclass
+from typing import Any
+
+from ... import creativity, housework, jangdok, outings
+from ...const import PET_KINDS
+from ..const import ROBOT_VACUUM, RUG_KINDS
 from ..proposal import Proposal, SeatsView, Who
 from ..tick import Tick
 
@@ -279,4 +283,228 @@ def pastime(
                 record=(chore, leisure_source),
                 leisure=True,
             )
+    return None
+
+
+def project_places(home, rooms, room_id, room_items, member):
+    """Desks of this room, then planters and stoves here before other rooms.
+
+    A writing or a picture already under way is also worth walking to a desk
+    in another room for, or it would wait until its owner happened to be
+    there. A new one is still only begun at a desk in the resident's room.
+    """
+    desks = [i for i in room_items if i.kind == "desk"]
+    goal = member.creative.goal
+    resumed = goal is not None and goal.field in creativity.DESK
+    wanted = {
+        kind
+        for task in creativity.TASKS.values()
+        if task.field not in creativity.DESK or resumed
+        for kind in task.furniture
+    }
+    others = sorted(
+        (
+            i
+            for i in home.indoor_furniture()
+            if i.kind in wanted and i not in desks and i.room_id in rooms
+            if i.room_id == room_id or not member.refuge
+        ),
+        key=lambda i: (i.room_id != room_id, i.room_id, i.id),
+    )
+    return desks + others
+
+
+def creative_turn(who, activity, target_item, leisure_pick, event_start, leisure_step):
+    return (
+        leisure_pick
+        and not event_start
+        and not who.urgent_fun
+        and leisure_step is None
+        and (
+            activity in ("read", "rest", "window", "sit")
+            or (activity == "play" and target_item is None)
+        )
+    )
+
+
+def recital(tick, who, seats, places, usable):
+    member, now, slot, slot_base = who.member, tick.now, who.slot, tick.slot_base
+    if song := creativity.recital_due(
+        member, now, slot // 2, (slot_base - slot % 2) * 55
+    ):
+        free = [
+            i
+            for i in places()
+            if i.kind in creativity.INSTRUMENTS
+            and not seats.full(i, member.id)
+            and usable(i.room_id)
+        ]
+        spot = next((i for i in free if i.id == song["spot"]), None)
+        if spot or (free):
+            spot = spot or free[0]
+
+            return Proposal("recital", "create", spot.room_id, spot.id, record=song)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Work:
+    drawn: Any
+    start_outdoors: bool
+    pause: str | None
+    leave_refuge: bool
+
+
+def project(
+    tick,
+    who,
+    seats,
+    *,
+    places,
+    left_desks,
+    usable,
+    garden_open,
+    season,
+    windows,
+    completed,
+    activity,
+    target_item,
+):
+    member, current_room_id = who.member, who.room_id
+    now, slot, slot_base = tick.now, who.slot, tick.slot_base
+    goal = member.creative.goal
+    pause = drawn = None
+    start_outdoors = False
+    if completed == slot // 2 or not creativity.work_turn(
+        tick.apartment, member, now, slot // 2, (slot_base - slot % 2) * 55
+    ):
+        return None
+    places = places() + left_desks
+    if not goal:
+        # Only places that can really be used now are drawn from, so
+        # a dark kitchen never holds back a lit desk.
+        drawn = creativity.draw(
+            tick.apartment,
+            member,
+            now,
+            places={
+                i.kind
+                for i in places
+                if not seats.full(i, member.id) and usable(i.room_id)
+            }
+            # A garden in the yard is chosen here and worked on there.
+            | ({"planter_box"} if garden_open else set()),
+            season=season,
+            weather=tick.weather if windows else None,
+        )
+        if drawn and creativity.outdoors(tick.apartment, drawn.kind):
+            goal = drawn
+            start_outdoors = True
+    project = goal or drawn
+    kinds = creativity.TASKS[project.kind].furniture if project else ("desk",)
+    desks = [i for i in places if i.kind in kinds]
+    free = [i for i in desks if not seats.full(i, member.id)]
+    desk = next((i for i in free if goal and i.id == goal.desk), None)
+    spot = desk
+    if not desk or not usable(desk.room_id):
+        # A second stove in a lit room is as good as the goal's own.
+        spot = next(
+            (i for i in free if usable(i.room_id)),
+            desk or (free[0] if free else None),
+        )
+    # A workplace in another room is dark only if a free spot there
+    # is; with none free it is busy, whatever this room is like.
+    dark = (
+        not usable(spot.room_id)
+        if spot
+        else not (project and desks) and not usable(current_room_id)
+    )
+    waiting = (
+        not desks
+        and project is not None
+        and creativity.outdoors(tick.apartment, project.kind)
+    )
+    if waiting:
+        # No lamp indoors would help it.
+        pause = "yard"
+    elif dark:
+        pause = "dark"
+    elif not spot:
+        if desks:
+            pause = "busy" if kinds == ("desk",) else "busy_place"
+        elif project:
+            pause = creativity.missing_reason(project.kind)
+        else:
+            pause = "missing_desk"
+    else:
+        return Proposal(
+            "creative_project",
+            "create",
+            spot.room_id,
+            spot.id,
+            record=Work(drawn, start_outdoors, None, spot in left_desks),
+        )
+    return Proposal(
+        "creative_project",
+        activity,
+        current_room_id,
+        target_item.id if target_item else None,
+        record=Work(drawn, start_outdoors, pause, False),
+    )
+
+
+def interest(
+    tick,
+    who,
+    seats,
+    *,
+    leisure_pick,
+    leisure_step,
+    cat_prop_step,
+    care_step,
+    tree_turn,
+    ball_role,
+    activity,
+    target_item,
+    coping,
+    room_windows,
+    interests,
+):
+    member, room_items = who.member, who.items
+    if (
+        leisure_pick
+        and leisure_step is None
+        and cat_prop_step is None
+        and care_step is None
+        and tree_turn is None
+        and ball_role is None
+        and activity in ("rest", "sit", "window", "play")
+        and (activity != "play" or target_item is None or target_item.kind in RUG_KINDS)
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+        and not (who.pinned or who.reaction or coping or who.climate_axis)
+    ):
+        for interest in interests:
+            if interest.kind == "bird":
+                win = tick.apartment.openings.get(interest.target)
+                if win not in room_windows:
+                    continue
+                return Proposal(
+                    "interest",
+                    "window",
+                    who.room_id,
+                    opening_id=win.id,
+                    record=interest,
+                )
+            else:
+                display = tick.apartment.furniture.get(interest.target)
+                if (
+                    member.kind in PET_KINDS
+                    or display not in room_items
+                    or seats.full(display, member.id)
+                ):
+                    continue
+                return Proposal(
+                    "interest", "admire", who.room_id, display.id, record=interest
+                )
+
     return None

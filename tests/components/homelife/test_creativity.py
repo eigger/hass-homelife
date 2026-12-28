@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import creativity as art
 from custom_components.homelife.apartment import Apartment, CeilingLight, Furniture
+from custom_components.homelife.planner.rules.hobbies import project_places
 from custom_components.homelife.room import RoomRuntime
 
 from .helpers import preview
@@ -497,14 +498,20 @@ def test_a_started_picture_is_resumed_at_a_desk_in_another_room(hass):
     runtime, member = away_from_the_desk(hass)
     items = runtime._room_context("home", set())[0]
     # Nothing new is begun from here: the draw still sees this room's desk only.
-    assert not runtime._project_places("home", items, member)
+    assert not project_places(
+        runtime.apartment, runtime._visit_rooms(), "home", items, member
+    )
     member.creative.sequence = 1
     member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
-    places = runtime._project_places("home", items, member)
+    places = project_places(
+        runtime.apartment, runtime._visit_rooms(), "home", items, member
+    )
     assert [item.id for item in places] == [DESK]
     # Someone sheltering in a room does not leave it for a desk.
     member.refuge = {"room_id": "home", "axis": "cold"}
-    assert not runtime._project_places("home", items, member)
+    assert not project_places(
+        runtime.apartment, runtime._visit_rooms(), "home", items, member
+    )
     member.refuge = None
     member.creative.goal.required_us = 1800 * art.SECOND
     noon = int(
