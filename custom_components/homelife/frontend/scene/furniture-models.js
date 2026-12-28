@@ -504,11 +504,11 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, cabW, 0.18, d - 0.06, cabX, height - topT - 0.09, 0, ctx.kit.matWoodLight, 0.012);
 
   // Slim under-apron & drawer front/pull
-  ctx._addBox(g, w - 0.08, 0.035, d - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid);
+  ctx._addRoundedBox(g, w - 0.08, 0.035, d - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid, 0.008);
   ctx._addRoundedBox(g, cabW - 0.025, 0.075, 0.016, cabX, height - topT - 0.055, (d - 0.06) / 2 + 0.004, ctx.kit.matWoodMid, 0.006);
   ctx._addRoundedBox(g, cabW - 0.025, 0.075, 0.016, cabX, height - topT - 0.14, (d - 0.06) / 2 + 0.004, ctx.kit.matWoodMid, 0.006);
-  ctx._addBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.055, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark);
-  ctx._addBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.14, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.055, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark, 0.004);
+  ctx._addRoundedBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.14, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark, 0.004);
 
   // 4 tapered dark metal legs + rear stretcher
   addTaperedLegs(
@@ -2122,7 +2122,7 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
   ctx._addRoundedBox(g, tableW, topT, tableD, 0, height - topT / 2, 0, ctx.kit.matWoodLight, 0.016);
 
   // Apron & 4 sturdy tapered legs
-  ctx._addBox(g, tableW - 0.08, 0.035, tableD - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid);
+  ctx._addRoundedBox(g, tableW - 0.08, 0.035, tableD - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid, 0.008);
   addTaperedLegs(
     g,
     [
@@ -2253,18 +2253,18 @@ function buildBookcase(ctx, g, targetW, targetD, ghost) {
   // Primary wood frame (crown, side panels, plinth, shelves) added first
   ctx._addRoundedBox(g, w + 0.02, 0.035, d + 0.015, 0, height - 0.018, 0, ctx.kit.matWoodLight, 0.01);
   for (const side of [-1, 1]) {
-    ctx._addBox(g, sideT, height - 0.04, d - 0.02, side * (w / 2 - sideT / 2), height / 2 - 0.01, 0, ctx.kit.matWoodLight);
+    ctx._addRoundedBox(g, sideT, height - 0.04, d - 0.02, side * (w / 2 - sideT / 2), height / 2 - 0.01, 0, ctx.kit.matWoodLight, 0.006);
   }
-  ctx._addBox(g, w - sideT * 2, 0.06, d - 0.04, 0, 0.03, 0, ctx.kit.matWoodLight);
+  ctx._addRoundedBox(g, w - sideT * 2, 0.06, d - 0.04, 0, 0.03, 0, ctx.kit.matWoodLight, 0.006);
   const shelfYs = [0.08, 0.36, 0.64, 0.88];
   for (const sy of shelfYs) {
-    ctx._addBox(g, w - sideT * 2, 0.026, d - 0.03, 0, sy, 0.005, ctx.kit.matWoodLight);
+    ctx._addRoundedBox(g, w - sideT * 2, 0.026, d - 0.03, 0, sy, 0.005, ctx.kit.matWoodLight, 0.005);
   }
 
   // Recessed back panel & slim dark metal vertical accents
   ctx._addBox(g, w - sideT * 2, height - 0.08, 0.022, 0, height / 2, -d / 2 + 0.016, ctx.kit.matWoodMid);
   for (const side of [-1, 1]) {
-    ctx._addBox(g, 0.018, height, 0.022, side * (w / 2 + 0.002), height / 2, d / 2 - 0.015, ctx.kit.matMetalDark);
+    ctx._addRoundedBox(g, 0.018, height, 0.022, side * (w / 2 + 0.002), height / 2, d / 2 - 0.015, ctx.kit.matMetalDark, 0.004);
   }
 
   // Rich shelf decorations
@@ -2382,7 +2382,7 @@ function buildDresser(ctx, g, targetW, targetD, ghost) {
     0.08
   );
   for (const dy of pullXs) {
-    ctx._addBox(g, Math.min(0.14, w * 0.22), 0.014, 0.016, 0, dy, (d - 0.03) / 2 + 0.024, ctx.kit.matMetalDark);
+    ctx._addRoundedBox(g, Math.min(0.14, w * 0.22), 0.014, 0.016, 0, dy, (d - 0.03) / 2 + 0.024, ctx.kit.matMetalDark, 0.004);
   }
 
   // Taller than somebody's reach over the top, so the front is wiped, as on the console.

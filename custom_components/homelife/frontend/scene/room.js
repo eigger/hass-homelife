@@ -358,7 +358,7 @@ export class SceneRoomMethods {
           this.cutawayWalls.push(wall);
           wallCells.set(cellKey, wall);
           if (!shared && height === WALL_H && length >= 1) {
-            decorationSites.push({ wall, room: sp, sign: interiorSign });
+            decorationSites.push({ wall, room: sp, sign: interiorSign, length });
           }
         }
       };

@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
-import { CAP_H, WALL_T } from "./shared.js";
+import { CAP_H, WALL_H, WALL_T } from "./shared.js";
 
 // A cell keeps its rectangular footprint and its six wallpaper material slots.
 // Round only exposed ends: adjacent cells must meet flush, even at a window.
@@ -149,8 +149,14 @@ export function dressWalls(ctx, walls) {
   if (ctx.quality === "low" || !ctx.kit.prints) return;
   const occupied = [...ctx.furnitureGroups.values()].map(({ group }) => new THREE.Box3().setFromObject(group));
   const counts = new Map();
-  for (const { wall, room, sign } of walls) {
+  for (const { wall, room, sign, length = 1 } of walls) {
     const { group, fixtures } = wall;
+    // Subtle architectural dado rail & flush crown molding inside the wall group so cutaway scales them cleanly.
+    const trimW = Math.max(0.2, length - 0.02);
+    const dado = ctx._addBox(group, trimW, 0.026, 0.014, 0, 0.42, sign * (WALL_T / 2 + 0.006), ctx.kit.matWoodMid, false, true);
+    dado.userData.wallTrim = true;
+    const crown = ctx._addBox(group, trimW, 0.022, WALL_T + 0.018, 0, WALL_H + CAP_H - 0.011, 0, ctx.kit.matWallCap, false, true);
+    crown.userData.wallTrim = true;
     const count = counts.get(room.id) ?? 0;
     if (count >= 2 || fixtures.length || !["living", "bedroom", "kitchen"].includes(room.kind)) continue;
     const bounds = new THREE.Box3(new THREE.Vector3(-0.37, 0.77, -0.17), new THREE.Vector3(0.37, 1.39, 0.17));

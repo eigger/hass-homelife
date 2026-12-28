@@ -89,6 +89,8 @@ export class DioramaView {
     } catch { /* The default still works when browser storage is unavailable. */ }
     this.quality = "balanced";
     try { const saved = localStorage.getItem("homelife.quality"); if (["low", "balanced", "high"].includes(saved)) this.quality = saved; } catch { /* Use the default. */ }
+    this.tiltShift = false;
+    try { this.tiltShift = localStorage.getItem("homelife.tiltShift") === "1"; } catch { /* Use the default. */ }
     this.skyHeading = "south";
     try { const saved = localStorage.getItem("homelife.skyHeading"); if (["south", "north", "east", "west"].includes(saved)) this.skyHeading = saved; } catch { /* Use the default. */ }
     this.lastCelestialAt = 0;
@@ -142,11 +144,25 @@ export class DioramaView {
       this.wake();
     });
     const qualitySelect = this.find(".quality-select");
+    const tiltShiftToggle = this.find(".tilt-shift-toggle");
+    const syncTiltShiftControl = () => {
+      if (!tiltShiftToggle) return;
+      tiltShiftToggle.checked = this.tiltShift;
+      tiltShiftToggle.disabled = this.quality !== "high";
+    };
     qualitySelect.value = this.quality;
     qualitySelect.addEventListener("change", () => {
       this.quality = ["low", "balanced", "high"].includes(qualitySelect.value) ? qualitySelect.value : "balanced";
       try { localStorage.setItem("homelife.quality", this.quality); } catch { /* Keep session preference. */ }
+      syncTiltShiftControl();
       this.renderer?.setQuality(this.quality, this.room);
+      this.wake();
+    });
+    syncTiltShiftControl();
+    tiltShiftToggle?.addEventListener("change", () => {
+      this.tiltShift = Boolean(tiltShiftToggle.checked);
+      try { localStorage.setItem("homelife.tiltShift", this.tiltShift ? "1" : "0"); } catch { /* Keep session preference. */ }
+      this.renderer?.setTiltShift?.(this.tiltShift);
       this.wake();
     });
     const frameRateSelect = this.find(".frame-rate-select");
@@ -386,6 +402,7 @@ export class DioramaView {
       }) ?? null;
       this.renderer.setSkyHeading(this.skyHeading);
       this.renderer.setQuality(this.quality);
+      this.renderer.setTiltShift?.(this.tiltShift);
       this.renderer.setAutoCutaway(this.autoCutaway);
       this.renderer.resize();
       if (this.fallbackEl) this.fallbackEl.hidden = true;
