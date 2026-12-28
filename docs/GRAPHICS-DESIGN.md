@@ -2,7 +2,7 @@
 
 [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서) · [구현 에이전트 지침서](GRAPHICS-AGENT.md) · [에셋 도입 설계](ASSETS-DESIGN.md) · [Three.js 공식 예제](https://threejs.org/examples/)
 
-**상태** — GFX-01~06 구현과 Chromium 검증 완료. 이 묶음에 남은 작업 ID는 없다. 전체 프로젝트의 우선순위는 게임 설계에서 관리한다.
+**상태** — GFX-01~09 구현과 단위·핵심 Chromium 검증 완료. 이 묶음에 남은 작업 ID는 없다. 전체 프로젝트의 우선순위는 게임 설계에서 관리한다.
 
 ## 목표와 경계
 
@@ -92,6 +92,9 @@
 | GFX-04 | 완료 | 균형·높음에서 발광부별 빛무리를 채택했다. 저해상도 Bloom 시제품은 벽까지 번져 제외했다. |
 | GFX-05 | 완료 | 비 오는 현관 안쪽 1.55칸에서 보행 거리가 고양이 0.16칸, 다른 주민 0.22칸 쌓이면 좌우 발자국을 번갈아 찍는다. 낮음은 생략하고 균형 12개·6초, 높음 24개·9초까지 유지한다. |
 | GFX-06 | 완료 | 높음에서 디딤돌 3개와 우편함 음영을 한 번에 그리고 눈이 쌓이면 기존 우편함 음영만 쓴다. 침실·거실마다 햇빛이 가장 잘 드는 창 하나에 빛줄기와 바닥 햇살을 맞춘다. |
+| GFX-07 | 완료 | 클레이 SSS(`homelife-clay`), 식생 바람 셰이더(`wind-shader.js`), 보행 탄성/보조 모션(`walkBounceScale`·`secondaryLag`), 간접 반사광 3점, 월드 좌표 재질 미세 변화, 3슬라이스 볼류메트릭 빛줄기를 적용했다. `motion-audit`의 기존 `pop@partner` 5건이 해소되어 기준 목록에서 제거했다. |
+| GFX-08 | 완료 | 패널 `high` 전용 WebGL2 MSAA 4× HDR 후처리(`post-process.js`): GTAO(0.5~0.75× 양방향 블러), 발광 마스크 전용 Selective Bloom(비발광 고체=검정 오클루더, 구름/낮 비발광 시 생략), ACES + 따뜻한 톤커브 Color Grading, `outline.js` 차폐용 깊이(`gl_FragDepth`) 되쓰기, `pcss-shadow.js` 가변 그림자(`shadowRadius > 1.05`), `high` 동적 해상도(`postScale` 우선 하향). 대시보드 카드에서는 `allowPostProcess: false`로 비활성화한다. TAA는 저FPS·정지 프레임 잔상 우려로 제외했다. |
+| GFX-09 | 완료 | 책상·식탁·책장·서랍장 잔여 각진 부품에 베벨을 확장하고, 개구부 없는 외벽 그룹 내부에 웨인스코팅 레일과 밀착 크라운 몰딩을 추가했다. 패널 카메라 설정에 선택형 `Tilt-shift` 토글(기본 OFF, `high` 라이브 전용, 편집 시 자동 해제)을 추가했다. |
 
 <a id="gfx-results"></a>
 
@@ -150,3 +153,22 @@ GFX-01 직후 전체 보기와 편집의 호출은 각각 180회와 203회였다
 프런트엔드 363건과 Chromium 42건을 통과했다. 최종 보완 후 관련 Chromium 검사도 다시 통과했다. 같은 카메라로 전후 화면을 비교했고 자동 검사에서 보행·만료·러그·문턱, 입구와 발코니, 주민을 들어 올렸을 때의 그림자 높이, 적설·노을·밤과 카메라 회전을 확인했다. 품질 전환과 방 재구성을 세 번 반복해 같은 상태에서 자원 수가 안정된 것을 확인했다. 기존 크기 변경과 카드 재연결 검사도 통과했다. 자체 점검으로 마쳤고 별도 독립 리뷰는 진행하지 않았다. 실제 HA 설치와 실기기 GPU는 미검증이다.
 
 최종 리뷰에서 조명 배치 미리보기에도 기존 배치 판정에 맞춰 빨강·초록 윤곽선을 표시하도록 수정했다. 두 색을 확인하는 Chromium 회귀 검사를 추가하고 그래픽 관련 Chromium 2건, 프런트엔드 363건, WSL pytest 1,360건과 Ruff를 다시 확인했다.
+
+<a id="gfx-07-09-results"></a>
+
+### GFX-07~09 측정과 검증
+
+기준은 PR #362(`f53a82a`) 위에서 3단계 커밋(`dc1b252`, `1ba84a5`, `03c207a`)과 Selective Bloom 구름 제외·깊이 버퍼 되쓰기 수정(`f59bc44`)을 적용한 상태다. Playwright 헤드리스 Chromium · **ANGLE Metal (Apple M4)** · DPR 1 · `900×560` 렌더 버퍼에서 2방(거실+주방), 주민 5명(흰 고양이 `Nabi` 포함), 예열 52프레임 후 연속 24프레임을 측정했다.
+
+| 장면 (Apple M4 Metal) | 호출 | 삼각형 | 형상 / 텍스처 | 중앙값 / p95 (ms) | Bloom 활성 | GL 오류 |
+|---|---:|---:|---|---|---|---:|
+| 주간 `balanced` | 363 | 161,708 | 184 / 42 | 1.0 / 1.4 | false | 0 |
+| 주간 `high` (후처리, 비발광) | 694 | 318,110 | 186 / 48 | 2.2 / 2.8 | false | 0 |
+| 야간 `high` (후처리 + 발광 Bloom) | 1,078 | 473,690 | 192 / 50 | 2.3 / 2.6 | true | 0 |
+
+- **채택/제외 기준**:
+  - **TAA 제외**: HomeLife는 프레임 제한·정지 구간·오버레이 UI 비중이 높아 시간 누적 잔상(ghosting) 위험이 크므로 **WebGL2 MSAA 4× HDR FBO**를 채택했다.
+  - **Selective Bloom 재도입**: GFX-04의 일반 저해상도 Bloom 대신 **발광 전용 마스크 패스(`BLOOM_THRESHOLD = 0.45`)**와 `skyFxGroup`/비반딧불이 `weatherFxGroup` 제외를 적용해 흰 고양이와 석고벽 번짐 없이 조명 갓·TV 발광만 처리했다. 낮에 발광체가 없으면 Bloom 패스와 FBO를 건너뛴다.
+  - **Tilt-Shift 선택형 유지**: 상·하단 가독성을 해칠 수 있어 기본 OFF, 패널 `high` 라이브 모드 전용 옵션으로 제공하고 편집 모드에서는 자동 해제한다.
+  - **대시보드 카드 격리**: `lovelace-card.js`는 `allowPostProcess: false`를 전달해 `quality: "high"` 설정에서도 멀티패스 후처리를 생성하지 않는다.
+- **자동 검증**: 프런트엔드 전체(`npm test`) 1,279건 통과(기존 `motion-audit` `pop@partner` 5건 해소 포함), 신규 단위 테스트 `tests/frontend/graphics-upgrade.test.mjs` 6건 통과. Chromium 8개 스위트 통과: `GFX-01~04`(`graphics keep picks...`), `GFX-05~06`(`wet entry prints...`), `GFX-07~09`, `AST-02`, `AST-03`, `AST-05`, `AST-06`, `AST-07` (`AST-05`/`AST-06`의 `renderOnce()`가 멀티패스 호출을 `autoReset = false`로 합산하도록 수정; 윤곽선 벽 차폐, Bloom 게이트, `Tilt-shift` 편집 해제, 3회 품질 전환 메모리 안정성, 카드 비활성화, `gl.getError() === 0`). 실제 HA 설치·모바일 GPU·비Apple GPU 검증은 미확인으로 남아 있다.

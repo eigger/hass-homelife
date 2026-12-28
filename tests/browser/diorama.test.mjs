@@ -5811,6 +5811,136 @@ test("wet entry prints, grounded contacts and directional sunlight survive quali
   }
 });
 
+test("GFX-07~09 post-processing stays panel-high only, preserves outline occlusion, gates bloom, and avoids leaks", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 420 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("mori"));
+
+    const result = await page.evaluate(async () => {
+      const THREE = await import("/vendor/three.module.min.js");
+      const view = document.querySelector("homelife-panel").diorama;
+      const s = view.renderer;
+      view.stop();
+      const room = structuredClone(window.fixture.state);
+      const world = room.apartment;
+      world.furniture_sizes = { sofa: [36, 22] };
+      world.furniture = [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }];
+      world.openings = [{ id: "w1", room_id: "home", side: "north", offset: 1, kind: "window" }];
+      world.lights = [{ id: "l1", room_id: "home", x: 60, y: 12, state: "off", on: false, entity_id: null }];
+      world.spaces.forEach(sp => { sp.lit = false; });
+      s.setRoom(room);
+      let now = 8000;
+      const frame = () => s.render(now += 50, 0.05, true);
+
+      s.setQuality("high", room);
+      s.setWeather({ sky: "day", motion: "day" });
+      s.setCelestial({ sunState: { attributes: { elevation: 30, azimuth: 210 } } });
+      frame();
+      const dayPost = Boolean(s.postProcess && !s.postProcess.disposed);
+      const dayBloom = Boolean(s.postProcess?.bloomActive);
+      const pcssRadius = s.dirLight.shadow.radius;
+      const shaftSlices = s.windowBeams?.[0]?.shaft?.geometry?.index?.count ?? 0;
+
+      // Turn on room light at night -> emissive bloom activates cleanly.
+      world.lights[0].state = "on";
+      world.lights[0].on = true;
+      world.spaces[0].lit = true;
+      s.setRoom(room);
+      s.setWeather({ sky: "night", motion: "night" });
+      frame();
+      const nightBloom = Boolean(s.postProcess?.bloomActive);
+
+      // Outline occlusion check with post-process depth writeback active.
+      s.setEditMode(true);
+      s.setSelection({ itemId: "sofa" });
+      s.theta = s.targetTheta = 0;
+      s.phi = s.targetPhi = 0.9;
+      frame();
+      const countOutline = () => {
+        const gl = s.renderer.getContext();
+        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let hits = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] === 255 && pixels[i + 1] === 207 && pixels[i + 2] === 101) hits++;
+        }
+        return hits;
+      };
+      const beforeWall = countOutline();
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial());
+      wall.quaternion.copy(s.camera.quaternion);
+      wall.position.copy(s.camera.position);
+      wall.translateZ(-1);
+      s.scene.add(wall);
+      frame();
+      const behindWall = countOutline();
+      wall.removeFromParent();
+      wall.geometry.dispose();
+      wall.material.dispose();
+      s.setEditMode(false);
+      s.setSelection({});
+
+      // Tilt-shift toggle enables in live high mode and creates gradedRT only when used.
+      s.setTiltShift(true);
+      frame();
+      const tiltOn = Boolean(s.postProcess?.gradedRT);
+      s.setEditMode(true);
+      frame();
+      const tiltEditOff = !s.postProcess?.gradedRT;
+      s.setEditMode(false);
+      s.setTiltShift(false);
+
+      // Quality switching frees postProcess outside high and avoids GPU resource leaks.
+      const memory = [];
+      for (let round = 0; round < 3; round++) {
+        for (const q of ["low", "balanced", "high", "low"]) {
+          s.setQuality(q, room);
+          frame();
+        }
+        memory.push({ ...s.renderer.info.memory });
+      }
+      s.setQuality("balanced", room);
+      const freedOnBalanced = s.postProcess === null;
+      const wallTrimCount = s.houseRoot.children.filter(c => c.children?.some?.(k => k.userData?.wallTrim)).length;
+
+      // Dashboard card must never allocate postProcess even with quality: "high".
+      const card = document.querySelector("homelife-card");
+      card.setConfig({ type: "custom:homelife-card", quality: "high" });
+      card.renderer?.render(now += 50, 0.05, false);
+      const cardAllowPost = card.renderer?.allowPostProcess;
+      const cardHasPost = Boolean(card.renderer?.postProcess);
+
+      return {
+        dayPost, dayBloom, nightBloom, pcssRadius, shaftSlices, beforeWall, behindWall,
+        tiltOn, tiltEditOff, freedOnBalanced, wallTrimCount, cardAllowPost, cardHasPost,
+        memory, gl: s.renderer.getContext().getError(),
+      };
+    });
+
+    assert.deepEqual(errors, []);
+    assert.equal(result.gl, 0);
+    assert.ok(result.dayPost);
+    assert.equal(result.dayBloom, false);
+    assert.equal(result.nightBloom, true);
+    assert.equal(result.pcssRadius, 3.5);
+    assert.ok(result.beforeWall > 0);
+    assert.equal(result.behindWall, 0);
+    assert.ok(result.tiltOn && result.tiltEditOff && result.freedOnBalanced);
+    assert.ok(result.wallTrimCount > 0);
+    assert.equal(result.cardAllowPost, false);
+    assert.equal(result.cardHasPost, false);
+    assert.deepEqual(result.memory[2], result.memory[1]);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("AST-01 asset loader handles progress pill, 404 fallback, cache deduplication, and reconnect disposal", async () => {
   const probePng = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -6760,13 +6890,19 @@ test("AST-05 loads 12 core GLB models, reduces drawcalls, preserves interactions
       const panel = document.querySelector("homelife-panel");
       const r = panel.diorama.renderer;
       const renderOnce = () => {
+        const info = r.renderer.info;
+        const prevAuto = info.autoReset;
+        info.autoReset = false;
+        info.reset();
         r.render();
-        return {
-          calls: r.renderer.info.render.calls,
-          triangles: r.renderer.info.render.triangles,
-          geometries: r.renderer.info.memory.geometries,
-          textures: r.renderer.info.memory.textures,
+        const stats = {
+          calls: info.render.calls,
+          triangles: info.render.triangles,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
         };
+        info.autoReset = prevAuto;
+        return stats;
       };
 
       r.setQuality("high");
@@ -6975,13 +7111,19 @@ test("AST-06 loads 13 extended/hand-prop GLB models, reduces drawcalls, preserve
     const stats = await page.evaluate(() => {
       const r = document.querySelector("homelife-panel").diorama.renderer;
       const renderOnce = () => {
+        const info = r.renderer.info;
+        const prevAuto = info.autoReset;
+        info.autoReset = false;
+        info.reset();
         r.render();
-        return {
-          calls: r.renderer.info.render.calls,
-          triangles: r.renderer.info.render.triangles,
-          geometries: r.renderer.info.memory.geometries,
-          textures: r.renderer.info.memory.textures,
+        const stats = {
+          calls: info.render.calls,
+          triangles: info.render.triangles,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
         };
+        info.autoReset = prevAuto;
+        return stats;
       };
 
       r.setQuality("high");
