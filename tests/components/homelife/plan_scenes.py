@@ -233,6 +233,7 @@ def _joint():
                 people,
                 {
                     "home": (
+                        "dining_table",
                         "tea_table",
                         "board_game",
                         "floor_table",

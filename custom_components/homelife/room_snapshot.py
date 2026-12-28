@@ -20,7 +20,6 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     birthday,
-    chores,
     christmas,
     comforts,
     creativity,
@@ -39,7 +38,6 @@ from . import (
     pet_devices,
     pyeongsang,
     snowman,
-    together,
     water_heater,
     yutnori,
 )
@@ -68,9 +66,7 @@ from .device_roles import LINK_DOMAINS as SHOWN_ONLY
 from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
 from .hazards import is_hazard
-from .paper import plan_paper
-from .parcel import plan_parcel
-from .planner import commit, decide, hygiene_clock, shared
+from .planner import commit, decide, hygiene_clock, joint, joint_events
 from .planner import present as present_view
 from .planner.commit import bath as write_bath
 from .planner.commit import errand as write_errand
@@ -96,7 +92,6 @@ from .planner.const import (
     DOORBELL,
     ELECTRIC_BLANKET,
     EMPTY_TANK,
-    EVENT_LEAVES,
     FAN_KINDS,
     FLEE_VACUUM,
     HEATER,
@@ -108,7 +103,6 @@ from .planner.const import (
     REFILL_BOWL,
     REFILL_WATER,
     ROBOT_VACUUM,
-    RUG_KINDS,
     SCREEN_REACTIONS,
     THERMOMETER,
     UNLOAD_ACTIVITIES,
@@ -129,7 +123,6 @@ from .planner.seats import _Look, _Seats
 from .planner.sleep_places import Places
 from .planner.tick import gather
 from .plants import PLANT, SOIL_KINDS
-from .resident_spacing import separate_targets
 from .room_choice import ChoiceMixin
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
@@ -137,7 +130,6 @@ from .routine import (
     POTTER,
     WATCH_WEATHER,
     choose_activity,
-    connected,
     habit_slot,
     is_night,
     resident_room,
@@ -149,15 +141,8 @@ from .signals import (
     thermostat_action,
 )
 from .snowman import SnowmanMixin
-from .sofa_ball import plan_ball
 from .welcome import ACTIONS as WELCOME_ACTIONS
 from .yard import YARD_FURNITURE, YARD_ONLY, YardMixin
-
-WINDOW_STAND_BACK = 0.55
-# Allow the widest resident (fox) to turn and watch without overlapping a peer.
-WATCH_RADIUS = 0.25
-CAT_NOTICE_DISTANCE = 1.6
-
 
 # Air objects. A humidifier is one kind for both roles: a bound entity whose device_class
 # is "dehumidifier" is one (its tank is emptied), anything else - or no binding - is a
@@ -188,48 +173,6 @@ WORK_INTERNALS = (
 )
 
 
-def _bird_spots(home, space, win, lamp):
-    """Find clear floor on the room side, in the same units as resident routes."""
-    horizontal = win.side in ("north", "south")
-    depth = space.height if horizontal else space.width
-    back = (
-        WINDOW_STAND_BACK
-        if win.side in ("north", "west")
-        else depth - WINDOW_STAND_BACK
-    )
-    center = win.offset + 0.5
-    blockers = []
-    for item in (*home.floor_items(), lamp):
-        if (
-            not item
-            or item.room_id != space.id
-            or home._placement_layer(item.kind) != "floor"
-        ):
-            continue
-        width, height = home._furniture_footprint(
-            space, item.kind, home.rotations.get(item.id, 0)
-        )
-        blockers.append(
-            (
-                item.x * space.width / 100,
-                item.y * space.height / 100,
-                width / 2 + WATCH_RADIUS,
-                height / 2 + WATCH_RADIUS,
-            )
-        )
-
-    spots = []
-    for along in (center, center - 0.5, center + 0.5):
-        x, y = (along, back) if horizontal else (back, along)
-        if min(x, y, space.width - x, space.height - y) < WATCH_RADIUS:
-            continue
-        if any(abs(x - bx) < dx and abs(y - by) < dy for bx, by, dx, dy in blockers):
-            continue
-        spots.append((100 * x / space.width, 100 * y / space.height))
-
-    return spots
-
-
 # What two friends do together step by step at one piece of furniture, each in its season.
 EVENTS = (
     kimjang,
@@ -240,25 +183,6 @@ EVENTS = (
     *christmas.CHRISTMAS,
     *comforts.COMFORTS,
 )
-
-# What is left for something with a friend, or for one of the things to enjoy alone.
-SHARED_LEAVES = EVENT_LEAVES - chores.PACED - {"listen"}
-
-
-def _pair_friends(awake):
-    """Pair only residents who ended up in the same room, keeping both poses."""
-    for index, (member, view) in enumerate(awake):
-        if view["social_peer_id"] is not None:
-            continue
-        for peer, other in awake[index + 1 :]:
-            if (
-                other["social_peer_id"] is None
-                and view["current_room_id"] == other["current_room_id"]
-                and connected(member, peer)
-            ):
-                view["social_peer_id"] = peer.id
-                other["social_peer_id"] = member.id
-                break
 
 
 def _stroll_spot(who: str, slot: int) -> tuple[int, int]:
@@ -271,134 +195,10 @@ def _stroll_spot(who: str, slot: int) -> tuple[int, int]:
     )
 
 
-def _pet_play_candidate(member, activity, furniture_kind, cat_phase) -> bool:
-    """Only interrupt unoccupied floor time, rug play or a dog's cushion rest."""
-    if member.kind in pet_rule.BALL_FETCHERS and furniture_kind == "dog_cushion":
-        return True
-    if furniture_kind is not None and furniture_kind not in RUG_KINDS:
-        return False
-    if pet_care.pair_step(member.kind, cat_phase) and activity in pet_rule.IDLE_PET:
-        return True
-    if member.kind == "cat":
-        return cat_phase in (2, 3, 10, 18) and activity in pet_rule.IDLE_PET
-    return member.kind.startswith("person_") and activity in ("play", "rest", "sweep")
-
-
-def _pair_pet_play(
-    apartment,
-    candidates,
-    slot,
-) -> None:
-    """Match an idle person to one idle pet, after shared activities.
-
-    A dog on its cushion is stroked. Otherwise a brush or leash whose tick it is comes
-    first, and a cat without one plays with a wand.
-    """
-    if len(candidates) < 2:
-        return
-    people = {}
-    toys = {}
-    for item in sorted(apartment.furniture.values(), key=lambda item: item.id):
-        if item.kind in ("cat_wand", "pet_brush", "leash_stand"):
-            toys.setdefault((item.room_id, item.kind), []).append(item)
-    pets = []
-    for member, view in sorted(candidates, key=lambda pair: pair[0].id):
-        if view["ball_step"] or view.get("shared_step"):
-            continue
-        if member.kind.startswith("person_"):
-            people.setdefault(view["current_room_id"], []).append(view)
-        else:
-            pets.append(view)
-    for pet in pets:
-        room = pet["current_room_id"]
-        if not people.get(room):
-            continue
-        care = pet_care.pair_step(pet["kind"], pet_care.phase_of(slot, pet["id"]))
-        if pet["furniture_kind"] == "dog_cushion":
-            item = apartment.furniture[pet["furniture_id"]]
-            person_step, pet_step = "stroke", "nuzzle"
-        elif care and toys.get((room, care[0])):
-            item = toys[room, care[0]].pop(0)
-            _, person_step, pet_step = care
-        elif pet["kind"] == "cat" and toys.get((room, "cat_wand")):
-            item = toys[room, "cat_wand"].pop(0)
-            person_step, pet_step = "wave", "pounce"
-        else:
-            continue
-        person = people[room].pop(0)
-        for view, partner, step in (
-            (person, pet, person_step),
-            (pet, person, pet_step),
-        ):
-            view.update(
-                furniture_id=item.id,
-                furniture_kind=item.kind,
-                x=item.x,
-                y=item.y,
-                seat_index=0 if view is pet else None,
-                pet_step=step,
-                activity="play",
-                pet_partner_id=partner["id"],
-            )
-            # Count voluntary play without starting urgent fun recovery.
-            apartment.residents[view["id"]].planned_activity = "shared_game"
-
-
-def _claim_ball_pets(pets, people, balls, views) -> None:
-    """Persons who were playing in a pet's room claim its chase or fetch.
-
-    A chase is claimed by the first person (by ID) in the room, a fetch only by the
-    person it was thrown by; the person's view then shows the ball step and the ball.
-    Persons are patched here, after everyone is evaluated, so the order in which
-    residents pick their places is the same with or without a ball."""
-    for person_id, (room_id, view) in sorted(people.items()):
-        for pet_id, entry in sorted(pets.items()):
-            if (
-                entry["claimed"]
-                or entry["room"] != room_id
-                or entry["step"] not in ("chase", "fetch")
-                or entry["person"] not in (None, person_id)
-                or (entry["person"] is None and entry["step"] != "chase")
-            ):
-                continue
-            ball = balls[entry["ball"]]
-            entry["claimed"], entry["person"] = True, person_id
-            view.update(
-                furniture_id=ball.id,
-                furniture_kind=ball.kind,
-                x=ball.x,
-                y=ball.y,
-                seat_index=None,
-                ball_step="throw" if entry["step"] == "chase" else "wait",
-                ball_partner_id=pet_id,
-            )
-            break
-
-
 def _add_light_temperature(item: dict[str, Any], value: Any) -> None:
     """Forward the optional light color for rendering without persisting it."""
     if type(value) is int and 0 < value <= 100_000:
         item["color_temp_kelvin"] = value
-
-
-def _listen_to_recitals(awake, urgent, views):
-    """Residents with nothing else going on listen to a song played in their room.
-
-    Only the outgoing view says so: their activity, seat and needs stay as planned.
-    """
-    for performer in views:
-        if performer.get("music", {}).get("step") != "recital":
-            continue
-        for member, view in awake:
-            if (
-                together.eligible(member)
-                and member.id not in urgent
-                and view["current_room_id"] == performer["current_room_id"]
-                and view["activity"] in ("rest", "sit", "window", "play")
-                and not view.get("player", {}).get("reaction")
-                and not view.get("event_id")
-            ):
-                view["listening_to"] = performer["id"]
 
 
 # Parts of a resident that are not sent as they are: growth and creative work stay home,
@@ -535,7 +335,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
     def _window_spots(self, space, window) -> list[tuple[float, float]]:
         """Clear floor at a window, the same spots a visiting bird is watched from."""
-        return _bird_spots(self.apartment, space, window, self._placed_lamp())
+        return joint_events.bird_spots(
+            self.apartment, space, window, self._placed_lamp()
+        )
 
     @staticmethod
     def _device_activity(item, state) -> str | None:
@@ -647,67 +449,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             return True
         state = self.hass.states.get(entity_id)
         return bool(state) and vacuum_phase(state.domain, state.state) == DOCKED
-
-    def _watch_bird(self, scene, awake, urgent, plans, confirms):
-        """Offer two free spots after ordinary claims. Only a tick takes on a new watcher."""
-        home = self.apartment
-        win = home.openings.get(scene.target)
-        if not win or win.room_id != scene.room or win.kind != "window":
-            return
-        space = home.spaces[scene.room]
-        spots = _bird_spots(home, space, win, self._placed_lamp())
-
-        def distance(plan, spot):
-            return (
-                ((plan["x"] - spot[0]) * space.width / 100) ** 2
-                + ((plan["y"] - spot[1]) * space.height / 100) ** 2
-            ) ** 0.5
-
-        roles = {who: role for role, who in scene.roles.items()}
-        available = ["lead", "companion"]
-        for member, plan in sorted(
-            awake,
-            key=lambda pair: (
-                pair[0].id not in roles,
-                pair[0].kind != "cat",
-                pair[0].id,
-            ),
-        ):
-            if not available or not spots:
-                break
-            if (
-                plan["current_room_id"] != scene.room
-                or member.id in urgent
-                or plan["social_peer_id"]
-                or plan["player"]["reaction"]
-                or plan["furniture_id"]
-                or plan["activity"] not in ("rest", "window", "play", "groom")
-                or (not confirms and member.id not in roles)
-                or (
-                    member.kind == "cat"
-                    and distance(plan, spots[0]) > CAT_NOTICE_DISTANCE
-                )
-            ):
-                continue
-            for spot in spots:
-                if any(
-                    other is not plan
-                    and other["current_room_id"] == scene.room
-                    and distance(other, spot) < 2 * WATCH_RADIUS - 1e-9
-                    for other in plans
-                ):
-                    continue
-                role = roles.get(member.id, available[0])
-                available.remove(role)
-                plan.update(
-                    activity="window",
-                    opening_id=win.id,
-                    x=spot[0],
-                    y=spot[1],
-                    event_id=scene.id,
-                    event_role=role,
-                )
-                break
 
     def _start_project(self, member, drawn, room_id, now):
         goal = creativity.start(member, drawn)
@@ -1018,8 +759,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         else:
             ball_record = {}
         ball_pets: dict[str, dict] = {}
-        ball_people: dict[str, tuple[str, dict]] = {}
-        ball_views: dict[str, dict] = {}
 
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
@@ -1087,7 +826,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         # Those who come to it from other rooms: for a birthday, whose it is and friends.
         event_guests = set()
         event_hosts = set()
-        event_people = []
         last_run = getattr(self, "_event_run", None)
         if last_run and last_run["slot"] not in (slot_base, slot_base - 1):
             last_run = None
@@ -1170,10 +908,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         utility, errand_rooms = chore_rule.rooms(tick)
         taken: set[str] = set()  # chores picked on this tick
         chored: set[str] = set()  # who picked one
-        awake = []
-        shared_candidates = []
-        pet_candidates = []
-        urgent = set()
+        participants = joint.Participants()
         greeted = False
 
         shower_log = kept(self, "_shower_log")
@@ -2840,11 +2575,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 along = win.offset + 0.5
                 if win.side in ("north", "south"):
                     x = 100 * along / space.width
-                    depth = 100 * WINDOW_STAND_BACK / space.height
+                    depth = 100 * joint_events.WINDOW_STAND_BACK / space.height
                     y = depth if win.side == "north" else 100 - depth
                 else:
                     y = 100 * along / space.height
-                    depth = 100 * WINDOW_STAND_BACK / space.width
+                    depth = 100 * joint_events.WINDOW_STAND_BACK / space.width
                     x = depth if win.side == "west" else 100 - depth
                 opening_id = win.id
                 furniture_id = None
@@ -3004,85 +2739,33 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     self.hass.states.get(source).state == "opening"
                     and self._exposure_context(now, self._weather_condition())["bright"]
                 )
-            if (
-                not pinned
-                and not reaction
-                and not coping
-                and activity not in WELCOME_ACTIONS
-                and activity not in outings.ACTIVITIES
-                and activity
-                not in (
-                    "sleep",
-                    "nap",
-                    "bathe",
-                    "shower",
-                    "toilet",
-                    "warm_floor",
-                    "create",
-                )
-                and furniture_kind != "dog_cushion"
-                and pet_bed_step != "stretch"
-                and cat_tree_step is None
-                and cat_prop_step is None
-                and care_step is None
-                and leisure_step is None
-                and ball_role is None
-            ):
-                awake.append((member, result[-1]))
-                if (
-                    leisure_pick
-                    and member.kind.startswith("person_")
-                    # A book or the computer waits for a friend: they are gone back to.
-                    and activity in SHARED_LEAVES
-                    and not (urgent_sleep or urgent_food or urgent_fun or climate_axis)
-                ):
-                    shared_candidates.append((member, result[-1]))
-                # It starts from idle picks only; a book is put down for it.
-                if reason == "shared_event" or (
-                    event_start
-                    and reason in ("leisure", "keep_choice")
-                    and activity in EVENT_LEAVES
-                ):
-                    event_people.append((member, result[-1]))
-                if urgent_sleep or urgent_food or urgent_fun:
-                    urgent.add(member.id)
-            if (
-                leisure_pick
-                and not (pinned or reaction or coping or climate_axis)
-                and not (urgent_sleep or urgent_food or urgent_fun or leisure_step)
-                and ball_role is None
-                and pet_bed_step is None
-                and opening_id is None
-                and _pet_play_candidate(member, activity, furniture_kind, cat_phase)
-            ):
-                pet_candidates.append((member, result[-1]))
-            if ball_role is not None:
-                ball_views[member.id] = result[-1]
-            elif (
-                balls
-                and leisure_pick
-                and activity == "play"
-                and leisure_step is None
-                and member.kind.startswith("person_")
-                and not (pinned or reaction or coping)
-            ):
-                ball_people[member.id] = (current_room_id, result[-1])
+            joint.open_to_joint(
+                participants,
+                who,
+                result[-1],
+                activity=activity,
+                furniture_kind=furniture_kind,
+                current_room_id=current_room_id,
+                coping=coping,
+                pet_bed_step=pet_bed_step,
+                cat_tree_step=cat_tree_step,
+                cat_prop_step=cat_prop_step,
+                care_step=care_step,
+                leisure_step=leisure_step,
+                ball_role=ball_role,
+                leisure_pick=leisure_pick,
+                reason=reason,
+                event_start=event_start,
+                opening_id=opening_id,
+                cat_phase=cat_phase,
+                balls=balls,
+            )
             if not pinned:
                 feelings.update_wellbeing(
                     member, now, (member.energy + member.hunger + member.fun) / 3
                 )
         checkpoint(decisions, "individual_plan", result)
-        _claim_ball_pets(ball_pets, ball_people, balls, ball_views)
-        awake = [(who, view) for who, view in awake if view["ball_step"] is None]
-        # A chase or fetch nobody claimed is the dog rolling the ball alone; a person's
-        # step always has its dog (it was claimed from one).
-        for pet_id, entry in ball_pets.items():
-            if entry["step"] in ("chase", "fetch") and not entry["claimed"]:
-                entry["step"], entry["person"] = "roll", None
-                ball_views[pet_id]["ball_step"] = "roll"
-                ball_views[pet_id]["ball_partner_id"] = None
-            else:
-                ball_views[pet_id]["ball_partner_id"] = entry["person"]
+        joint.pair_balls(participants, ball_pets, balls)
         commit.residents(
             self,
             tick,
@@ -3099,105 +2782,17 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         )
         checkpoint(decisions, "ball_pairing", result)
 
-        def quiet(room_id, due) -> bool:
-            """Whether nothing in the room would call away somebody who comes in."""
-            items, _, _ = self._room_context(room_id, lit_rooms)
-            who = self.apartment.residents[min(due)]
-            # Asked with every seat free: this takes none of those already given out.
-            return not (
-                device_rule._appliance_reaction(tick, who, items, _Seats())
-                or device_rule._notice_reaction(who, items, _Seats(), notices)
-            )
-
-        def welcoming(room_id, due, pair) -> bool:
-            """Whether these can come to the room and stay: it is quiet, and neither too
-            hot, cold, humid nor dry for any of them."""
-            return (
-                room_id in self.apartment.spaces
-                # Nobody is called back to a room they got away from.
-                and not any(left_rooms.get(who.id) == room_id for who, _ in pair)
-                and quiet(room_id, due)
-                and all(
-                    pressure < feelings.ACTIVE_ON
-                    for who, _ in pair
-                    for felt, readings in (
-                        (feelings.temperature_pressures, temp_readings),
-                        (feelings.humidity_pressures, humidity_readings),
-                    )
-                    for pressure in felt(
-                        readings.get(room_id), who.preferences, who.traits
-                    ).values()
-                )
-            )
-
         if event_phase is not None and not event_missed:
-            free = [(m, v) for m, v in event_people if not v["ball_step"]]
-            party = None
-            if event in birthday.PARTIES and not event_run:
-                due = {who.id for who in self._birthdays_due(event, event_key)}
-                last_chance = local_hour(now) == event.HOURS[-1]
-                party = (
-                    birthday.tables(self.apartment, free, due, last_chance),
-                    lambda room, pair: welcoming(room, due, pair),
-                )
-            elif event is christmas.TRIM and not event_run:
-                # Anybody may trim the tree: two before one, and those who are already
-                # with it before those who have to come.
-                everybody = {who.id for who, _ in free}
-                last_chance = local_hour(now) == event.HOURS[-1]
-                near = {
-                    i.room_id
-                    for i in self.apartment.indoor_furniture()
-                    if i.kind == event.MAT
-                }
-                party = (
-                    sorted(
-                        birthday.tables(self.apartment, free, everybody, last_chance),
-                        key=lambda pair: (
-                            -len(pair),
-                            len({view["current_room_id"] for _, view in pair}) > 1
-                            or pair[0][1]["current_room_id"] not in near,
-                        ),
-                    ),
-                    lambda room, pair: welcoming(
-                        room, {who.id for who, _ in pair}, pair
-                    ),
-                )
-            elif event in comforts.COMFORTS and event.ALONE and not event_run:
-                # For those who are there anyway; nobody is called from another room.
-                # Whoever looks at a photo has a memory to tell; the friend need not.
-                hosts = (
-                    set(self._pictured(now))
-                    if event is comforts.FRAME
-                    else {who.id for who, _ in free}
-                )
-                last_chance = local_hour(now) == event.HOURS[-1]
-                party = (
-                    sorted(
-                        birthday.tables(self.apartment, free, hosts, last_chance),
-                        key=lambda pair: -len(pair),
-                    ),
-                    lambda room, pair: False,
-                )
-            run = shared.event_pair(
-                self.apartment,
-                slot_base,
+            run = joint.gathering(
+                self,
+                tick,
+                participants,
+                result,
                 event,
                 event_run,
-                free,
-                result,
-                party,
-                lambda room, pair: welcoming(room, {who.id for who, _ in pair}, pair),
+                event_key,
+                left_rooms,
             )
-            if run and event is comforts.FRAME:
-                # The same one to the end, though another may be made or lost meanwhile.
-                teller = run["pair"][0]
-                run["recall"] = (
-                    event_run["recall"] if event_run else self._pictured(now)[teller]
-                )
-                for view in result:
-                    if view["id"] == teller:
-                        view["memory_recall"] = run["recall"]
             self._event_run = run
             if (
                 run
@@ -3215,102 +2810,18 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 self._finish_event(event, event_key, pair, room_id, now, run["trail"])
             checkpoint(decisions, "shared_event", result)
         self._event_seen = (slot_base, event, event_key)
-        shared.leisure(
-            self.apartment,
-            slot_base,
-            [(m, v) for m, v in shared_candidates if not v["ball_step"]],
+        awake = joint.social(
+            self,
+            tick,
+            participants,
             result,
+            decisions,
+            seats,
+            cooking=cooking,
+            present=present,
+            seat_input=seat_input,
         )
-        self._shared_seat_input = (
-            (slot_base, frozenset(present), seat_input)
-            if cooking or any(v.get("shared_step") for v in result)
-            else None
-        )
-        checkpoint(decisions, "shared_leisure", result)
-        _pair_pet_play(self.apartment, pet_candidates, slot_base)
-        awake = [
-            (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
-        ]
-        checkpoint(decisions, "pet_play", result)
-        _listen_to_recitals(awake, urgent, result)
-        awake = [(m, v) for m, v in awake if not v.get("listening_to")]
-        for index, (member, view) in enumerate(awake):
-            if view["activity"] != "music" or not member.kind.startswith("person_"):
-                continue
-            for peer, other in awake[index + 1 :]:
-                if (
-                    other["activity"] == "music"
-                    and peer.kind.startswith("person_")
-                    and other["furniture_id"] == view["furniture_id"]
-                    and connected(member, peer)
-                ):
-                    view.update(activity="dance_together", dance_peer_id=peer.id)
-                    member.planned_activity = peer.planned_activity = "dance_together"
-                    other.update(activity="dance_together", dance_peer_id=member.id)
-                    break
-        if slot_base % 3 != 1:
-            _pair_friends(
-                [
-                    (m, v)
-                    for m, v in awake
-                    if m.id not in seats.targets
-                    or v["activity"] in ("tv", "watch_game")
-                ]
-            )
-            checkpoint(decisions, "friends", result)
-        self._parcel = plan_parcel(
-            self.apartment, self._placed_lamp(), awake, urgent, result, now
-        )
-        for scene in self.events.active:
-            if scene.kind == "ball" and scene.started + 5 <= now < scene.ends:
-                plan_ball(
-                    self.apartment,
-                    self._placed_lamp(),
-                    awake,
-                    urgent,
-                    result,
-                    scene,
-                    True,
-                    event_tick,
-                )
-            if (
-                scene.kind == "paper"
-                and scene.phase in ("active", "collecting", "returning")
-                and scene.started + 5 <= now < scene.ends
-            ):
-                plan_paper(
-                    self.apartment,
-                    self._placed_lamp(),
-                    awake,
-                    urgent,
-                    result,
-                    scene,
-                    event_tick,
-                    now,
-                )
-            if (
-                scene.kind == "parcel"
-                and scene.phase != "arrival"
-                and scene.started + 5 <= now < scene.ends
-            ):
-                plan_parcel(
-                    self.apartment,
-                    self._placed_lamp(),
-                    awake,
-                    urgent,
-                    result,
-                    now,
-                    scene=scene,
-                    commit=event_tick,
-                )
-            if (
-                scene.kind == "bird"
-                and scene.phase == "active"
-                and scene.transition <= now < scene.ends
-            ):
-                self._watch_bird(scene, awake, urgent, result, event_tick)
-            checkpoint(decisions, scene.kind + "_event", result)
-        separate_targets(self.apartment, result, self._placed_lamp())
+        urgent = participants.urgent
         self._share_growth(awake, urgent, result, now)
         self._show_idle(picks, result)
         checkpoint(decisions, "idle_step", result)
