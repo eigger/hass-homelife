@@ -1,7 +1,6 @@
 """Building the state snapshot sent to the frontend."""
 
 import math
-import zlib
 from copy import deepcopy
 from dataclasses import fields, replace
 from datetime import UTC, datetime
@@ -27,7 +26,6 @@ from . import (
     creativity,
     cycles,
     energy,
-    family,
     feelings,
     holidays,
     housework,
@@ -45,9 +43,6 @@ from . import (
     water_heater,
     yutnori,
 )
-from . import (
-    device_reactions as devices,
-)
 from .apartment import (
     FURNITURE_SIZES,
     OPENING_KINDS,
@@ -55,11 +50,7 @@ from .apartment import (
     ROOM_SIZES,
 )
 from .appliances import (
-    CLEANING,
     DOCKED,
-    DONE,
-    ERROR,
-    FRIDGE_PEEK_WINDOW,
     RUNNING,
     door_open,
     vacuum_actions,
@@ -99,19 +90,29 @@ from .planner.commit import tree as write_tree
 from .planner.commit import wash as write_wash
 from .planner.const import (
     BATH_TICKS,
+    BATTERY_BOX,
     CAT_TREE,
     CHARGING_STATION,
+    CHASE_VACUUM,
+    CHORE_ACTIVITIES,
+    DOORBELL,
     ELECTRIC_BLANKET,
     EMPTY_TANK,
     FAN_KINDS,
+    FLEE_VACUUM,
     HEATER,
     HUMIDIFIER,
+    LOOK_CALENDAR,
     NO_REAL_STATE,
+    NOTICE_KINDS,
     PET_BALL,
     PET_BED,
     REFILL_WATER,
+    ROBOT_VACUUM,
     RUG_KINDS,
+    SCREEN_REACTIONS,
     THERMOMETER,
+    UNLOAD_ACTIVITIES,
     VACUUM_HELP,
     WAKE_ALARM,
     WASHBASIN,
@@ -119,6 +120,7 @@ from .planner.const import (
 )
 from .planner.proposal import Who
 from .planner.rules import comfort as comfort_rule
+from .planner.rules import devices as device_rule
 from .planner.rules import hygiene
 from .planner.rules import meals as meal_rule
 from .planner.rules import sleep as sleep_rule
@@ -143,13 +145,8 @@ from .routine import (
     sleeps_through_night,
 )
 from .signals import (
-    alarm_ringing,
-    calendar_phase,
-    day_window,
     doorbell_ringing,
     low_battery,
-    mail_waiting,
-    mailbox_usable,
     thermostat_action,
 )
 from .snowman import SnowmanMixin
@@ -173,136 +170,6 @@ CAT_NOTICE_DISTANCE = 1.6
 AIR_KINDS = (THERMOMETER, HUMIDIFIER, *FAN_KINDS)
 # Warmth and charging objects (O-11c) are not seats and not leisure destinations either.
 WARM_KINDS = (HEATER, ELECTRIC_BLANKET, CHARGING_STATION)
-# A robot vacuum's dock is where the placed object stands; the robot body is drawn by the scene.
-# It is never a seat or a leisure destination, and a bound ``vacuum.*`` that is cleaning makes
-# residents watch it ("vacuum", an ordinary device reaction). Residents never control it; only the
-# user's own button does (async_control_vacuum).
-ROBOT_VACUUM = "robot_vacuum"
-# Stage 2: while the bound vacuum cleans, cats and foxes of the same room keep away from it
-# ("flee_vacuum": a cat tree, a pet bed, else the room corner farthest from the dock) and dogs
-# sometimes follow it for a while ("chase_vacuum"); both are ambient (``_ambient_due``) so they
-# never last all day, and neither reacts while asleep or in need. When it reports an error one
-# person (the lowest ID of those who are free) goes to it and crouches beside it
-# ("vacuum_help") from VACUUM_HELP_DELAY until VACUUM_HELP_WINDOW seconds after the error began:
-# an episode is the state's ``last_changed``, so help happens at most once per error and nothing
-# is saved. The backend cannot know where the body is (the scene draws the path), so these
-# activities target the dock and the scene stands the resident next to the body, keeps a dog
-# with it and moves a fleeing pet to the corner farthest from it (frontend vacuum-pets.js).
-FLEE_VACUUM = "flee_vacuum"
-CHASE_VACUUM = "chase_vacuum"
-VACUUM_FLEE_KINDS = ("cat", "fox")
-VACUUM_CHASE_KINDS = ("dog", "dog_shiba", "dog_husky")
-VACUUM_HELP_DELAY = 5.0
-VACUUM_HELP_WINDOW = 120.0
-VACUUM_CORNERS = ((15, 15), (85, 15), (15, 85), (85, 85))
-
-
-# Reactions that gather on the seats before a screen.
-SCREEN_REACTIONS = ("tv", "watch_game", "pet_watch_tv")
-
-# Ambient devices (an air purifier that is always on, floor heating that runs for hours)
-# would otherwise pin every resident of the room to one reaction all day. They react only
-# in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
-# offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
-AMBIENT_PERIOD = 8
-AMBIENT_TURNS = {
-    "airflow": 2,
-    "music": 2,
-    "music_nod": 2,
-    "tv": 2,
-    "watch_game": 2,
-    "await_finish": 1,
-    "wait_cooking": 1,
-    "smell_coffee": 1,
-    "enjoy_mist": 1,
-    "warm_floor": 2,
-    "warm_hands": 2,
-    "fresh_air": 1,
-    "watch_machine": 1,
-    "look_calendar": 1,
-    "take_umbrella": 1,
-    "check_batteries": 1,
-    "flee_vacuum": 4,
-    "chase_vacuum": 1,
-}
-
-
-def _ambient_due(item_id: str, now: float, activity: str) -> bool:
-    """Whether an ambient device reaction shows at this time."""
-    turns = AMBIENT_TURNS.get(activity)
-    if turns is None:
-        return True
-    turn = int(now // 55) // 2 + zlib.crc32(item_id.encode())
-    return turn % AMBIENT_PERIOD < turns
-
-
-# Household appliances (O-11b). A washer, dryer or dishwasher bound to its status (or power
-# switch) is only ever read. While a cycle runs a resident glances at it now and then
-# ("watch_machine", an ambient reaction: 1 turn in AMBIENT_PERIOD, so a two-hour cycle never
-# pins anyone). A witnessed completion can start one unloading turn. The fridge and
-# water purifier use the contact age instead. Neither history is persisted.
-PEEK_FRIDGE = "peek_fridge"
-UNLOAD_ACTIVITIES = {
-    "washer": "unload_laundry",
-    "dryer": "fold_laundry",
-    "dishwasher": "unload_dishes",
-}
-# Chore activities that take a whole furniture piece (one person at a time).
-CHORE_ACTIVITIES = frozenset(UNLOAD_ACTIVITIES.values()) | {PEEK_FRIDGE}
-
-
-# Notice objects (O-11d). Each reads a bound entity's state (a time, an on/off, a number, a
-# device class; never a text) and reacts for a short, bounded time:
-#  - a doorbell that rang in the last two minutes: one person answers the door, pets glance up;
-#  - a mailbox sensor that turned on in the last 15 minutes: one person checks the mail;
-#  - a calendar whose event is happening now: an ambient glance (a small "special day"
-#    thought when it lasts all day);
-#  - an alarm time that passed in the last five minutes: those asleep in that room wake;
-#  - wet weather at an umbrella stand and a low battery somewhere (for the battery box): ambient
-#    glances at one in AMBIENT_PERIOD turns.
-# A mailbox, a calendar and a smart panel with nothing usable to read do a virtual glance in a
-# deterministic window of the local day (``day_window``; nothing is saved). A doorbell and an
-# alarm clock never fake anything. Everything but the pets' doorbell alert is a single-person
-# reaction of people (and robots), and none of it controls a device.
-DOORBELL = "doorbell"
-MAILBOX = "mailbox"
-WALL_CALENDAR = "wall_calendar"
-ALARM_CLOCK = "alarm_clock"
-UMBRELLA_STAND = "umbrella_stand"
-BATTERY_BOX = "battery_box"
-SMART_PANEL = "smart_panel"
-NOTICE_KINDS = (
-    DOORBELL,
-    MAILBOX,
-    WALL_CALENDAR,
-    ALARM_CLOCK,
-    UMBRELLA_STAND,
-    BATTERY_BOX,
-    SMART_PANEL,
-)
-ANSWER_DOOR = "answer_door"
-PET_ALERT = "pet_alert"
-CHECK_MAIL = "check_mail"
-LOOK_CALENDAR = "look_calendar"
-TAKE_UMBRELLA = "take_umbrella"
-CHECK_BATTERIES = "check_batteries"
-CHECK_PANEL = "check_panel"
-# Notice reactions that take a whole piece (one person at a time); a pet's alert does not.
-NOTICE_PERSON_ACTIVITIES = frozenset(
-    {
-        ANSWER_DOOR,
-        CHECK_MAIL,
-        LOOK_CALENDAR,
-        TAKE_UMBRELLA,
-        CHECK_BATTERIES,
-        CHECK_PANEL,
-    }
-)
-CHORE_ACTIVITIES = CHORE_ACTIVITIES | NOTICE_PERSON_ACTIVITIES
-# Daily windows in local minutes after midnight: (start, spread of the per-day offset, length).
-VIRTUAL_MAIL_WINDOW = (9 * 60, 120, 10)
-VIRTUAL_CALENDAR_WINDOW = (7 * 60, 120, 5)
-VIRTUAL_PANEL_WINDOWS = ((7 * 60 + 30, 120, 5), (18 * 60 + 30, 180, 5))
 
 
 # A pet bed: a pet that sleeps or naps in a room that has one curls up in a free one
@@ -1459,205 +1326,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             state.last_changed.timestamp(),
         )
 
-    def _appliance_reaction(self, member, room_items, seats, now: float):
-        """The read-only reaction of a resident to a bound appliance in this room, if any.
-
-        Returns (activity, item) or None. Unloading a finished machine and peeking into an
-        open fridge are single-person chores of people only: the item is reserved here, and
-        a second person (or a pet) just carries on. Running cycles compete with
-        other ambient reactions in _resident_device_reaction.
-        """
-        pet = member.kind in PET_KINDS
-        for item in room_items:
-            if item.kind in ("fridge", WATER_PURIFIER):
-                state = self._contact(f"furniture:{item.id}")
-                if (
-                    not pet
-                    and state
-                    and 0 <= now - state.last_changed.timestamp() <= FRIDGE_PEEK_WINDOW
-                    and not seats.full(item, member.id)
-                ):
-                    if item.kind == WATER_PURIFIER:
-                        # The existing exclusive drink assignment reserves this seat.
-                        return feelings.DRINK_ACTIVITY, item
-                    seats.take(item, member.id, whole=True)
-                    return PEEK_FRIDGE, item
-                continue
-            if item.kind not in UNLOAD_ACTIVITIES:
-                continue
-            phase = cycles.current(self, f"furniture:{item.id}", now)
-            if (
-                phase == DONE
-                and not pet
-                and not seats.full(item, member.id)
-                and self._cycles[f"furniture:{item.id}"].may_unload(member.id, now)
-            ):
-                seats.take(item, member.id, whole=True)
-                return UNLOAD_ACTIVITIES[item.kind], item
-        return None
-
-    def _notice_context(
-        self, now: float, weather: str | None, local_day: int, minute: int
-    ) -> dict[str, Any] | None:
-        """What each notice object in the home says right now, from states and the clock alone.
-
-        None when the home has no notice object. Otherwise the IDs of the objects that are due
-        for a reaction (``ring``, ``mail``, ``calendar`` mapping to its step, ``umbrella``,
-        ``batteries``, ``panel``) and, per room, the alarm clock that is ringing (``alarms``).
-        Nothing is read from an entity but its state, a few attributes that are booleans or
-        device classes, and ``last_changed``; no text of any entity is looked at.
-        """
-        items = sorted(
-            (
-                item
-                for item in self.apartment.indoor_furniture()
-                if item.kind in NOTICE_KINDS and item.room_id in self.apartment.spaces
-            ),
-            key=lambda item: item.id,
-        )
-        if not items:
-            return None
-        context: dict[str, Any] = {
-            "ring": set(),
-            "mail": set(),
-            "calendar": {},
-            "alarms": {},
-            "umbrella": set(),
-            "batteries": set(),
-            "panel": set(),
-        }
-        low_batteries: int | None = None
-        for item in items:
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if item.kind == DOORBELL:
-                # Never faked: an unbound or silent doorbell does not ring.
-                if self._ringing(f"furniture:{item.id}", state, now):
-                    context["ring"].add(item.id)
-            elif item.kind == MAILBOX:
-                if mailbox_usable(state):
-                    if mail_waiting(state, now):
-                        context["mail"].add(item.id)
-                elif day_window(
-                    item.id,
-                    local_day,
-                    minute,
-                    start=VIRTUAL_MAIL_WINDOW[0],
-                    spread=VIRTUAL_MAIL_WINDOW[1],
-                    length=VIRTUAL_MAIL_WINDOW[2],
-                ):
-                    context["mail"].add(item.id)
-            elif item.kind == WALL_CALENDAR:
-                phase = calendar_phase(state)
-                if phase:
-                    if _ambient_due(item.id, now, LOOK_CALENDAR):
-                        context["calendar"][item.id] = (
-                            "special" if phase == "all_day" else None
-                        )
-                elif (
-                    state is None
-                    or state.domain != "calendar"
-                    or state.state in NO_REAL_STATE
-                ) and day_window(
-                    item.id,
-                    local_day,
-                    minute,
-                    start=VIRTUAL_CALENDAR_WINDOW[0],
-                    spread=VIRTUAL_CALENDAR_WINDOW[1],
-                    length=VIRTUAL_CALENDAR_WINDOW[2],
-                    salt="calendar",
-                ):
-                    context["calendar"][item.id] = None
-            elif item.kind == ALARM_CLOCK:
-                # Never faked either: without a bound alarm time nobody is woken.
-                if alarm_ringing(state, now):
-                    context["alarms"].setdefault(item.room_id, item)
-            elif item.kind == UMBRELLA_STAND:
-                condition = weather
-                if (
-                    state is not None
-                    and state.domain == "weather"
-                    and state.state not in NO_REAL_STATE
-                ):
-                    condition = state.state
-                if condition in feelings.WET_WEATHER and _ambient_due(
-                    item.id, now, TAKE_UMBRELLA
-                ):
-                    context["umbrella"].add(item.id)
-            elif item.kind == BATTERY_BOX:
-                if low_batteries is None:
-                    low_batteries = self._low_battery_count()
-                if low_batteries and _ambient_due(item.id, now, CHECK_BATTERIES):
-                    context["batteries"].add(item.id)
-            elif item.kind == SMART_PANEL and any(
-                day_window(
-                    item.id,
-                    local_day,
-                    minute,
-                    start=start,
-                    spread=spread,
-                    length=length,
-                    salt=str(index),
-                )
-                for index, (start, spread, length) in enumerate(VIRTUAL_PANEL_WINDOWS)
-            ):
-                context["panel"].add(item.id)
-        return context
-
-    @staticmethod
-    def _notice_reaction(member, room_items, seats, notices):
-        """The notice reaction of a resident to the objects of this room, if any.
-
-        Returns (activity, item, step) or None. A doorbell makes every pet look up; people
-        (and robots) take one reaction at a time per object, the first of them in resident-ID
-        order, so a second person simply carries on. The order of the objects is the order of
-        ``NOTICE_KINDS``: the doorbell, the mailbox, the calendar, the umbrella stand, the
-        battery box, the panel.
-        """
-        if notices is None:
-            return None
-        pet = member.kind in PET_KINDS
-        for item in sorted(
-            (item for item in room_items if item.kind in NOTICE_KINDS),
-            key=lambda item: (NOTICE_KINDS.index(item.kind), item.id),
-        ):
-            step = None
-            if item.kind == DOORBELL and item.id in notices["ring"]:
-                if pet:
-                    return PET_ALERT, item, None
-                activity = ANSWER_DOOR
-            elif pet:
-                continue
-            elif item.kind == MAILBOX and item.id in notices["mail"]:
-                activity = CHECK_MAIL
-            elif item.kind == WALL_CALENDAR and item.id in notices["calendar"]:
-                activity, step = LOOK_CALENDAR, notices["calendar"][item.id]
-            elif item.kind == UMBRELLA_STAND and item.id in notices["umbrella"]:
-                activity = TAKE_UMBRELLA
-            elif item.kind == BATTERY_BOX and item.id in notices["batteries"]:
-                activity = CHECK_BATTERIES
-            elif item.kind == SMART_PANEL and item.id in notices["panel"]:
-                activity = CHECK_PANEL
-            else:
-                continue
-            if seats.full(item, member.id):
-                continue
-            seats.take(item, member.id, whole=True)
-            return activity, item, step
-        return None
-
-    def _robot_in_phase(self, room_items, phase: str):
-        """The first robot vacuum (by ID) of this room whose bound vacuum is in ``phase``,
-        as (item, state), or None."""
-        for item in sorted(room_items, key=lambda item: item.id):
-            if item.kind != ROBOT_VACUUM:
-                continue
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if state and vacuum_phase(state.domain, state.state) == phase:
-                return item, state
-        return None
-
     def _dustbin_in_reach(self, item) -> bool:
         """Whether an object can be used now: a robot vacuum only while it stands in its dock.
 
@@ -1671,171 +1339,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             return True
         state = self.hass.states.get(entity_id)
         return bool(state) and vacuum_phase(state.domain, state.state) == DOCKED
-
-    def _pet_vacuum_reaction(self, member, room_items, seats, now: float):
-        """What a pet does while a robot vacuum of its room cleans, as
-        (activity, item, spot, tree) or None: cats and foxes keep away (a cat tree for a
-        cat, a free pet bed, else the farthest corner as a spot in percent), dogs follow."""
-        found = self._robot_in_phase(room_items, CLEANING)
-        if found is None:
-            return None
-        robot = found[0]
-        if member.kind in VACUUM_CHASE_KINDS:
-            if _ambient_due(robot.id, now, CHASE_VACUUM):
-                return CHASE_VACUUM, robot, None, False
-            return None
-        if member.kind not in VACUUM_FLEE_KINDS or not _ambient_due(
-            robot.id, now, FLEE_VACUUM
-        ):
-            return None
-        places = (
-            sorted(
-                (item for item in room_items if item.kind == CAT_TREE),
-                key=lambda item: item.id,
-            )
-            if member.kind == "cat"
-            else []
-        )
-        for item in places:
-            if not seats.full(item, member.id):
-                seats.take(item, member.id)
-                return FLEE_VACUUM, item, None, True
-        for item in sorted(
-            (item for item in room_items if item.kind == PET_BED),
-            key=lambda item: item.id,
-        ):
-            if not seats.full(item, member.id):
-                seats.take(item, member.id)
-                return FLEE_VACUUM, item, None, False
-        corner = max(
-            VACUUM_CORNERS,
-            key=lambda c: (c[0] - robot.x) ** 2 + (c[1] - robot.y) ** 2,
-        )
-        return FLEE_VACUUM, None, corner, False
-
-    def _error_robot(self, room_items, now: float):
-        """The robot vacuum of this room that is in an error that wants a hand now, or None."""
-        found = self._robot_in_phase(room_items, ERROR)
-        if found is None:
-            return None
-        age = now - found[1].last_changed.timestamp()
-        return found[0] if VACUUM_HELP_DELAY <= age <= VACUUM_HELP_WINDOW else None
-
-    def _member_device_reaction(self, member, items, windows, now: float, seats):
-        """The device reaction of one resident as (activity, item, window, spot, tree).
-
-        A pet never just watches a cleaning vacuum: it flees or chases (or, asleep, ignores it).
-        """
-        # Only a robot vacuum object makes a pet flee or chase; any other bound vacuum is
-        # watched as before.
-        pet = member.kind in PET_KINDS and self._robot_in_phase(items, CLEANING)
-        if pet and (reaction := self._pet_vacuum_reaction(member, items, seats, now)):
-            activity, item, spot, tree = reaction
-            return activity, item, None, spot, tree
-        reaction = self._resident_device_reaction(
-            items, windows, now, skip_vacuum=bool(pet), member=member, seats=seats
-        )
-        return (*reaction, None, False) if reaction else None
-
-    def _resident_device_reaction(
-        self,
-        room_items,
-        room_windows,
-        now,
-        *,
-        skip_vacuum=False,
-        member=None,
-        seats=None,
-    ):
-        """Rank eligible targets without changing history on snapshot reads."""
-        choices = []
-        pet = member and member.kind in PET_KINDS
-        human = not member or member.kind.startswith("person_")
-        for item in (*room_items, *room_windows):
-            window = item in room_windows
-            key = f"opening:{item.id}" if window else f"furniture:{item.id}"
-            bound, kind, entity, role, platform = devices.source(self, key, item.kind)
-            if not bound:
-                continue
-            state = self.hass.states.get(entity)
-            edge = self._device_edges.get(key)
-            flash = edge.current(now) if edge and edge.source[0] == bound else None
-            if not state or state.state in NO_REAL_STATE:
-                continue
-            activity = devices.running_activity(
-                self, item, key, state, role, platform, human, now
-            )
-            if flash == "window" and not (
-                room_windows
-                and self._exposure_context(now, self._weather_condition())["bright"]
-            ):
-                flash = None
-            if flash == "device_start" and activity in (
-                "tv",
-                "watch_game",
-                "warm_floor",
-                "warm_hands",
-            ):
-                # Gathering at the screen or approaching the warmth is the start pose.
-                flash = activity
-            if activity == "vacuum":
-                flash = None
-            if (
-                flash == "device_start"
-                and member
-                and edge.observer
-                and edge.observer != member.id
-            ):
-                continue
-            if flash and (human or pet and flash != "cooking_done"):
-                activity = flash
-            elif activity not in ("vacuum", "watch_cover") and not _ambient_due(
-                item.id, now, activity
-            ):
-                continue
-            if not activity or (skip_vacuum and activity == "vacuum"):
-                continue
-            if not human:
-                # Pets, the robot and Mori have no motion of their own for these.
-                activity = media.stored(activity)
-            if not human and activity in devices.HUMAN_ONLY:
-                continue
-            if not human and not pet and activity in ("watch_cover", "device_start"):
-                continue
-            if pet:
-                activity = devices.PET_ACTION.get(activity, activity)
-            limit = 1 if activity in ("cooking_done", "device_start") else 2
-            if activity in SCREEN_REACTIONS:
-                if (
-                    seats
-                    and seats.full(item, member.id)
-                    and not any(
-                        i.kind in ("sofa", "armchair", "chair")
-                        and not seats.full(i, member.id)
-                        for i in room_items
-                    )
-                ):
-                    continue
-            elif (
-                seats
-                and activity not in ("music", "music_nod", "pet_groove", "vacuum")
-                and seats.reactions.get(entity, 0) >= limit
-            ):
-                continue
-            # Replay the pre-turn ranking throughout both slots and on preview reads.
-            last, previous = self._device_recent.get(entity, (-1, -1))
-            recent = previous if last == int(now // 110) else last
-            priority = 0 if flash else 1 if activity in ("vacuum", "watch_cover") else 2
-            choices.append(((priority, recent, key), activity, item, window, entity))
-        if not choices:
-            return None
-        _, activity, item, window, entity = min(choices, key=lambda c: c[0])
-        if seats:
-            seats.reactions[entity] = seats.reactions.get(entity, 0) + 1
-            seats.targets[member.id] = (entity, activity)
-        if activity == "window" and not window:
-            return activity, None, room_windows[0]
-        return (activity, None, item) if window else (activity, item, None)
 
     def _watch_bird(self, scene, awake, urgent, plans, confirms):
         """Offer two free spots after ordinary claims. Only a tick takes on a new watcher."""
@@ -2342,19 +1845,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 else ()
             )
             if room_id not in error_helpers:
-                error_helpers[room_id] = min(
-                    (
-                        res.id
-                        for res in present.values()
-                        if res.kind.startswith("person_")
-                        and res.planned_activity not in ("sleep", "nap", "charge")
-                        and res.energy >= 25
-                        and res.hunger >= 30
-                        and res.fun >= 20
-                        and res.id not in gone
-                        and choice_start(res).room_id == room_id
-                    ),
-                    default=None,
+                error_helpers[room_id] = device_rule.helper(
+                    present, room_id, gone, choice_start
                 )
             return error_helpers[room_id]
 
@@ -2493,7 +1985,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         shared_candidates = []
         pet_candidates = []
         urgent = set()
-        welcoming = self._welcome.active(now)
         greeted = False
 
         shower_log = kept(self, "_shower_log")
@@ -2551,9 +2042,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             if clock_room in rooms and not start.slept:
                 items = items_of[clock_room]
                 # As often as ever: when their rounds would have them there.
-                if self._appliance_reaction(
-                    member, items, look, now
-                ) or self._notice_reaction(member, items, look, notices):
+                if device_rule._appliance_reaction(
+                    tick, member, items, look
+                ) or device_rule._notice_reaction(member, items, look, notices):
                     return clock_room, False
             if member.kind.startswith("person_"):
                 run = previous_runs.get(who)
@@ -3196,7 +2687,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     machine,
                     items,
                     lit,
-                    self._resident_device_reaction(items, windows, now),
+                    device_rule._resident_device_reaction(
+                        tick.devices, items, windows, now
+                    ),
                     darkness and dark_bedtime,
                     dark_sleep_below,
                 )
@@ -3352,20 +2845,19 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 sleep_places.sleeping_run(member) if member.kind in PET_KINDS else None
             )
 
-            def vacuum(who):
-                help_robot = (
-                    self._error_robot(who.items, now)
-                    if who.member.kind.startswith("person_") and not who.pinned
-                    else None
-                )
-                if (
-                    help_robot is not None
-                    and error_helper(who.room_id) == who.member.id
-                ):
-                    return help_robot
-                return None
-
             who = Who(
+                device_turn=device_rule.Turn(
+                    room_windows,
+                    greeted,
+                    at_event,
+                    event_start,
+                    own_run,
+                    meal_rule.continuing_meal(tick, member, bowls),
+                    any(
+                        member.id in scene.roles.values()
+                        for scene in self.events.active
+                    ),
+                ),
                 member=member,
                 room_id=current_room_id,
                 items=room_items,
@@ -3385,7 +2877,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 routine=routine,
                 machine=machine,
             )
-            proposal = decide.first(tick, who, seats, vacuum=vacuum)
+            proposal = decide.first(
+                tick,
+                who,
+                seats,
+                vacuum=lambda who: device_rule.help_target(tick, who, error_helper),
+            )
             if proposal:
                 reason, activity = proposal.rule, proposal.activity
                 if proposal.room_id != current_room_id:
@@ -3403,107 +2900,24 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     coping = {"axis": climate_axis, "kind": proposal.coping_kind}
                 if proposal.rule in ("toilet", "wash", "mirror"):
                     seats.take(target_item, member.id)
+                if reason == "welcome":
+                    greeted |= proposal.record
+                elif reason in ("appliance", "notice"):
+                    calendar_step, outing_step = proposal.step, None
+                    if activity in CHORE_ACTIVITIES:
+                        seats.take(target_item, member.id, whole=True)
+                elif reason == "device_reaction":
+                    target_window, welcome_door = welcome_door, None
+                    record = proposal.record
+                    vacuum_spot, vacuum_tree = record.spot, record.tree
+                    if record.entity is not None:
+                        entity = record.entity
+                        seats.reactions[entity] = seats.reactions.get(entity, 0) + 1
+                        seats.targets[member.id] = (entity, activity)
+                    elif activity == FLEE_VACUUM and target_item:
+                        seats.take(target_item, member.id)
             else:
-                if (
-                    welcoming
-                    and ((human and not greeted) or member.kind in PET_KINDS)
-                    and not family.just_arrived(member, now)
-                    and (self._welcome.cast is None or member.id in self._welcome.cast)
-                    and not (
-                        at_event
-                        or member.refuge
-                        or meal_rule.continuing_meal(tick, member, bowls)
-                    )
-                    and not (
-                        member.creative.goal
-                        and member.creative.goal.since_us is not None
-                    )
-                    and not (
-                        (meal := previous_meals.get(member.id))
-                        and meal.last >= slot_base - 1
-                    )
-                    and not (throw and member.id == throw["pet"])
-                ):
-                    reason = "welcome"
-                    activity = "welcome_home" if human else "pet_welcome"
-                    greeted |= human
-                    doors = self.apartment.openings.values()
-                    welcome_door = next(
-                        (op for op in doors if op.kind == "entry_door"), None
-                    )
-                    if welcome_door:
-                        current_room_id = welcome_door.room_id
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
-                        )
-                    else:
-                        welcome_door = next(
-                            (
-                                op
-                                for op in doors
-                                if op.room_id == current_room_id
-                                and op.kind in ("door", "patio_door")
-                            ),
-                            None,
-                        )
-                elif appliance := self._appliance_reaction(
-                    member, room_items, seats, now
-                ):
-                    # An exclusive chore follows personal routines and precedes
-                    # ambient reactions, so a running device cannot hide a completion.
-                    activity, target_item = appliance
-                    reason = "appliance"
-                elif notice := self._notice_reaction(
-                    member, room_items, seats, notices
-                ):
-                    # The notice objects come right after the appliances, for the same
-                    # reason: a bounded reaction to a state of the home that no personal
-                    # flow gives way to, and that only the idle picks below give way to.
-                    activity, target_item, calendar_step = notice
-                    reason = "notice"
-                elif at_event:
-                    # A step under way goes before the idle picks only, like the notices.
-                    # Where they stand is settled below, once both are known to be free.
-                    reason = "shared_event"
-                elif (
-                    not event_start
-                    and not own_run
-                    and not any(
-                        member.id in scene.roles.values()
-                        for scene in self.events.active
-                    )
-                    and not (
-                        human
-                        and self.apartment.bindings
-                        and creativity.work_turn(
-                            self.apartment,
-                            member,
-                            now,
-                            slot // 2,
-                            (slot_base - slot % 2) * 55,
-                            # A work left waiting, perhaps in the dark, must
-                            # not silence the devices around it.
-                            catch_up=False,
-                        )
-                        and any(i.kind == "desk" for i in room_items)
-                    )
-                    and not (
-                        member.creative.goal
-                        and member.creative.goal.since_us is not None
-                    )
-                    and (
-                        device_reaction := self._member_device_reaction(
-                            member, room_items, room_windows, now, seats
-                        )
-                    )
-                ):
-                    reason = "device_reaction"
-                    activity, target_item, target_window, vacuum_spot, vacuum_tree = (
-                        device_reaction
-                    )
-                elif (
-                    pick is None and routine == "rest" and outings.has_book(member, now)
-                ):
+                if pick is None and routine == "rest" and outings.has_book(member, now):
                     reason = "library_book"
                     activity = "read"
                     target_item = next(
@@ -4896,8 +4310,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             who = self.apartment.residents[min(due)]
             # Asked with every seat free: this takes none of those already given out.
             return not (
-                self._appliance_reaction(who, items, _Seats(), now)
-                or self._notice_reaction(who, items, _Seats(), notices)
+                device_rule._appliance_reaction(tick, who, items, _Seats())
+                or device_rule._notice_reaction(who, items, _Seats(), notices)
             )
 
         def welcoming(room_id, due, pair) -> bool:

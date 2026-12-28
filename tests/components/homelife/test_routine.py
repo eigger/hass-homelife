@@ -2,6 +2,8 @@
 
 from custom_components.homelife import choice
 from custom_components.homelife.apartment import Apartment, ResidentMember
+from custom_components.homelife.planner.device_inputs import Readings
+from custom_components.homelife.planner.rules.devices import _resident_device_reaction
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.routine import STEP, advance_needs, choose_activity
 
@@ -85,7 +87,7 @@ def test_needs_do_not_depend_on_snapshot_frequency():
 
 
 def _due(item, act, start=43200):
-    from custom_components.homelife.room_snapshot import _ambient_due
+    from custom_components.homelife.planner.device_inputs import _ambient_due
 
     return next(t for t in range(start, start + 880, 110) if _ambient_due(item, t, act))
 
@@ -910,14 +912,16 @@ def test_climate_and_fan_airflow_are_intermittent(hass):
     runtime.apartment.bindings = {"furniture:ac": "climate.ac"}
     hass.states.async_set("climate.ac", "cool")
     reactions = [
-        runtime._resident_device_reaction([item], [], t * 110) for t in range(8)
+        _resident_device_reaction(Readings(runtime), [item], [], t * 110)
+        for t in range(8)
     ]
     assert 0 < sum(r is not None for r in reactions) < 8
     runtime.apartment.bindings = {"furniture:ac": "fan.fan"}
     hass.states.async_set("fan.fan", "on")
     assert (
         sum(
-            runtime._resident_device_reaction([item], [], t * 110) is not None
+            _resident_device_reaction(Readings(runtime), [item], [], t * 110)
+            is not None
             for t in range(8)
         )
         == 2

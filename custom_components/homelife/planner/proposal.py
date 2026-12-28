@@ -33,6 +33,7 @@ class Who:
     dark_sleep_below: float = 0
     washing: bool = False
     hygiene: HygieneTargets | None = None
+    device_turn: Any = None
     help_robot: Any = None
     routine: str | None = None
     machine: Any = None
@@ -59,6 +60,8 @@ class Proposal:
 
 class SeatsView(Protocol):
     """What a rule may ask of the seat ledger."""
+
+    reactions: Mapping[str, int]
 
     def full(self, item, who: str | None = None) -> bool: ...
     def empty(self, item, who: str | None = None) -> bool: ...

@@ -18,8 +18,8 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.const import SIGNAL_ROOM
 from custom_components.homelife.diagnostic_world import observe
+from custom_components.homelife.planner.device_inputs import _ambient_due
 from custom_components.homelife.room import PUBLISH_DEBOUNCE, RoomRuntime
-from custom_components.homelife.room_snapshot import _ambient_due
 
 from .helpers import _advance, _set_state
 

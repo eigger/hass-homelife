@@ -25,6 +25,11 @@ RULES = (
     hygiene.toilet,
     hygiene.wash,
     hygiene.mirror,
+    devices.welcome,
+    devices.appliance,
+    devices.notice,
+    devices.shared_event,
+    devices.ambient,
 )
 
 

@@ -12,12 +12,15 @@ from custom_components.homelife.apartment import (
     Furniture,
     ResidentMember,
 )
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.const import (
     NOTICE_KINDS,
     VIRTUAL_CALENDAR_WINDOW,
     VIRTUAL_MAIL_WINDOW,
     VIRTUAL_PANEL_WINDOWS,
+)
+from custom_components.homelife.planner.device_inputs import (
     _ambient_due,
+    notice_context,
 )
 from custom_components.homelife.routine import NON_HABIT_ACTIVITIES
 from custom_components.homelife.signals import (
@@ -817,7 +820,7 @@ def test_notice_objects_are_not_leisure_destinations(hass, monkeypatch):
 
 def test_homes_without_notice_objects_choose_as_before(hass, monkeypatch):
     runtime = _scene(hass, monkeypatch, [Furniture("s", "home", "sofa", 50, 50)])
-    assert runtime._notice_context(NOON, "rainy", 1, 600) is None
+    assert notice_context(runtime, NOON, "rainy", 1, 600) is None
     views = [_views(runtime, NOON + t * 55)["a"] for t in range(200)]
     assert not {view["activity"] for view in views} & REACTIONS
     assert all(view["calendar_step"] is None for view in views)

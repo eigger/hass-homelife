@@ -13,8 +13,8 @@ from custom_components.homelife.appliances import (
     appliance_phase,
     door_open,
 )
+from custom_components.homelife.planner.device_inputs import _ambient_due
 from custom_components.homelife.planner.rules.comfort import coping_target
-from custom_components.homelife.room_snapshot import _ambient_due
 
 from .test_coping import HOMEBODY, NOON, _by_id, _person, _readings, _runtime
 
