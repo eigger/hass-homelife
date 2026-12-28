@@ -25,6 +25,7 @@ from custom_components.homelife.const import MOVEMENT_SECONDS as TICK
 from custom_components.homelife.planner import seats as ledger
 from custom_components.homelife.planner import sleep_places
 from custom_components.homelife.planner.checks import armchair_activity
+from custom_components.homelife.planner.const import RUG_KINDS
 from custom_components.homelife.planner.rules import sleep, urgent
 
 NOW = float(1_800_000_000 // TICK * TICK)
@@ -96,7 +97,7 @@ def test_the_furniture_rules_are_the_games():
 def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
     """What the game's own seat ledger says, for every one who could be on it."""
     assert choice.SLEEP_FURNITURE[:2] == sleep_places.MORI_SLEEP_FURNITURE
-    assert choice.RUGS == room_snapshot.RUG_KINDS
+    assert choice.RUGS == RUG_KINDS
     # Only on a sofa can one be taken without being full.
     lie = {*choice.SLEEP_FURNITURE, *choice._nap_kinds(_who("cat"))}
     assert {k for k in lie if ledger.SEAT_COUNTS.get(k, 1) > 1} == {"sofa"}

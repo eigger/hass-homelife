@@ -264,7 +264,7 @@ PLAN-01부터는 PR마다 CI를 기다리므로 먼저 한다.
 
 ### PLAN-10 · 마무리
 
-- **읽을 곳** — `room_snapshot.py`에 남은 심볼 목록, 프런트엔드의 `resident-thought.js`, `activity-icons.js`, `journal-filter.js`, `resident-diff.js`, `memory-replay.js`, `scene/pose-table.js`, `scene/state-signature.js`, `tests/frontend/motion-coverage.test.mjs`, `tests/frontend/motion-audit/scenes.mjs`
+- **읽을 곳** — `room_snapshot.py`에 남은 심볼 목록, `planner/decide.py`의 마지막 규칙 `leisure.propose`, `planner/joint.py`의 `open_to_joint`·`pair_balls`·`gathering`·`social`과 `shared.py`·`joint_events.py`, 프런트엔드의 `resident-thought.js`, `activity-icons.js`, `journal-filter.js`, `resident-diff.js`, `memory-replay.js`, `scene/pose-table.js`, `scene/state-signature.js`, `tests/frontend/motion-coverage.test.mjs`, `tests/frontend/motion-audit/scenes.mjs`
 - **할 일**
   1. `_evaluate_all`과 쓰지 않는 코드를 지운다.
   2. 새 행동의 연결 누락 검사를 만든다. 이미 있는 검사를 합치고, 새 등록 형식은 꼭 필요할 때만 더한다. 화면 동작은 바꾸지 않는다.

@@ -537,6 +537,8 @@ def test_storm_consumes_slot_even_when_sky_clears(hass, monkeypatch):
 
 
 def test_bird_requires_a_free_spot_and_an_available_nearby_cat(hass):
+    from custom_components.homelife.planner.joint_events import watch_bird
+
     runtime = RoomRuntime(hass)
     home = runtime.apartment
     home.furniture.clear()
@@ -558,8 +560,14 @@ def test_bird_requires_a_free_spot_and_an_available_nearby_cat(hass):
     )
 
     def watch(urgent=False, commit=True):
-        runtime._watch_bird(
-            scene, [(cat, plan)], {"cat"} if urgent else set(), [plan], commit
+        watch_bird(
+            runtime.apartment,
+            runtime._placed_lamp(),
+            scene,
+            [(cat, plan)],
+            {"cat"} if urgent else set(),
+            [plan],
+            commit,
         )
         return plan.get("event_role")
 

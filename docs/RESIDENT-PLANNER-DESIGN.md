@@ -267,5 +267,5 @@ PR마다 같은 순서로 한다.
 | PLAN-08a | 완료 | [#347](https://github.com/eigger/hass-homelife/pull/347) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 이동량이 600줄을 넘어 두 PR로 분리했다. 도서관 책·취미·연주·창작·감상을 `rules/hobbies.py`로 옮겼다. 창작 시작 10건, 완성 1건, 취미 144주민틱, 캣타워 3주민틱으로 동일하다. 결정 함수 2,828 → 2,652줄 |
 | PLAN-08b | 완료 | [#348](https://github.com/eigger/hass-homelife/pull/348) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 캣타워·고양이 용품·공·돌봄을 `rules/pets.py`로 옮겼다. 공 짝짓기와 함께 놀기는 PLAN-09에 남겼다. 결정 함수 2,652 → 2,537줄 |
 | PLAN-09a | 완료 | [#350](https://github.com/eigger/hass-homelife/pull/350) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 이동량이 600줄을 넘어 여가와 함께 하는 일을 분리했다. 후보 방·선택·자리와 마지막 제안은 `rules/leisure.py`, 시작 상태와 저장은 `room_choice.py`에 둔다. 결정 함수 2,537 → 2,466줄 |
-| PLAN-09b | 미착수 | | | | 함께 하는 일과 참여 조건을 `joint`로 옮긴다 |
+| PLAN-09b | 완료 | [#351](https://github.com/eigger/hass-homelife/pull/351) | 빠른 비교 18장면 2,549틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | `joint.open_to_joint`가 단계별 참여자를 모은다. 공 → 행사 → 함께 놀기 → 반려동물 → 연주 듣기 → 춤 → 대화 → 사건 순서를 유지했다. 가구와 행사 단계는 `shared.py`, 집 안 사건은 `joint_events.py`에 있다. 결정 함수 2,466 → 2,236줄 |
 | PLAN-10 | 미착수 | | | | |
