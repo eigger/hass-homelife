@@ -1482,6 +1482,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
     applyAnisotropy,
     setDetailMapsEnabled,
     setVariationStrength,
+    attachWorldVariation,
     syncDynamicMaterial,
     loadSurfaceAssets,
     loadSpriteAndDecalAssets,

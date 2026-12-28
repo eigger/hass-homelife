@@ -65,11 +65,11 @@ export class DioramaPostProcess {
     this._fsGeo = new THREE.PlaneGeometry(2, 2);
     this._fsScene = new THREE.Scene();
     this._fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this._fsQuad = new THREE.Mesh(this._fsGeo, new THREE.MeshBasicMaterial());
+    this._blackMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    this._fsQuad = new THREE.Mesh(this._fsGeo, this._blackMat);
     this._fsScene.add(this._fsQuad);
 
     this._depthMat = new THREE.MeshDepthMaterial({ colorWrite: false });
-    this._blackMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
 
     this._gtaoMat = new THREE.ShaderMaterial({
       toneMapped: false,
@@ -439,11 +439,17 @@ export class DioramaPostProcess {
     const lum = emissiveLuminance(mat);
     if (lum < BLOOM_THRESHOLD) return null;
     const e = mat.emissive;
-    const ei = mat.emissiveIntensity || 0;
-    const key = `${e.getHexString()}|${ei.toFixed(2)}`;
+    // Quantize intensity in 0.1 steps and cap the cache so pulsing LEDs never leak materials.
+    const eiQ = Math.round((mat.emissiveIntensity || 0) * 10) / 10;
+    const key = `${e.getHexString()}|${eiQ.toFixed(1)}`;
     let cached = this._emissiveCache.get(key);
     if (!cached) {
-      const boost = Math.min(2.4, Math.max(0.55, ei * 1.1));
+      if (this._emissiveCache.size >= 64) {
+        const oldestKey = this._emissiveCache.keys().next().value;
+        this._emissiveCache.get(oldestKey)?.dispose();
+        this._emissiveCache.delete(oldestKey);
+      }
+      const boost = Math.min(2.4, Math.max(0.55, eiQ * 1.1));
       cached = new THREE.MeshBasicMaterial({ color: e.clone().multiplyScalar(boost) });
       this._emissiveCache.set(key, cached);
     }
@@ -521,11 +527,19 @@ export class DioramaPostProcess {
             if (!obj.isMesh || !obj.material) return;
             const m = obj.material;
             if (Array.isArray(m)) {
+              if (!isOpaqueForDepth(obj)) {
+                hideNode(obj);
+                return;
+              }
               swapped.push([obj, m]);
               obj.material = this._blackMat;
               return;
             }
             const targetMat = this._getEmissiveMat(m);
+            if (!targetMat && !isOpaqueForDepth(obj)) {
+              hideNode(obj);
+              return;
+            }
             swapped.push([obj, m]);
             obj.material = targetMat ?? this._blackMat;
           });
@@ -603,9 +617,13 @@ export class DioramaPostProcess {
         this._blurMat.uniforms.uDir.value.set(2.5 / bW2, 0);
         gl.setRenderTarget(this.bloomWideA);
         gl.render(this._fsScene, this._fsCam);
+        this._blurMat.uniforms.tInput.value = this.bloomWideA.texture;
+        this._blurMat.uniforms.uDir.value.set(0, 2.5 / bH2);
+        gl.setRenderTarget(this.bloomWideB);
+        gl.render(this._fsScene, this._fsCam);
 
         this._compositeMat.uniforms.tBloom1.value = this.bloomB.texture;
-        this._compositeMat.uniforms.tBloom2.value = this.bloomWideA.texture;
+        this._compositeMat.uniforms.tBloom2.value = this.bloomWideB.texture;
         this._compositeMat.uniforms.uBloomStrength.value = isNight ? 1.0 : 0.16;
       } else {
         this._compositeMat.uniforms.tBloom1.value = this._blackTex;
@@ -663,7 +681,6 @@ export class DioramaPostProcess {
     this._disposeTargets();
     this._blackTex.dispose();
     this._fsGeo.dispose();
-    this._fsQuad.material.dispose?.();
     this._depthMat.dispose();
     this._blackMat.dispose();
     this._gtaoMat.dispose();

@@ -130,3 +130,22 @@ test("post-process filters separate opaque depth meshes and active emissives", (
   cloud.geometry.dispose(); cloud.material.dispose();
   glowing.geometry.dispose(); glowing.material.dispose();
 });
+
+test("DioramaPostProcess quantizes emissive cache and keeps it bounded", async () => {
+  const { DioramaPostProcess } = await import("../../custom_components/homelife/frontend/scene/post-process.js");
+  const pp = new DioramaPostProcess({ capabilities: { isWebGL2: false } });
+  const mats = [];
+  for (let i = 0; i < 100; i++) {
+    const m = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      emissive: new THREE.Color().setHSL(i / 100, 0.8, 0.6),
+      emissiveIntensity: 0.9 + (i % 5) * 0.02,
+    });
+    mats.push(m);
+    pp._getEmissiveMat(m);
+  }
+  assert.ok(pp._emissiveCache.size <= 64);
+  pp.dispose();
+  assert.equal(pp._emissiveCache.size, 0);
+  for (const m of mats) m.dispose();
+});

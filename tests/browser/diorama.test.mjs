@@ -5880,15 +5880,23 @@ test("GFX-07~09 post-processing stays panel-high only, preserves outline occlusi
       frame();
       const behindWall = countOutline();
       wall.removeFromParent();
-      wall.geometry.dispose();
-      wall.material.dispose();
       s.setEditMode(false);
       s.setSelection({});
 
-      // Tilt-shift toggle enables in live high mode and creates gradedRT only when used.
+      // Tilt-shift toggle enables in live high mode, preserves outline occlusion, and frees gradedRT in edit mode.
       s.setTiltShift(true);
       frame();
       const tiltOn = Boolean(s.postProcess?.gradedRT);
+      s.highlightResidentId = "mori";
+      frame();
+      const tiltBeforeWall = countOutline();
+      s.scene.add(wall);
+      frame();
+      const tiltBehindWall = countOutline();
+      wall.removeFromParent();
+      wall.geometry.dispose();
+      wall.material.dispose();
+      s.highlightResidentId = null;
       s.setEditMode(true);
       frame();
       const tiltEditOff = !s.postProcess?.gradedRT;
@@ -5917,7 +5925,7 @@ test("GFX-07~09 post-processing stays panel-high only, preserves outline occlusi
 
       return {
         dayPost, dayBloom, nightBloom, pcssRadius, shaftSlices, beforeWall, behindWall,
-        tiltOn, tiltEditOff, freedOnBalanced, wallTrimCount, cardAllowPost, cardHasPost,
+        tiltOn, tiltBeforeWall, tiltBehindWall, tiltEditOff, freedOnBalanced, wallTrimCount, cardAllowPost, cardHasPost,
         memory, gl: s.renderer.getContext().getError(),
       };
     });
@@ -5931,6 +5939,7 @@ test("GFX-07~09 post-processing stays panel-high only, preserves outline occlusi
     assert.ok(result.beforeWall > 0);
     assert.equal(result.behindWall, 0);
     assert.ok(result.tiltOn && result.tiltEditOff && result.freedOnBalanced);
+    assert.ok(result.tiltBeforeWall > 0 && result.tiltBehindWall === 0);
     assert.ok(result.wallTrimCount > 0);
     assert.equal(result.cardAllowPost, false);
     assert.equal(result.cardHasPost, false);

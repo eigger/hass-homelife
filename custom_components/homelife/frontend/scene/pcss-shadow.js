@@ -36,7 +36,7 @@ export function installPcssShadow() {
 				float pcssCa = cos( pcssAng );
 				float pcssSa = sin( pcssAng );
 				mat2 pcssRot = mat2( pcssCa, -pcssSa, pcssSa, pcssCa );
-				float pcssSearchR = texelSize.x * ( 4.5 * shadowRadius );
+				vec2 pcssSearchR = texelSize * ( 4.5 * shadowRadius );
 				float pcssBlockerSum = 0.0;
 				float pcssBlockerCount = 0.0;
 				vec2 pcssTap;
@@ -54,7 +54,7 @@ export function installPcssShadow() {
 					else if ( bi == 9 ) pcssTap = vec2( 0.5374, -0.4737 );
 					else if ( bi == 10 ) pcssTap = vec2( -0.2650, -0.4189 );
 					else pcssTap = vec2( 0.7920, 0.1909 );
-					pcssDepth = unpackRGBAToDepth( texture2D( shadowMap, uv + ( pcssRot * pcssTap ) * pcssSearchR ) );
+					pcssDepth = unpackRGBAToDepth( texture2D( shadowMap, clamp( uv + ( pcssRot * pcssTap ) * pcssSearchR, vec2( 0.0 ), vec2( 1.0 ) ) ) );
 					if ( pcssDepth < zReceiver ) {
 						pcssBlockerSum += pcssDepth;
 						pcssBlockerCount += 1.0;
@@ -66,7 +66,7 @@ export function installPcssShadow() {
 					float pcssAvgBlocker = pcssBlockerSum / pcssBlockerCount;
 					float pcssDist = max( 0.0, zReceiver - pcssAvgBlocker );
 					float pcssPenumbra = clamp( 1.8 + pcssDist * 260.0, 1.8, 3.8 * shadowRadius );
-					float pcssFilterR = pcssPenumbra * texelSize.x;
+					vec2 pcssFilterR = pcssPenumbra * texelSize;
 					float pcssSum = 0.0;
 					for ( int si = 0; si < 16; si++ ) {
 						if ( si == 0 ) pcssTap = vec2( -0.9420, -0.3991 );
@@ -85,7 +85,7 @@ export function installPcssShadow() {
 						else if ( si == 13 ) pcssTap = vec2( -0.8141, 0.9144 );
 						else if ( si == 14 ) pcssTap = vec2( 0.1998, 0.7864 );
 						else pcssTap = vec2( 0.1438, -0.1410 );
-						pcssSum += texture2DCompare( shadowMap, uv + ( pcssRot * pcssTap ) * pcssFilterR, zReceiver );
+						pcssSum += texture2DCompare( shadowMap, clamp( uv + ( pcssRot * pcssTap ) * pcssFilterR, vec2( 0.0 ), vec2( 1.0 ) ), zReceiver );
 					}
 					shadow = pcssSum / 16.0;
 				}

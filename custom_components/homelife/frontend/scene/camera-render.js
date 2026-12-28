@@ -476,6 +476,8 @@ export class SceneCameraRenderMethods {
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig, info);
+        info._earLag = 0;
+        for (const ear of info.group.userData.rig?.ears ?? []) ear.rotation.x = 0;
         info.group.position.y = info.walk ? 0.02 : info.baseY;
         if (info.arrivalPose && !info.walk) {
           const { at } = info.arrivalPose;
