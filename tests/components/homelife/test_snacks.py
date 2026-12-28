@@ -27,6 +27,9 @@ from .test_memo_board import views as memo_views
 from .test_pet_bed import _person, _runtime
 from .test_room_photos import _plan
 from .test_storage import _setup
+from .test_sunbathe import clock as sun_clock  # noqa: F401
+from .test_sunbathe import napping, shown
+from .test_sunbathe import ready as sunny
 
 AT = datetime(2026, 6, 1, 12, tzinfo=UTC)
 NOW = AT.timestamp()
@@ -363,32 +366,60 @@ async def test_command_is_admin_only_validated_and_changes_no_meal_or_device(
     assert not services
 
 
+def _gift(runtime, who, snack, start):
+    gift = {"kind": snack, "given": NOW if start is None else start}
+    runtime._treats[who] = {"gift": {**gift, "start": start, "full": False}}
+
+
 @pytest.mark.parametrize(
-    "gate",
-    ["_free_for_look", "_free_for_pet_look", "_may_sunbathe", "_yard_held_indoors"],
+    ("who", "snack", "chooser"),
+    [
+        ("a", "cookie", "look"),
+        ("b", "pet_treat", "pet_look"),
+        ("a", "cookie", "yard"),
+        ("b", "pet_treat", "yard"),
+        ("d", "tea", "yard"),
+    ],
 )
-def test_nothing_shown_calls_a_resident_off_a_snack(staged, gate):
+@pytest.mark.parametrize(
+    ("elapsed", "held"),
+    [(None, False), (0, True), (SNACK_SECONDS - 1, True), (SNACK_SECONDS, False)],
+)
+def test_nothing_shown_calls_a_resident_off_a_snack(
+    staged, who, snack, chooser, elapsed, held
+):
+    """Each chooser of a display against a gift waiting, being eaten and over."""
     runtime, views = staged
-    who, snack = ("a", "cookie") if gate == "_free_for_look" else ("b", "pet_treat")
     view = views[who]
-    view.update(
-        activity="nap" if gate == "_may_sunbathe" else "rest",
-        player={"reaction": None},
-        needs={"energy": 80, "hunger": 80},
-    )
-    held = gate == "_yard_held_indoors"
-    check = getattr(runtime, gate)
-    argument = who if held else view
-    assert check(argument, NOW + 1) is not held
-    view["activity"] = "rest"
-    assert not runtime.async_give_snack(who, snack)["waiting"]
-    view["activity"] = "nap" if gate == "_may_sunbathe" else "rest"
-    assert check(argument, NOW + 1) is held
-    assert check(argument, NOW + SNACK_SECONDS) is not held
+    view.update(player={"reaction": None}, needs={"energy": 80, "hunger": 80})
+    _gift(runtime, who, snack, None if elapsed is None else NOW - elapsed)
+    free = {
+        "look": lambda: runtime._available_for_look(view, NOW),
+        "pet_look": lambda: runtime._available_for_pet_look(view, NOW),
+        "yard": lambda: not runtime._yard_held_indoors(who, NOW),
+    }[chooser]
+    assert free() is not held
+
+
+async def test_a_pet_with_a_treat_is_not_laid_into_the_sun(
+    hass,
+    entry,
+    sun_clock,  # noqa: F811
+):
+    runtime = entry.runtime_data
+    sunny(hass, runtime)
+    plan = napping(runtime)
+    _gift(runtime, "a", "pet_treat", dt_util.utcnow().timestamp())
+    assert shown(runtime) == plan
+    sun_clock.tick(SNACK_SECONDS)
+    assert shown(runtime) != plan
 
 
 async def test_a_memo_change_does_not_hide_a_snack_being_eaten(
-    hass, entry, memo_clock, monkeypatch  # noqa: F811
+    hass,
+    entry,
+    memo_clock,  # noqa: F811
+    monkeypatch,
 ):
     monkeypatch.setattr(
         "custom_components.homelife.room._subscribers", lambda hass: True

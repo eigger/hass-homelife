@@ -129,18 +129,19 @@ class SnacksMixin:
                 and self._throw["started"] <= now < self._throw["ends"]
             )
             or (member.creative.goal and member.creative.goal.since_us is not None)
-            or who in self._taken_for_look(now)
+            or who in self._called_by_look(now)
             or self._snack_urgent(view)
         )
 
-    def _snacking(self, who: str, now: float) -> bool:
-        """Whether a snack is in front of this resident: nothing shown calls them off it."""
-        gift = self._treats.get(who, {}).get("gift")
-        return bool(
-            gift
+    def _eating(self, now: float) -> set[str]:
+        """Who has a snack in front of them (part of ``_taken_for_look``)."""
+        return {
+            who
+            for who, row in self._treats.items()
+            if (gift := row.get("gift"))
             and gift["start"] is not None
             and gift["start"] <= now < gift["start"] + _length(gift)
-        )
+        }
 
     def _posing(self, who: str, now: float) -> bool:
         """Whether a photo is holding this resident's attention."""
