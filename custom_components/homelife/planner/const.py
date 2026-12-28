@@ -2,6 +2,8 @@
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
+from .. import chores
+
 NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 HUMIDIFIER = "humidifier"
@@ -147,3 +149,19 @@ CHORES = {
     "bathtub": "bathe",
     "shower_booth": "bathe",
 }
+
+# What the two leave to begin one. A chore that is left counts as not done.
+EVENT_LEAVES = chores.PACED | frozenset(
+    (
+        "play",
+        "rest",
+        "sit",
+        "sweep",
+        "tv",
+        "watch_game",
+        "read",
+        "window",
+        "listen",
+        "computer",
+    )
+)

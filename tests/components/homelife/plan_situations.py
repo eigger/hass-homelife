@@ -103,6 +103,7 @@ FOCUS = {
     "kimchi": ("dining_table", "fridge", "kimchi_fridge", "sofa"),
     "yard": ("sofa",),
     "snow": ("sofa",),
+    "battery": ("battery_box", "sofa"),
 }
 # What stands in a home's yard.
 YARD = (
@@ -205,6 +206,12 @@ class Lived:
     def build(self, hass, monkeypatch, start):
         rng = random.Random(f"layout:{self.date}:{len(self.kinds)}")
         runtime = RoomRuntime(hass)
+        if self.focus == "battery":
+            hass.states.async_set(
+                "sensor.remote_battery",
+                "9",
+                {"device_class": "battery", "unit_of_measurement": "%"},
+            )
         spaces = {r[0]: Space(*r) for r in ROOMS}
         furniture = {}
         count = {}

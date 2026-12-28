@@ -1,10 +1,10 @@
 """Errands for the household, including the second tick of a held job."""
 
-from ... import chores, feelings, housework
+from ... import chores, feelings, housework, jangdok
 from ...appliances import RUNNING
 from ...const import MOVEMENT_SECONDS, PET_KINDS
 from ...routine import HUNGER_LOSS, MEAL_BELOW
-from ..const import CHORES, REFILL_BOWL, UNLOAD_ACTIVITIES
+from ..const import CHORES, EVENT_LEAVES, REFILL_BOWL, UNLOAD_ACTIVITIES
 from ..proposal import Proposal
 
 
@@ -279,4 +279,74 @@ def claim(leisure_pick, activity, furniture_id):
     # A real appliance's reaction shares a name with a chore but is not one.
     if leisure_pick and activity in chores.PACED and furniture_id:
         return chores.key_of(activity, furniture_id)
+    return None
+
+
+# What somebody in the middle of something with a friend was planned to do.
+SHARED_PLANS = ("shared_game", "shared_meal", "drink")
+
+
+def tank(member, seats, room_id, activity, target_item):
+    """A humidifier has room for only one person."""
+    if seats.full(target_item, member.id):
+        activity, target_item = "rest", None
+    return Proposal("tank", activity, room_id, target_item.id if target_item else None)
+
+
+def jar_to_cover(tick, who, room_id, seats, lids):
+    """An open jar this person can put the lid on now, one of this room first."""
+    if tick.airing:
+        return None
+    rule = jangdok.covered_by if tick.settled else jangdok.to_cover
+    return min(
+        (
+            item
+            for item in tick.apartment.indoor_furniture()
+            if item.kind == jangdok.JARS
+            and item.room_id in tick.apartment.spaces
+            and rule(lids.get(item.id), tick.slot_base, tick.lid_day, who)
+            and not seats.full(item, who)
+        ),
+        key=lambda item: (item.room_id != room_id, item.id),
+        default=None,
+    )
+
+
+def cover(
+    tick,
+    who,
+    seats,
+    *,
+    room_id,
+    lids,
+    reason,
+    activity,
+    leisure_step,
+    event_start,
+    coping,
+    refuge_ended,
+):
+    """Only an uncommitted leisure candidate can give way to a lid."""
+    member = who.member
+    human = member.kind.startswith("person_")
+    slot_base = tick.slot_base
+    meal_before = tick.previous_meals.get(member.id)
+    if (
+        human
+        and reason in ("leisure", "keep_choice")
+        # The lid can wait until a chore is finished.
+        and activity in EVENT_LEAVES - chores.PACED
+        and leisure_step is None
+        and not event_start
+        and not (who.pinned or who.reaction or coping or who.climate_axis)
+        and not (member.refuge or refuge_ended)
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+        and member.planned_activity not in SHARED_PLANS
+        and not (meal_before and meal_before.last == slot_base - 1)
+        and not (member.creative.goal and member.creative.goal.since_us is not None)
+        and (cover_jar := jar_to_cover(tick, member.id, room_id, seats, lids))
+    ):
+        return Proposal(
+            "jars", "rest", cover_jar.room_id, cover_jar.id, step=jangdok.COVER
+        )
     return None

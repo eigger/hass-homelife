@@ -248,7 +248,7 @@ PLAN-01부터는 PR마다 CI를 기다리므로 먼저 한다.
 
 ### PLAN-08 · 취미·창작과 반려동물 · 사전 점검
 
-- **읽을 곳** — 취미: `_occasional_leisure`, `hobby_soon`, `housework.choose`, `_start_project`, `_project_places`, `creativity` 호출부, 도서관 책과 `admire` 분기. 반려동물: `tree_prior`, `tree_due`, `_cat_tree_step`, `cat_kind`, `ball_clock`, `_ball_tick`, `pet_care` 호출부
+- **읽을 곳** — 취미: `_occasional_leisure`, `hobby_soon`, `housework.choose`(방 후보는 `rules/chores.wanted_in`, 실제 시작은 `_evaluate_all`), `chore_rule.cover`, `_start_project`, `_project_places`, `creativity` 호출부, 도서관 책과 `admire` 분기. 반려동물: `tree_prior`, `tree_due`, `_cat_tree_step`, `cat_kind`, `ball_clock`, `_ball_tick`, `pet_care` 호출부
 - **할 일** — `rules/hobbies.py`, `rules/pets.py`. 먼저 **여가의 답에 기대는 조건**(`leisure_pick`, `reason == "leisure"`, `activity in ("play", "rest", …)`)을 모두 표로 만들고 사전 점검에 맡긴다.
 - **주의** — 이 PR이 가장 어렵다. 규칙을 여가 앞으로 옮기면 시작 횟수가 달라지기 쉽다. 여가 후보를 먼저 물어 지금 조건을 재현하되, 물어보는 것만으로 여가의 선택이 저장되면 안 된다. 창작의 시작·완성 수, 취미와 캣타워 횟수가 정확히 같은지 비교한다.
 - **로컬 테스트** — `test_creativity.py`, `test_creativity_days.py`, `test_leisure_objects.py`, `test_music.py`, `test_together.py`, `test_cat_tree.py`, `test_pet_ball.py`, `test_pet_care.py`, `test_choice_metrics.py`

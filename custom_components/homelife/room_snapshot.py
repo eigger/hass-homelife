@@ -98,6 +98,7 @@ from .planner.const import (
     DOORBELL,
     ELECTRIC_BLANKET,
     EMPTY_TANK,
+    EVENT_LEAVES,
     FAN_KINDS,
     FLEE_VACUUM,
     HEATER,
@@ -699,29 +700,9 @@ EVENTS = (
     *christmas.CHRISTMAS,
     *comforts.COMFORTS,
 )
-# What the two leave to begin one. A chore that is left counts as not done.
-EVENT_LEAVES = chores.PACED | frozenset(
-    (
-        "play",
-        "rest",
-        "sit",
-        "sweep",
-        "tv",
-        "watch_game",
-        "read",
-        "window",
-        "listen",
-        "computer",
-    )
-)
-
 
 # What is left for something with a friend, or for one of the things to enjoy alone.
 SHARED_LEAVES = EVENT_LEAVES - chores.PACED - {"listen"}
-
-
-# What somebody in the middle of something with a friend was planned to do.
-SHARED_PLANS = ("shared_game", "shared_meal", "drink")
 
 
 def _shared_event(home, slot, event, run, people, views, party=None, come=None):
@@ -1718,27 +1699,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
         local_day = tick.local_day
         local_clock = tick.local_clock
-        settled = tick.settled
         airing = tick.airing
         lid_day = tick.lid_day
-
-        def jar_to_cover(who, room_id):
-            """An open jar this person can put the lid on now, one of this room first."""
-            if airing:
-                return None
-            rule = jangdok.covered_by if settled else jangdok.to_cover
-            return min(
-                (
-                    item
-                    for item in self.apartment.indoor_furniture()
-                    if item.kind == jangdok.JARS
-                    and item.room_id in self.apartment.spaces
-                    and rule(lids.get(item.id), slot_base, lid_day, who)
-                    and not seats.full(item, who)
-                ),
-                key=lambda item: (item.room_id != room_id, item.id),
-                default=None,
-            )
 
         feeding = tick.feeding
         notices = tick.notices
@@ -3035,29 +2997,25 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             # Rain or evening at open jars. Whoever is free puts the lid on, from another
             # room too; a reaction to the home, a chore, a game, a meal or work under way
             # is not cut off for it, as the lid can wait for the next tick.
-            meal_before = previous_meals.get(member.id)
-            if (
-                human
-                and reason in ("leisure", "keep_choice")
-                # The lid can wait until a chore is finished.
-                and activity in EVENT_LEAVES - chores.PACED
-                and leisure_step is None
-                and not event_start
-                and not (pinned or reaction or coping or climate_axis)
-                and not (member.refuge or refuge_ended)
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and member.planned_activity not in SHARED_PLANS
-                and not (meal_before and meal_before.last == slot_base - 1)
-                and not (
-                    member.creative.goal and member.creative.goal.since_us is not None
-                )
-                and (cover_jar := jar_to_cover(member.id, current_room_id))
-            ):
-                activity, target_item = "rest", cover_jar
-                leisure_step = jangdok.COVER
+            lid = chore_rule.cover(
+                tick,
+                who,
+                seats,
+                room_id=current_room_id,
+                lids=lids,
+                reason=reason,
+                activity=activity,
+                leisure_step=leisure_step,
+                event_start=event_start,
+                coping=coping,
+                refuge_ended=refuge_ended,
+            )
+            if lid:
+                cover_jar = self.apartment.furniture[lid.target_id]
+                activity, target_item, leisure_step = lid.activity, cover_jar, lid.step
                 seats.take(cover_jar, member.id)
-                if cover_jar.room_id != current_room_id:
-                    current_room_id = cover_jar.room_id
+                if lid.room_id != current_room_id:
+                    current_room_id = lid.room_id
                     room_items, room_windows, room_lit = self._room_context(
                         current_room_id, lit_rooms
                     )
@@ -3352,10 +3310,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     levels[target_item.id] = refill.record
                     pours[target_item.id] = member.id
             elif activity in (REFILL_WATER, EMPTY_TANK) and target_item is not None:
-                # One person at a unit; taken, the resident just does something else.
-                if seats.full(target_item, member.id):
-                    activity, target_item = "rest", None
-                else:
+                tank = chore_rule.tank(
+                    member, seats, current_room_id, activity, target_item
+                )
+                activity = tank.activity
+                target_item = self.apartment.furniture.get(tank.target_id)
+                if target_item is not None:
                     seats.take(target_item, member.id)
             elif serving_pet := meal_rule.pet_meal(
                 tick,
