@@ -672,9 +672,7 @@ class ResidentsMixin:
                     **author,
                     event="resident_work_learned",
                     detail=kind,
-                    work_id=work["id"]
-                    if work["result"] in ("text", "picture", "score")
-                    else None,
+                    work_id=work["id"] if field in creativity.GALLERY else None,
                 )
 
     def _share_growth(

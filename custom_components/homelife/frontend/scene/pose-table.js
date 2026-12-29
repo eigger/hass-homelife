@@ -1727,6 +1727,11 @@ for (const key of Object.keys(POSES)) {
   if (step) (STEPS[activity] ??= {})[step] = key;
 }
 
+Object.assign(STEPS.computer, {
+  design: "computer:type", coding: "computer:type", debug: "computer:type",
+  launch: "computer:video", trial: "computer:game",
+});
+
 // Steps that move just like another one, with something else in the hands.
 export const SAME_POSE = {
   shared_stew_eat: "shared_seollal_eat",

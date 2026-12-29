@@ -36,9 +36,9 @@ STALLED_AFTER = 43200
 # Listening raises the interest in music, once a day, up to this level.
 HEARD_INTEREST = 80
 HARVEST_MEMORY = 3 * 86400
-FIELDS = ("writing", "art", "gardening", "cooking", "music")
+FIELDS = ("writing", "art", "gardening", "cooking", "music", "coding")
 # Fields whose results are works in ``home.works``.
-GALLERY = ("writing", "art", "music")
+GALLERY = ("writing", "art", "music", "coding")
 # Fields worked at the desk. The others need their own furniture, and are given up
 # when it is gone or stays dark for a day.
 DESK = ("writing", "art")
@@ -71,6 +71,7 @@ class Task:
     book: bool = False
 
 
+CODING = ("design", "coding", "debug")
 WRITING = ("notes", "draft", "proofread")
 DRAWING = ("outline", "shade", "detail")
 GROWING = ("sowing", "watering", "harvesting")
@@ -93,6 +94,9 @@ TASKS = {
     "picture_book": Task("writing", 30, 360, "text", WRITING, book=True),
     "recipe_book": Task("writing", 10, 120, "text", WRITING, book=True),
     "plant_study": Task("art", 10, 120, "picture", DRAWING, book=True),
+    "utility": Task("coding", 0, 30, "software", CODING, ("computer",)),
+    "mini_game": Task("coding", 10, 120, "software", CODING, ("computer",)),
+    "app": Task("coding", 30, 360, "software", CODING, ("computer",)),
     "little_tune": Task("music", 0, 30, "score", PRACTICING, INSTRUMENTS),
     "waltz": Task("music", 10, 120, "score", PRACTICING, INSTRUMENTS),
     "nocturne": Task("music", 30, 360, "score", PRACTICING, INSTRUMENTS),
@@ -151,6 +155,8 @@ class Creative:
     recital: dict | None = None
     # The last record listened to: {"at", "day"}.
     heard: dict | None = None
+    # A longer game can wait while the resident works away from the computer.
+    draft: dict | None = None
 
 
 def _eligible(member):
@@ -164,6 +170,7 @@ def _affinity(member, area):
         "gardening": "calm",
         "cooking": "social",
         "music": "social",
+        "coding": "playful",
     }
     return 1 if member.personality == favoured[area] else 0.5
 
@@ -198,7 +205,9 @@ def restore(member: ResidentMember, raw) -> Creative:
     data = _mapping(raw)
     interest = {}
     skill = {}
-    for area, habit in zip(FIELDS, ("read", "play", None, "cook", None), strict=True):
+    for area, habit in zip(
+        FIELDS, ("read", "play", None, "cook", None, "computer"), strict=True
+    ):
         base = int(30 + 20 * _affinity(member, area))
         bonus = _number(member.habits.get(habit), limit=10) if habit else 0
         interest[area] = _number(_mapping(data.get("interest")).get(area), base + bonus)
@@ -245,6 +254,25 @@ def restore(member: ResidentMember, raw) -> Creative:
                     {"sequence": sequence, "kind": kind, "topic": row["topic"]}
                 )
 
+    draft = _mapping(data.get("draft"))
+    kind = draft.get("kind")
+    if (
+        isinstance(kind, str)
+        and kind in TASKS
+        and TASKS[kind].field == "coding"
+        and draft.get("topic") in SUBJECTS
+        and isinstance(draft.get("cause"), str)
+        and _time(draft.get("started_at"))
+    ):
+        state.draft = dict(
+            kind=kind,
+            topic=draft["topic"],
+            cause=draft["cause"][:128],
+            started_at=draft["started_at"],
+            progress_us=_number(
+                draft.get("progress_us"), limit=TASKS[kind].minutes * 60 * SECOND - 1
+            ),
+        )
     saved = _mapping(data.get("goal"))
     kind = saved.get("kind")
     if not isinstance(kind, str) or kind not in TASKS:
@@ -294,6 +322,8 @@ def restore(member: ResidentMember, raw) -> Creative:
         if not goal.sources:
             return state
     state.goal = goal
+    if goal.field == "coding":
+        state.draft = None
     return state
 
 
@@ -358,6 +388,8 @@ def outdoors(home, kind):
 def _missing(task):
     if task.furniture == ("desk",):
         return "missing_desk"
+    if task.field == "coding":
+        return "missing_computer"
     if task.furniture == PLANTER:
         return "missing_planter"
     if task.furniture == INSTRUMENTS:
@@ -446,6 +478,8 @@ def candidates(
     result = []
     for kind, task in TASKS.items():
         area = task.field
+        if area == "coding":
+            continue  # Only an already chosen computer turn can start these.
         skill = state.skill[area]
         desks = {item.id for item in _workplaces(home, task)}
         if skill < task.minimum or not desks:
@@ -514,6 +548,75 @@ def candidates(
                 weight *= 0.3
             result.append((kind, topic, cause, weight))
     return result
+
+
+def put_aside(member):
+    """Keep one paused draft. Only a committed work receives its final sequence."""
+    state = member.creative
+    goal = state.goal
+    if not goal or goal.field != "coding" or goal.since_us is not None:
+        return False
+    state.draft = dict(
+        kind=goal.kind,
+        topic=goal.topic,
+        cause=goal.cause,
+        started_at=goal.started_at,
+        progress_us=goal.progress_us,
+    )
+    state.goal = None
+    return True
+
+
+def computer_goal(member, now, turn, sightings, weather):
+    """Independent 40% draw, stable throughout a computer leisure turn."""
+    state = member.creative
+    if not _eligible(member) or _seed(f"coding:{member.id}:{turn}") % 100 >= 40:
+        return None
+    if goal := state.goal:
+        if goal.field != "coding":
+            return None
+        if (
+            goal.since_us is not None
+            and goal.progress_us + round(now * SECOND) - goal.since_us
+            >= goal.required_us
+        ):
+            return None
+        return goal
+    key = f"{member.id}:{state.sequence + 1}"
+    if draft := state.draft:
+        return Goal(
+            key,
+            "coding",
+            required_us=TASKS[draft["kind"]].minutes * 60 * SECOND,
+            **draft,
+        )
+    kind = max(
+        (
+            k
+            for k, t in TASKS.items()
+            if t.field == "coding" and t.minimum <= state.skill["coding"]
+        ),
+        key=lambda k: TASKS[k].minimum,
+    )
+    bird = max(
+        (
+            (at, event)
+            for event, who, topic, at in sightings
+            if who == member.id
+            and topic == "bird"
+            and _time(at)
+            and 0 <= now - at < 86400
+        ),
+        default=None,
+    )
+    topic, cause = TOPICS[_seed(key) % 3], "daily"
+    if bird:
+        topic, cause = "bird", bird[1]
+    elif WEATHERS.get(weather) == "snow":
+        topic, cause = "snow", "weather"
+    return Goal(
+        key, "coding", kind, topic, cause, now, TASKS[kind].minutes * 60 * SECOND
+    )
 
 
 def _subject(state, key, now, season, weather):
@@ -664,6 +767,8 @@ def start(member: ResidentMember, goal: Goal) -> Goal:
     """Commit a drawn goal, and with it the reservation of its ingredient."""
     state = member.creative
     if not state.goal:
+        if goal.field == "coding":
+            state.draft = None
         state.sequence += 1
         state.goal = goal
     return state.goal
@@ -925,7 +1030,7 @@ def _finish(home, member, goal, at):
             "first": not state.authored,
             # A song sheet goes to the song list; showing it is the user's choice.
             "display": next(iter(display_slots(home)), None)
-            if home.auto_display and goal.field != "music"
+            if home.auto_display and goal.field not in ("music", "coding")
             else None,
         }
         if goal.id not in home.works:
@@ -1096,6 +1201,11 @@ def restore_works(home: Apartment, raw, pantry=None) -> None:
             "version": _number(work.get("version"), 0, 2**31 - 1),
             "seed": _number(work.get("seed"), _seed("work:" + key), 2**48 - 1),
             "skill_after": _number(work.get("skill_after")),
+            **(
+                {"tested": True}
+                if kind == "mini_game" and work.get("tested") is True
+                else {}
+            ),
             **together.clean_work(work),
         }
     for work in home.works.values():

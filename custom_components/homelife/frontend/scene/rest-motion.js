@@ -58,15 +58,25 @@ function stretch(rig, amount) {
 }
 
 function computer(rig, mode, station, time, phase) {
-  if (mode === "game") {
+  if (time > 0) rig.computerAt ??= time;
+  const approach = time === 0 || mode === "type" ? 1 : smooth((time - rig.computerAt) / 0.45);
+  if (mode === "launch") {
+    stretch(rig, time === 0 ? 0.94 : pulse(time - rig.computerAt, 0, 2.4));
+  } else if (mode === "design") {
+    rig.head.rotation.x += 0.14 * approach;
+    rig.head.localToWorld(point.set(0.045, -0.09, 0.1));
+    if (approach < 1) point.lerp(rig.hands[0].getWorldPosition(edge), 1 - approach);
+    reachArm(rig, 0, point);
+  } else if (mode === "game" || mode === "trial") {
     const focus = pulse((time + phase) % 4.6, 0.6, 3.8);
     rig.spine.rotation.x += focus * 0.19;
     rig.head.rotation.y += focus * Math.sin(time * 3) * 0.14;
   } else if (mode === "video") {
     stretch(rig, pulse((time + phase) % 10, 2.2, 5));
-  } else if (mode === "type" && station?.userData.contacts?.keys && station.userData.contacts.mouse) {
+  } else if ((mode === "type" || mode === "coding" || mode === "debug") && station?.userData.contacts?.keys && station.userData.contacts.mouse) {
     const { keys, mouse } = station.userData.contacts;
     const t = (time + phase) % 6;
+    if (mode === "debug") rig.head.rotation.z += 0.28 * pulse(t, 1.5, 5);
     const slide = smooth((t - 2) / 0.8) * (1 - smooth((t - 4) / 0.8));
     rig.spine.rotation.x += 0.09 * slide;
     for (let i = 0; i < 2; i++) {
@@ -75,7 +85,9 @@ function computer(rig, mode, station, time, phase) {
       if (i) point.lerp(edge.fromArray(mouse), slide);
       point.y += (1 - slide) * (1 + Math.sin(time * 13 + i * Math.PI)) * 0.008;
       point.z += i * slide * Math.sin(time * 6) * 0.009;
-      reachArm(rig, i, station.localToWorld(point));
+      station.localToWorld(point);
+      if (approach < 1) point.lerp(rig.hands[i].getWorldPosition(edge), 1 - approach);
+      reachArm(rig, i, point);
     }
   }
 }
@@ -144,7 +156,7 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
       else stretch(rig, pulse(elapsed, 0, 2.2));
     }
   }
-  if (active && activity === "computer" && (motion || mode === "type")) {
+  if (active && activity === "computer" && (motion || (mode !== "game" && mode !== "video" && mode !== "trial"))) {
     computer(rig, mode, station, motion ? time : 0, motion ? phase : 0);
   }
   if (active && activity === "sit" && !rig.talking && !rig.prop) poseSeat(rig, station, motion, time, phase);

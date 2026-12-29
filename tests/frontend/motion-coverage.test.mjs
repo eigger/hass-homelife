@@ -56,6 +56,7 @@ const ELSEWHERE = {
   "weather gear, throws and dodges (yard-weather.test.mjs)": ["rain_walk", "snow_throw", "snow_dodge"],
   "a leash in the hand (pet-care.test.mjs)": ["pet_show_leash"],
   "a board and its box (play-motion.test.mjs)": ["shared_pack"],
+  "the computer and its observer (computer.test.mjs)": ["game_watch", "computer_design", "computer_coding", "computer_debug", "computer_launch"],
   "a seat (seat-motion.js, below)": ["sit"],
   "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "shared_pyeongsang_nap", "shared_hammock_sway", "shared_hammock_nap"],
   "a dish or a station (work-motion.js, meal-motion.js)": ["meal_induction", "meal_rice_cooker", "meal_oven", "meal_toaster", "meal_microwave", "meal_fruit_basket", "meal_eat", "meal_kimchi", "meal_kimchi_fridge", "wash_dishes", "cook_hob"],

@@ -27,6 +27,7 @@ export function residentActivityKey(member, renderer = null) {
       && renderer?.residentGroups?.get(member.id)?.filling === false) return "act_drink";
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
   if (VACUUM_ACTIVITIES.includes(member?.activity)) return `act_${member.activity}`;
+  if (member?.game_screen) return "act_game_watch";
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
   if (member?.activity === "nap" && member.furniture_kind === "armchair") return "act_doze";
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
@@ -253,6 +254,7 @@ export function residentThought(member) {
   if (member.activity === "play") return "playing";
   if (member.activity === "window") return "window";
   if (member.activity === "tv") return "tv";
+  if (member.game_screen) return "game_watch";
   if (member.activity === "computer") return member.computer_mode ? `computer_${member.computer_mode}` : "computer_type";
   if (member.activity === "coffee") return member.coffee_stage === "sip" ? "coffee_sip" : "coffee_brew";
   if (member.activity === "mirror") return member.mirror_step ? `mirror_${member.mirror_step}` : "mirror_brush";
@@ -296,7 +298,7 @@ export function projectText(copy, project, dish, member, lesson) {
   const lines = [];
   if (interest) {
     const fields = [["writing", copy.projectWriting], ["art", copy.projectArt],
-      ["gardening", copy.projectGardening], ["cooking", copy.projectCooking], ["music", copy.projectMusic]]
+      ["gardening", copy.projectGardening], ["cooking", copy.projectCooking], ["music", copy.projectMusic], ["coding", copy.projectCoding]]
       .filter(([key]) => Number.isFinite(interest[key]))
       .sort(([a], [b]) => interest[b] - interest[a])
       .map(([key, name]) => `${name} ${interest[key]}`);

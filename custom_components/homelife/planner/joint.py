@@ -13,6 +13,7 @@ from .. import (
     together,
 )
 from ..diagnostic_behavior import checkpoint
+from ..event_sites import clear_sites, occupied_site
 from ..routine import connected
 from ..welcome import ACTIONS as WELCOME_ACTIONS
 from . import joint_events, shared
@@ -34,6 +35,7 @@ class Participants:
     events: list = field(default_factory=list)
     pets: list = field(default_factory=list)
     urgent: set = field(default_factory=set)
+    game_candidates: set = field(default_factory=set)
     ball_people: dict = field(default_factory=dict)
     ball_views: dict = field(default_factory=dict)
 
@@ -92,7 +94,18 @@ def open_to_joint(
         and leisure_step is None
         and ball_role is None
     ):
+        if view.get("computer_mode") == "launch":
+            return
         group.awake.append((member, view))
+        if (
+            leisure_pick
+            and (member.kind == "mori" or member.kind.startswith("person_"))
+            and not (
+                urgent_sleep or urgent_food or urgent_fun or climate_axis or opening_id
+            )
+            and activity in ("rest", "play", "computer")
+        ):
+            group.game_candidates.add(member.id)
         if (
             leisure_pick
             and member.kind.startswith("person_")
@@ -395,6 +408,77 @@ def gathering(runtime, tick, group, result, event, event_run, event_key, left_ro
     return run
 
 
+def _try_game(runtime, tick, awake, plans, candidates):
+    """Use a seat already won for leisure and an unoccupied spot beside it."""
+    home = runtime.apartment
+    if not tick.event_tick or not home.works:
+        return set()
+    free = {
+        m.id: v
+        for m, v in awake
+        if m.id in candidates
+        and not any(
+            v.get(key)
+            for key in ("event_id", "ball_step", "social_peer_id", "listening_to")
+        )
+    }
+    for work in home.works.values():
+        if (
+            work["kind"] != "mini_game"
+            or work.get("tested")
+            or not 0 <= tick.now - work["created_at"] < 86400
+        ):
+            continue
+        author = free.get(work["author"])
+        if (
+            not author
+            or author["activity"] not in ("rest", "play")
+            or author["furniture_id"]
+        ):
+            continue
+        for who, player in free.items():
+            if (
+                player["activity"] != "computer"
+                or player["current_room_id"] != author["current_room_id"]
+            ):
+                continue
+            desk = home.furniture.get(player["furniture_id"])
+            if not desk or desk.kind != "computer":
+                continue
+            space = home.spaces[desk.room_id]
+            w, h = space.width, space.height
+            x, y = desk.x * w / 100, desk.y * h / 100
+            dx, dy = home._furniture_footprint(
+                space, desk.kind, home.rotations.get(desk.id, 0)
+            )
+            # Stand beside the stool, in front of the screen even when rotated.
+            fx, fy = {0: (0, 1), 90: (-1, 0), 180: (0, -1), 270: (1, 0)}[
+                home.rotations.get(desk.id, 0) % 360
+            ]
+            side = max(dx, dy) / 2 + 0.45
+            front = min(dx, dy) / 2 + 0.08
+            sites = [
+                (p, p)
+                for p in (
+                    (x + fx * front + fy * offset, y + fy * front - fx * offset)
+                    for offset in (side, -side)
+                )
+                if min(*p, w - p[0], h - p[1]) >= 0.27
+                and not occupied_site(space, plans, author, p)
+            ]
+            for _, spot in clear_sites(
+                home, space, runtime._placed_lamp(), sites, desk=desk
+            ):
+                author.update(
+                    x=spot[0] * 100 / w, y=spot[1] * 100 / h, game_screen=desk.id
+                )
+                player.update(computer_mode="trial")
+                work["tested"] = True
+                runtime._world_dirty = True
+                return {who, work["author"]}
+    return set()
+
+
 def social(
     runtime, tick, group, result, decisions, seats, *, cooking, present, seat_input
 ):
@@ -420,6 +504,8 @@ def social(
     checkpoint(decisions, "pet_play", result)
     _listen_to_recitals(awake, urgent, result)
     awake = [(m, v) for m, v in awake if not v.get("listening_to")]
+    playing = _try_game(runtime, tick, awake, result, group.game_candidates)
+    awake = [(m, v) for m, v in awake if m.id not in playing]
     for index, (member, view) in enumerate(awake):
         if view["activity"] != "music" or not member.kind.startswith("person_"):
             continue

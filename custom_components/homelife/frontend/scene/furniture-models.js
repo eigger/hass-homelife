@@ -632,8 +632,25 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
   bar(video, 0.05, 0.05, 0, 0.012, "#fff4e4");
   bar(video, screenW * 0.86, 0.007, 0, -screenH / 2 + 0.018, "#4a4a56");
   bar(video, screenW * 0.86 * 0.35, 0.007, -screenW * 0.86 * 0.325, -screenH / 2 + 0.018, "#e0463c");
-  const layers = { off, type, game, video };
+  const design = layer("design", "#254367", "#80dbe8");
+  for (const x of [-0.11, 0, 0.11]) {
+    bar(design, 0.08, 0.09, x, 0.02, "#80dbe8");
+    bar(design, 0.055, 0.01, x, -0.055, "#ffefac");
+  }
+  const coding = layer("coding", "#172839", "#62d9ad");
+  const debug = layer("debug", "#302039", "#ff8064");
+  for (const [i, width] of [0.15, 0.21, 0.09, 0.17, 0.1].entries()) {
+    for (const panel of [coding, debug]) {
+      bar(panel, width, 0.014, -0.15 + width / 2 + (i % 3) * 0.025, 0.076 - i * 0.038,
+        panel === debug && i === 2 ? "#ff664d" : i % 2 ? "#62d9ad" : "#adacff");
+    }
+  }
+  bar(debug, 0.028, 0.03, 0.14, 0, "#ff664d");
+  const launch = layer("launch", "#175543", "#ffdc66");
+  for (const [i, y] of [0, -1, 0, 1, 2].entries()) bar(launch, 0.03, 0.03, (i - 2) * 0.03, y * 0.03, "#ffdc66");
+  const layers = { off, type, game, video, design, coding, debug, launch };
   const setScreenMode = (mode) => {
+    if (mode === "trial") mode = "game";
     const active = layers[mode] ? mode : "off";
     for (const [name, node] of Object.entries(layers)) node.visible = name === active;
     screen.userData.mode = active;

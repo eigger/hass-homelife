@@ -349,7 +349,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMix
         return bool(state) and vacuum_phase(state.domain, state.state) == DOCKED
 
     def _start_project(self, member, drawn, room_id, now):
+        resumed = drawn.field == "coding" and member.creative.draft
         goal = creativity.start(member, drawn)
+        if resumed:
+            return goal
         self._log_journal(
             now,
             resident_id=member.id,

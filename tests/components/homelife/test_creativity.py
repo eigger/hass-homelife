@@ -153,6 +153,7 @@ def test_bad_optional_data():
         "gardening": 0,
         "cooking": 0,
         "music": 0,
+        "coding": 0,
     }
     assert not restored.works and not member.creative.goal
     assert restored.furniture == home.furniture

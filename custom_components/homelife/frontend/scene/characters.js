@@ -642,7 +642,7 @@ export class SceneCharacterMethods {
         rig.talking = Boolean(peer);
         rig.lineSpeaker = member.conversation ? member.conversation.speaker === member.id : null;
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
-        const screen = this.furnitureGroups?.get(member.tv_id)?.group;
+        const screen = this.furnitureGroups?.get(member.game_screen ?? member.tv_id)?.group;
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
         if (member.activity === "pet_watch_tv" && screen && !info.walk) {
           info.finalRotation = Math.atan2(screen.position.x - info.group.position.x, screen.position.z - info.group.position.z);
@@ -1148,7 +1148,10 @@ export class SceneCharacterMethods {
       }
       // Approach the other player through the normal arrival turn, without snapping each frame.
       const opponent = member.in_yard && members.get(member.yard_peer_id);
-      if (opponent?.yard_peer_id === member.id) {
+      const monitor = member.game_screen && this.furnitureGroups.get(member.game_screen)?.group;
+      if (monitor) {
+        yaw = Math.atan2(monitor.position.x + cx - goal.x, monitor.position.z + cz - goal.y);
+      } else if (opponent?.yard_peer_id === member.id) {
         yaw = Math.atan2((opponent.x - member.x) * space.width, (opponent.y - member.y) * space.height);
       } else if (member.yard_step === "rain_walk") {
         const last = walks ? steps.at(-2) ?? start : null;
@@ -1276,6 +1279,9 @@ export class SceneCharacterMethods {
       built.yardPeer = member.in_yard ? member.yard_peer_id ?? null : null;
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
+      if (built.computerMode && was?.computerMode === built.computerMode && was.furnitureId === furnitureId) {
+        built.group.userData.rig.computerAt = was.group.userData.rig.computerAt;
+      }
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
       built.toiletStep = validLeisure && member.activity === "toilet" ? member.toilet_step : null;

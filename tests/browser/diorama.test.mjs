@@ -4001,6 +4001,17 @@ test("works survive storage and redisplay with the same print on panel and card"
         .filter(t => /place_work|auto_display|toggle_object/.test(t))),
         ["homelife/place_work", "homelife/place_work", "homelife/set_auto_display"]);
       assert.equal(await page.locator("homelife-card .work-gallery").count(), 0);
+      const memoPrint = await gallery.locator("canvas").evaluate(canvas => canvas.toDataURL());
+      await page.evaluate(() => {
+        window.fixture.state.apartment.works.push({
+          id: "anna:2", author: "anna", name: "Anna", created_at: 44999, kind: "mini_game",
+          result: "software", topic: "bird", cause: "bird1", version: 1, seed: 15, display: null,
+        });
+        window.fixture.publish();
+      });
+      await gallery.locator("select").first().selectOption("anna:2");
+      assert.match(await gallery.textContent(), ko ? /Anna · 새 찾기 게임 〈새〉/ : /Anna · Find the bird 〈Bird〉/);
+      assert.notEqual(await gallery.locator("canvas").evaluate(canvas => canvas.toDataURL()), memoPrint);
       await page.evaluate(() => {
         window.fixture.state.apartment.works = [];
         window.fixture.publish();

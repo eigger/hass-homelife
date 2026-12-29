@@ -217,7 +217,7 @@ function dishwasher(rig, machine, unloading, t, round) {
 }
 
 // Returns false when there is nothing to hold.
-export function poseSmallHands(rig, activity, { moving = false, walking = false, time = 0, phase = 0, station = null } = {}) {
+export function poseSmallHands(rig, activity, { computerMode = null, moving = false, walking = false, time = 0, phase = 0, station = null } = {}) {
   for (const hand of rig.nubs ?? []) hand.visible = false;
   if (rig.spine || !rig.root) return false;
   const robot = Boolean(rig.handReach), mori = Boolean(rig.trunk);
@@ -229,6 +229,24 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   if (rig.smallSteps) for (const leg of rig.legs ?? []) {
     leg.rotation.y = leg.rotation.z = 0;
     leg.scale.setScalar(1);
+  }
+  if (mori && !walking && activity === "computer" && station?.userData.contacts?.keys
+      && (computerMode === "design" || computerMode === "coding" || computerMode === "debug" || computerMode === "launch")) {
+    const { keys, mouse } = station.userData.contacts;
+    const hands = nubs(rig);
+    const slide = Math.min(1, Math.max(0, (1.4 - Math.abs(t % 6 - 3.4)) / 0.8));
+    for (let i = 0; i < 2; i++) {
+      point.fromArray(keys);
+      point.x += i ? -0.075 : 0.085;
+      if (i) point.lerp(way.fromArray(mouse), slide);
+      point.y += (1 - slide) * (1 + Math.sin(t * 13 + i * Math.PI)) * 0.008;
+      rig.root.worldToLocal(station.localToWorld(point));
+      if (computerMode === "launch") point.set(i ? 0.14 : -0.14, 0.36, 0.07);
+      if (computerMode === "design" && !i) point.set(-0.06, 0.14, 0.13);
+      place(hands[i], point);
+    }
+    if (computerMode === "debug") rig.root.rotation.z = 0.13 * Math.sin(t * 2);
+    return true;
   }
   // Headphones are worn, on the robot's head and round Mori's body.
   if (prop?.userData.headphones) {

@@ -67,6 +67,11 @@ solo("play", "rug", {}, ANYONE);
 solo("social", null, {}, ANYONE);
 solo("welcome_home", null);
 solo("computer", "computer", {}, HELPERS);
+for (const mode of ["design", "coding", "debug", "launch"]) solo(`computer_${mode}`, "computer", { activity: "computer", computer_mode: mode }, MAKERS);
+add("computer_trial", { piece: "computer", kinds: MAKERS, also: ["game_watch"], actors: [
+  actor({ activity: "computer", computer_mode: "trial" }),
+  actor({ activity: "rest", game_screen: "it", furniture_id: null, furniture_kind: null, x: 68, y: 47 }),
+] });
 for (const mode of ["type", "video", "game"]) solo(`computer_${mode}`, "computer", { activity: "computer", computer_mode: mode }, HELPERS);
 solo("coffee", "coffee_machine", { activity: "coffee" }, HELPERS);
 solo("coffee_brew", "coffee_machine", { activity: "coffee", coffee_stage: "brew" }, HELPERS);

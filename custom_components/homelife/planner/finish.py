@@ -489,6 +489,19 @@ def _participants(turn: Turn) -> None:
         and turn.target_item.kind in creativity.INSTRUMENTS
     ):
         batch.result[-1]["music"] = present_view.music(member, turn.recital)
+    # Coding still spends the selected computer time. Count it for leisure
+    # continuity, but keep the creative assignment out of joint activities.
+    if turn.activity == "create" and turn.furniture_kind == "computer":
+        batch.result[-1].update(activity="computer", computer_mode=turn.goal.stage)
+    if (
+        turn.activity == "computer"
+        and turn.goal
+        and turn.goal.field == "coding"
+        and member.creative.goal is None
+        and turn.goal.id in home.apartment.works
+        and turn.target_item.id == turn.goal.desk
+    ):
+        batch.result[-1]["computer_mode"] = "launch"
     if turn.activity == "watch_cover" and turn.human:
         source = batch.seats.targets[member.id][0]
         batch.result[-1]["shade_eyes"] = (

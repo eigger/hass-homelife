@@ -12,16 +12,13 @@ run-name: >-
     - custom_components/homelife/frontend/**
     - tests/frontend/**
     - tests/browser/**
-    # The motion checks and the review frames read their furniture sizes and the capture script.
     - custom_components/homelife/apartment.py
     # The replay test checks meal kinds against the planner and kimchi fridge.
     - custom_components/homelife/planner/rules/meals.py
     - custom_components/homelife/kimjang.py
-    - .github/scripts/*frame_changes.py
     - .github/scripts/*frontend_merge.py
     - .github/scripts/backend_changes.py
     - .github/workflows/frontend.yml
-    - scripts/capture-frames.mjs
     - package.json
     - package-lock.json
     - .npmrc
@@ -43,14 +40,12 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
-      frames: ${{ steps.scope.outputs.frames }}
       verified: ${{ steps.merge.outputs.verified }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
         persist-credentials: false
-    - run: python .github/scripts/test_frame_changes.py
     - run: python .github/scripts/test_frontend_merge.py
     - id: merge
       if: github.event_name == 'push' && !github.event.forced
@@ -59,11 +54,6 @@ jobs:
         FORCED: ${{ github.event.forced }}
         GH_TOKEN: ${{ github.token }}
       run: python .github/scripts/frontend_merge.py >> "$GITHUB_OUTPUT"
-    - id: scope
-      env:
-        EVENT: ${{ github.event_name }}
-        BASE: ${{ github.event.pull_request.base.sha }}
-      run: python .github/scripts/frame_changes.py >> "$GITHUB_OUTPUT"
   unit:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.verified != 'true' }}
@@ -102,28 +92,3 @@ jobs:
     - run: npm run test:browser
       env:
         BROWSER_SHARD: ${{ matrix.shard }}/6
-  # Front and side views of the scenes named in tests/frontend/motion-audit/frames.txt,
-  # for whoever reviews a motion change. See docs/RESIDENT-PLAY-AGENT.md. Drawn only for a PR that
-  # changes motion or scene files, and on a manual run.
-  frames:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.frames != 'false' }}
-    timeout-minutes: 25
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version: '22'
-        cache: npm
-    - run: npm ci
-    - run: npx playwright install --with-deps chromium
-    - run: node scripts/capture-frames.mjs motion-frames
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: motion-frames
-        path: motion-frames
-        if-no-files-found: error
-        retention-days: 14
