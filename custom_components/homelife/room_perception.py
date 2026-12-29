@@ -6,7 +6,7 @@ The pure helpers take states as input so they can be tested without ``hass``.
 
 import math
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.const import (
@@ -377,6 +377,20 @@ class PerceptionMixin:
                     100 if self._shade_shown_open(opening_id, clock) else 0
                 )
         return positions
+
+    def _viewable_windows(self, openings, now: float) -> list:
+        """Those openings one can look out of: no curtain or blind shuts them.
+
+        Only scattered light through a sheer counts as shut. A layer that cannot
+        say does not hide the view.
+        """
+        clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        return [
+            opening
+            for opening in openings
+            if shade.light(self._shade_positions(opening.id, clock))
+            not in (shade.DARK, shade.DIFFUSE)
+        ]
 
     def _shade_shown_open(self, opening_id: str, clock: datetime) -> bool:
         """Whether a window's unlinked layers are drawn open right now."""

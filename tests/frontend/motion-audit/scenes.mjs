@@ -180,7 +180,8 @@ const HOUSEHOLD = {
 };
 for (const [step, piece] of Object.entries(HOUSEHOLD)) {
   // Chores and hobbies are people's; instruments and the garden are creative work too.
-  solo(`household_${step}`, piece, { activity: "play", household_step: step },
+  const window = step.endsWith("_shade") ? { opening_id: "it" } : {};
+  solo(`household_${step}`, piece, { activity: "play", household_step: step, ...window },
     ["piano", "guitar", "sow", "water", "harvest"].includes(step) ? MAKERS : PERSON,
     { room: ["check_jars", "cover_jars"].includes(step) ? "yard" : "living" });
 }

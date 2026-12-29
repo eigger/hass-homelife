@@ -296,8 +296,10 @@ def _resident_device_reaction(
         if signal is None:
             continue
         entity, edge, flash, activity = signal
-        if flash == "window" and not (room_windows and readings.bright(now)):
-            flash = None
+        if flash == "window":
+            view = readings.view(room_windows, now)
+            if not (view and readings.bright(now)) or (window and item not in view):
+                flash = None
         if flash == "device_start" and activity in (
             "tv",
             "watch_game",

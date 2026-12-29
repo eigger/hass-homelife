@@ -552,7 +552,7 @@ def interest(
         for interest in interests:
             if interest.kind == "bird":
                 win = tick.apartment.openings.get(interest.target)
-                if win not in room_windows:
+                if win not in room_windows or not tick.devices.view([win], tick.now):
                     continue
                 return Proposal(
                     "interest",

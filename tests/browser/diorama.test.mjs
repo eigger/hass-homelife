@@ -2453,6 +2453,18 @@ test("a window's curtain is chosen in the editor and each layer moves on its own
     assert.deepEqual(await form.locator('select[name="part"] option').evaluateAll((items) => items.map((item) => item.value)),
       ["", "sheer", "blackout"]);
 
+    // A layer is part of the same selection: the section stays open and its button works it.
+    await page.evaluate(() => {
+      window.fixture.state.apartment.bindings["shade:op_win:sheer"] = { name: "Sheer", state: "open", domain: "cover", entity_id: "cover.sheer" };
+      window.fixture.publish();
+    });
+    await form.locator('select[name="part"]').selectOption("sheer");
+    assert.equal(await page.locator("homelife-panel .object-details").evaluate((el) => el.open), true);
+    await page.locator('homelife-panel [data-diorama-action="toggle-linked"]').click();
+    await page.waitForFunction(() => window.fixture.calls.some((call) => call.type === "homelife/toggle_object"));
+    assert.deepEqual(await page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/toggle_object")
+      .map((call) => [call.target_type, call.target_id])), [["shade", "op_win:sheer"]]);
+
     const widths = () => page.evaluate(() => document.querySelector("homelife-panel").diorama.renderer
       .openingGroups.get("op_win").group.getObjectsByProperty("name", "shade-panel").map((mesh) => mesh.scale.x));
     const open = await widths();
@@ -2469,6 +2481,8 @@ test("a window's curtain is chosen in the editor and each layer moves on its own
 
     await form.locator('select[name="type"]').selectOption("blinds");
     await form.locator('button[type="submit"]').click();
+    // The linked sheer would be lost, so it asks first.
+    await page.locator('homelife-panel .confirm-dialog button:not([data-diorama-action="confirm-cancel"])').click();
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer
       .openingGroups.get("op_win").group.getObjectByName("shade-slat"));
     assert.deepEqual(errors, []);

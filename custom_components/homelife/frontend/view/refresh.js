@@ -288,7 +288,9 @@ export class ViewRefreshMethods {
     this.find(".object-add-entry").hidden = !showObjectEdit;
     this.find(".object-add-back").hidden = !this.editing || !this.objectCatalogOpen || objectPlacement;
     const hasSelection = Boolean(info);
-    const selectionKey = info ? `${info.targetType}:${info.id}` : "";
+    // A window's glass and curtain layers are parts of one selection.
+    const selectionKey = !info ? "" : ["opening", "shade"].includes(info.targetType) && this.opening
+      ? `opening:${this.opening.id}` : `${info.targetType}:${info.id}`;
     if (selectionKey !== this.inspectorSelectionKey) {
       this.inspectorSelectionKey = selectionKey;
       this.find(".object-details").open = false;

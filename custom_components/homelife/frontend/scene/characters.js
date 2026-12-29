@@ -1178,7 +1178,9 @@ export class SceneCharacterMethods {
         } else this._disposeResident(existing);
       }
       const validLeisure = Boolean(held && furnitureId);
-      const householdStep = validLeisure ? member.household_step : null;
+      // A curtain is drawn standing at its window, with no piece of furniture to hold.
+      const atWindow = Boolean(route && member.opening_id) && ["open_shade", "close_shade"].includes(member.household_step);
+      const householdStep = validLeisure || atWindow ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
       const browsing = browsingAs(member, member.furniture_kind === "kitchen_counter" || route ? member.furniture_kind : null);
       const choreMember = householdStep && householdStep !== "music"
@@ -1322,7 +1324,7 @@ export class SceneCharacterMethods {
         }
       }
       built.exerciseId = exerciseStep === "lift" ? furniture.id : null;
-      built.householdId = householdStep ? furniture.id : null;
+      built.householdId = householdStep ? furniture?.id ?? null : null;
       built.householdStep = householdStep;
       built.householdSource = householdStep ? member.household_source_id ?? null : null;
       built.reaction = member.player?.reaction ?? null;

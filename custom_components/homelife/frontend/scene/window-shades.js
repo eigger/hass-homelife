@@ -85,7 +85,7 @@ function blind(ctx, group, { len, top, height, z }) {
  * server sends. "none" hangs nothing.
  */
 export function addShade(ctx, group, shade, { len, sillH, winH, height, sign }) {
-  if (shade.type === "none") return () => {};
+  if (shade.type === "none") return () => false;
   const rodY = Math.min(height - 0.03, sillH + winH + 0.056);
   // Short of the worktop below a high sill, past the sill elsewhere.
   const drop = rodY - sillH + (sillH >= 0.6 ? -0.075 : 0.139);
@@ -103,11 +103,18 @@ export function addShade(ctx, group, shade, { len, sillH, winH, height, sign }) 
       parts.set("curtain", drapes(ctx, group, { len, rodY, drop, z: zAt(0.109), material: cloth("#fff2df"), shadow: true }));
     }
   }
+  const drawn = new Map();
+  // Returns whether anything moved, so that the shadows are drawn again.
   const set = (layers) => {
+    let moved = false;
     for (const [layer, move] of parts) {
-      const position = layers?.[layer]?.position ?? 100;
-      move(Math.max(0, Math.min(100, position)) / 100);
+      const position = Math.max(0, Math.min(100, layers?.[layer]?.position ?? 100));
+      if (drawn.get(layer) === position) continue;
+      drawn.set(layer, position);
+      move(position / 100);
+      moved = true;
     }
+    return moved;
   };
   set(shade.layers);
   return set;

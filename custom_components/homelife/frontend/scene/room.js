@@ -1128,7 +1128,7 @@ export class SceneRoomMethods {
           geometryChanged = true;
         }
       } else if (anim.kind === "window") {
-        anim.shade?.(op.shade?.layers);
+        if (anim.shade?.(op.shade?.layers)) geometryChanged = true;
         const nextScaleX = isOpen ? anim.glassW * 0.5 : anim.glassW;
         if (Math.abs(anim.glass.scale.x - nextScaleX) > 0.001) {
           anim.glass.scale.x = nextScaleX;

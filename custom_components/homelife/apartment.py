@@ -1154,6 +1154,7 @@ class Apartment:
             return (
                 op.kind in ("window", "patio_door")
                 and f"opening:{op.id}" not in self.bindings
+                and not any(k.startswith(f"shade:{op.id}:") for k in self.bindings)
             )
 
         for fits in (

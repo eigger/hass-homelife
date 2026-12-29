@@ -257,6 +257,14 @@ def _position(turn: Turn) -> None:
     member = turn.member
     now = tick.now
     turn.opening_id = None
+    windows = turn.room_windows
+    if turn.activity == "window" and not turn.welcome_door:
+        # Nobody looks out past a drawn curtain.
+        windows = home._viewable_windows(windows, now)
+        if turn.target_window not in windows:
+            turn.target_window = None
+        if not windows and turn.target_item is None:
+            turn.activity = "rest"
     if turn.target_item is not None:
         turn.x = turn.target_item.x
         turn.y = turn.target_item.y
@@ -304,9 +312,9 @@ def _position(turn: Turn) -> None:
         turn.furniture_kind = turn.target_item.kind
     elif turn.welcome_door or (
         turn.activity in ("window", "fresh_air", "watch_cover", "device_start")
-        and turn.room_windows
+        and windows
     ):
-        win = turn.welcome_door or turn.target_window or turn.room_windows[0]
+        win = turn.welcome_door or turn.target_window or windows[0]
         space = home.apartment.spaces[turn.current_room_id]
         along = win.offset + 0.5
         if win.side in ("north", "south"):

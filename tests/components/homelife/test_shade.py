@@ -2,11 +2,13 @@
 
 from datetime import datetime
 
+import pytest
 from homeassistant.core import State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import shade
-from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.apartment import Apartment, Opening
 
 from .test_editing import _command, _room
 
@@ -123,3 +125,33 @@ async def test_a_linked_layer_is_never_moved_by_itself(hass, entry, hass_ws_clie
     # Only the linked window is judged by its device.
     assert WINDOW not in [w.id for w in runtime._watch_windows("home", now)]
     assert len(runtime._watch_windows("home", now)) == 2
+
+
+async def test_nobody_looks_out_past_a_drawn_curtain(hass, entry):
+    runtime = entry.runtime_data
+    hass.states.async_set("cover.c", "closed", {"device_class": "curtain"})
+    windows = [
+        op.id for op in runtime.apartment.openings.values() if op.kind == "window"
+    ]
+    for window in windows:
+        runtime.async_set_window_shade(window, "curtain")
+        runtime.async_bind_object("shade", f"{window}:curtain", "cover.c")
+    start = datetime(2026, 1, 5, 10, tzinfo=dt_util.get_default_time_zone())
+    for tick in range(300):
+        plans = runtime._plan_residents(start.timestamp() + tick * 110)
+        # The patio door has no curtain; every window is shut.
+        assert not [
+            p for p in plans if p["activity"] == "window" and p["opening_id"] in windows
+        ]
+
+
+def test_a_yard_keeps_a_window_with_a_linked_curtain():
+    home = Apartment.starter()
+    home.openings = {
+        f"s{n}": Opening(f"s{n}", "home", "south", n, "window") for n in range(3)
+    }
+    home.shades = dict.fromkeys(home.openings, "curtain")
+    home.bindings = {f"shade:s{n}:curtain": f"cover.c{n}" for n in range(3)}
+    with pytest.raises(HomeAssistantError):
+        home.add_space("home", "yard", "south", 3, 3, 0)
+    assert len(home.openings) == 3

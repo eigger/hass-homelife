@@ -149,6 +149,7 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/toggle_object") return true;
     if (data.type === "homelife/remove_door") throw Error("door_disconnects");
     if (data.type === "homelife/remove_resident") {
       state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);

@@ -681,7 +681,8 @@ export class ViewObjectMethods {
     } else if (this.furniture) {
       await this.toggleBoundObject("furniture", this.furniture.id);
     } else if (this.opening) {
-      await this.toggleBoundObject("opening", this.opening.id);
+      const layer = this.selectedShadeLayer();
+      await this.toggleBoundObject(layer ? "shade" : "opening", layer ? `${this.opening.id}:${layer}` : this.opening.id);
     }
   }
 
