@@ -40,6 +40,22 @@ export function withEventProps(room) {
   return { ...room, apartment: { ...apartment, furniture } };
 }
 
+// How each kind of room is drawn and cleaned; the server's table is room_kinds.py.
+//   floor: the kit material of an unfinished floor, sunbeam: a patch of sun on it,
+//   prints: the first framed print hung on its walls (null hangs none),
+//   brush: swept with a brush because its floor is wet or outdoors.
+export const ROOM_LOOKS = Object.freeze({
+  bedroom: { floor: "matOakFloor", sunbeam: true, prints: 2, brush: false },
+  hallway: { floor: "matHallFloor", sunbeam: false, prints: null, brush: false },
+  kitchen: { floor: "matKitchenFloor", sunbeam: false, prints: 5, brush: false },
+  living: { floor: "matLivingFloor", sunbeam: true, prints: 0, brush: false },
+  bathroom: { floor: "matBathFloor", sunbeam: false, prints: null, brush: true },
+  yard: { floor: null, sunbeam: false, prints: null, brush: true },
+  entrance: { floor: "matHallFloor", sunbeam: false, prints: null, brush: false },
+  utility: { floor: "matHallFloor", sunbeam: false, prints: null, brush: false },
+  study: { floor: "matOakFloor", sunbeam: true, prints: 2, brush: false },
+});
+
 // The yard is a space with no walls and no ceiling (see yard.py).
 export const isYard = (space) => space?.kind === "yard";
 

@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
-import { CAP_H, WALL_H, WALL_T } from "./shared.js";
+import { CAP_H, ROOM_LOOKS, WALL_H, WALL_T } from "./shared.js";
 
 // A cell keeps its rectangular footprint and its six wallpaper material slots.
 // Round only exposed ends: adjacent cells must meet flush, even at a window.
@@ -158,7 +158,7 @@ export function dressWalls(ctx, walls) {
     const crown = ctx._addBox(group, trimW, 0.022, WALL_T + 0.018, 0, WALL_H + CAP_H - 0.011, 0, ctx.kit.matWallCap, false, true);
     crown.userData.wallTrim = true;
     const count = counts.get(room.id) ?? 0;
-    if (count >= 2 || fixtures.length || !["living", "bedroom", "kitchen"].includes(room.kind)) continue;
+    if (count >= 2 || fixtures.length || ROOM_LOOKS[room.kind]?.prints == null) continue;
     const bounds = new THREE.Box3(new THREE.Vector3(-0.37, 0.77, -0.17), new THREE.Vector3(0.37, 1.39, 0.17));
     group.updateWorldMatrix(true, false);
     bounds.applyMatrix4(group.matrixWorld);
@@ -175,7 +175,7 @@ export function dressWalls(ctx, walls) {
     for (const ch of String(room.id ?? "")) roomHash = (roomHash * 31 + ch.charCodeAt(0)) >>> 0;
     for (const side of pair ? [-1, 1] : [0]) {
       const x = side * 0.144;
-      const base = room.kind === "bedroom" ? 2 : room.kind === "kitchen" ? 5 : 0;
+      const base = ROOM_LOOKS[room.kind].prints;
       const offset = side < 0 ? 0 : side > 0 ? 1 : count === 0 ? 0 : 3;
       const art = ctx.kit.prints[(base + roomHash + count * 2 + offset) % ctx.kit.prints.length];
       ctx._addBox(mount, width, height, 0.037, x, 0, 0.02, ctx.kit.matWoodMid);

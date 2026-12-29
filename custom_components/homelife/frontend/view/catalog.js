@@ -13,8 +13,16 @@ export const TOGGLEABLE_DOMAINS = new Set([
 
 export const RESIDENT_COLORS = ["#6c92b8", "#d57a62", "#98bd5e", "#e5a365", "#8a72a8", "#5ea49c", "#ffffff"];
 
+// The indoor kinds of room, as the split form lists them (room_kinds.py).
+export const INDOOR_KINDS = ["kitchen", "living", "bedroom", "bathroom", "hallway", "entrance", "utility", "study"];
+
 export function roomNameKind(space) {
-  return space.id === "home" ? "living" : space.kind;
+  return space.id === "home" && space.kind === "bedroom" ? "living" : space.kind;
+}
+
+/** What the kind field of a room shows: a first room with a name of its own shows what it is saved as. */
+export function chosenKind(space) {
+  return space.name ? space.kind : roomNameKind(space);
 }
 
 export function options(select, items, preferred) {

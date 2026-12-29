@@ -22,6 +22,7 @@ from .const import (
     VALID_ROTATIONS,
 )
 from .keep_place import Piece, keep_place, rect_of, shift_offset
+from .room_kinds import ROOM_KINDS
 from .room_split import plan_split
 from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
@@ -44,14 +45,7 @@ def _restore_items[T](
     return restored
 
 
-ROOM_SIZES = {
-    "bedroom": (3, 3),
-    "hallway": (1, 3),
-    "kitchen": (2, 3),
-    "living": (3, 3),
-    "bathroom": (2, 2),
-    YARD: (3, 3),
-}
+ROOM_SIZES = {kind: row.size for kind, row in ROOM_KINDS.items()}
 MIN_ROOM_SIZE = 1
 # Furniture stands on whole percents of a room, so a longer side would leave steps
 # too coarse to set pieces next to each other (20 cells: a fifth of a cell).
@@ -1287,6 +1281,27 @@ class Apartment:
             door_y = max(anchor.y, y)
             axis = "horizontal"
         return placed, Door((anchor.id, space.id), door_x, door_y, axis)
+
+    def set_space_kind(self, room_id: str, kind: str, bedroom_name: str) -> None:
+        """Make an indoor room another kind of indoor room.
+
+        The first room of a home is called the living room while it is saved as a
+        bedroom, so choosing bedroom for it gives it that name to tell the two
+        apart, and choosing another kind afterwards takes that name back.
+        """
+        space = self.indoor_spaces().get(room_id)
+        if space is None or kind == YARD or kind not in ROOM_KINDS:
+            raise HomeAssistantError("invalid_space")
+        if room_id == ROOM_ID:
+            if kind == "bedroom" and not space.name:
+                self.rename_space(room_id, bedroom_name)
+            elif (
+                kind != "bedroom"
+                and space.kind == "bedroom"
+                and space.name in ROOM_KINDS["bedroom"].names
+            ):
+                space.name = ""
+        space.kind = kind
 
     def rename_space(self, room_id: str, name: str) -> None:
         """Persist a short, non-empty room name."""

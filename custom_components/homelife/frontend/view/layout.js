@@ -353,6 +353,10 @@ export const dioramaLayout = `
               <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
               <button type="submit" data-diorama-text="renameRoom"></button>
             </form>
+            <form class="plan-room-kind">
+              <label><span data-diorama-text="roomKind"></span><select name="spaceKind"></select></label>
+              <button type="submit" data-diorama-text="changeRoomKind"></button>
+            </form>
             <form class="plan-resize-room">
               <strong data-diorama-text="roomSizeSection"></strong>
               <div class="room-size-inputs">

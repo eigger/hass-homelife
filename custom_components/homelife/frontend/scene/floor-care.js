@@ -2,11 +2,10 @@
 // way to face so that the head has floor in front of it. The motion is in chore-motion.js.
 import * as THREE from "../vendor/three.module.min.js";
 import { insideWalls } from "../resident-floor-spot.js";
-import { furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering } from "./shared.js";
+import { ROOM_LOOKS, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering } from "./shared.js";
 
 // Wet and outdoor floors are swept with a brush; every other room has dry floor for the vacuum.
-const BRUSHED = new Set(["bathroom", "yard"]);
-export const cleaningTool = (spaceKind) => BRUSHED.has(spaceKind) ? "brush" : "vacuum";
+export const cleaningTool = (spaceKind) => ROOM_LOOKS[spaceKind]?.brush ? "brush" : "vacuum";
 
 // Resident units, like every prop. Parts are put into the group that `put` belongs to.
 export function putter(group) {

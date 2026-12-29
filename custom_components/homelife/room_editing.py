@@ -28,17 +28,10 @@ from .const import (
     VALID_ROTATIONS,
 )
 from .keep_place import rect_of, relocate
+from .room_kinds import ROOM_KINDS, shown_kind
 from .room_onboarding import OnboardingStep
 from .room_split import plan_split
 from .wall_mount import remount_fixtures
-
-DEFAULT_ROOM_NAMES = {
-    "bedroom": ("Bedroom", "침실"),
-    "bathroom": ("Bathroom", "화장실"),
-    "kitchen": ("Kitchen", "주방"),
-    "living": ("Living room", "거실"),
-    "hallway": ("Hallway", "복도"),
-}
 
 
 def _room_name_key(name: str) -> str:
@@ -80,7 +73,9 @@ class EditingMixin:
         before = self._capture_layout()
         result = command(*args)
         after = self._capture_layout()
-        if layout_history.comparable(before) == layout_history.comparable(after):
+        if layout_history.comparable(before) == layout_history.comparable(
+            after
+        ) and not layout_history.renamed(before, after):
             return result, None
         return result, self.layout_history.add(before, after)
 
@@ -99,6 +94,9 @@ class EditingMixin:
         if layout_history.comparable(current) != layout_history.comparable(expected):
             raise HomeAssistantError("layout_changed")
         values = layout_history.restored(current, record[target])
+        layout_history.put_back_kind_edit(
+            values["spaces"], current["spaces"], expected["spaces"], record[target]
+        )
         if self._command_running and any(
             current[key] != values[key]
             for key in ("lights", "lamp_hidden", "lamp_light_id")
@@ -778,6 +776,19 @@ class EditingMixin:
         }
 
     @callback
+    def async_set_space_kind(
+        self, room_id: str, kind: str, bedroom_name: str | None = None
+    ) -> None:
+        """Change what kind of room this is; no device is ever moved by this."""
+        if bedroom_name is None:
+            english, korean = ROOM_KINDS["bedroom"].names
+            bedroom_name = korean if self.hass.config.language == "ko" else english
+        self.apartment.set_space_kind(room_id, kind, bedroom_name)
+        if self._match_unlinked_room_areas():
+            self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
     def async_rename_space(self, room_id: str, name: str) -> None:
         """Rename a room and notify subscribers."""
         self.apartment.rename_space(room_id, name)
@@ -803,7 +814,7 @@ class EditingMixin:
         counts = Counter()
         changed = False
         for space in self.apartment.indoor_spaces().values():
-            kind = "living" if space.id == ROOM_ID else space.kind
+            kind = shown_kind(space.id, space.kind)
             counts[kind] += 1
             if space.area_id is not None or space.area_unlinked:
                 continue
@@ -812,7 +823,10 @@ class EditingMixin:
             names = (
                 (space.name,)
                 if space.name
-                else (f"{name}{suffix}" for name in DEFAULT_ROOM_NAMES.get(kind, ()))
+                else (
+                    f"{name}{suffix}"
+                    for name in (ROOM_KINDS[kind].names if kind in ROOM_KINDS else ())
+                )
             )
             matches = {
                 area_id

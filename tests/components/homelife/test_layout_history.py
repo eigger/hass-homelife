@@ -149,6 +149,7 @@ COMMANDS = {
     "remove_fixture": lambda entry, made: {"light_id": made["light"]},
     "move_lamp": lambda entry, made: {"room_id": "home", "x": 60, "y": 80},
     "remove_lamp": lambda entry, made: {},
+    "set_space_kind": lambda entry, made: {"room_id": "kitchen", "kind": "study"},
 }
 
 

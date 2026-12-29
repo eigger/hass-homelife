@@ -1,11 +1,11 @@
 import { isWallMounted } from "../scene/wall-mount.js";
 import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, yardOnly } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
-import { sides, options } from "./catalog.js";
+import { sides, options, chosenKind, INDOOR_KINDS } from "./catalog.js";
 import { residentActivityText } from "../resident-thought.js";
 import { OBJECT_CATEGORIES, USE_HINTS, furnitureIcon } from "./furniture-catalog.js";
 
-const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway", "yard"];
+const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway", "entrance", "utility", "study", "yard"];
 
 export class ViewRefreshMethods {
   refreshStatusLine() {
@@ -244,12 +244,25 @@ export class ViewRefreshMethods {
     const { width, height, sideX, sideY } = resizeForm.elements;
     for (const input of [width, height, sideX, sideY]) input.disabled = this.pending;
     const nameInput = this.find("[name=roomName]");
-    if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && activeEl !== nameInput)) {
-      nameInput.value = this.roomName(selected);
+    // Compared as shown: an unnamed room is called by its kind, which can change.
+    const shownName = this.roomName(selected);
+    if (this.nameRoomId !== selected.id || (this.nameValue !== shownName && activeEl !== nameInput)) {
+      nameInput.value = shownName;
       this.nameRoomId = selected.id;
-      this.nameValue = selected.name;
+      this.nameValue = shownName;
     }
     nameInput.disabled = this.pending;
+    // The yard is not a kind a room can turn into, nor the other way round.
+    this.find(".plan-room-kind").hidden = isYard(selected);
+    const spaceKind = this.find(".plan-room-kind [name=spaceKind]");
+    options(spaceKind, INDOOR_KINDS.map((k) => [k, copy[k]]));
+    const shownKind = `${selected.id}:${selected.kind}:${chosenKind(selected)}`;
+    if (this.kindShown !== shownKind) {
+      spaceKind.value = chosenKind(selected);
+      this.kindShown = shownKind;
+    }
+    spaceKind.disabled = this.pending;
+    this.find(".plan-room-kind [type=submit]").disabled = this.pending || !spaceKind.value;
     this.find("[data-diorama-action=create-room]").disabled = this.pending;
     // One yard to a home.
     options(this.find(".plan-add-room [name=kind]"), kinds.filter((k) => k !== "yard" || !yard).map((k) => [k, copy[k]]));
