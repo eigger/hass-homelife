@@ -203,6 +203,39 @@
   pointer-events: none;
   will-change: transform;
 }
+.diorama-plan-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.diorama-plan-labels[hidden] { display: none; }
+.diorama-plan-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  will-change: transform;
+}
+.diorama-plan-label[hidden] { display: none; }
+/* The overlay transform hangs a box above its point; this one is centred on it. */
+.diorama-plan-label > span {
+  display: grid;
+  justify-items: center;
+  transform: translateY(50%);
+  color: #fff6dc;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.diorama-plan-label strong,
+.diorama-plan-label small {
+  padding: 0 5px;
+  background: #262c35d9;
+  font-size: 11px;
+}
+.diorama-plan-label strong { border-radius: 6px; }
+.diorama-plan-label small { border-radius: 0 0 6px 6px; font-weight: 500; }
+.diorama-plan-label [hidden] { display: none; }
 .diorama-sensor-layer {
   position: absolute;
   inset: 0;

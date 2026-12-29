@@ -14,6 +14,21 @@ export const YARD_Y = -0.13;
 // The top of the grass in a yard that is one of the home's spaces.
 export const YARD_FLOOR_Y = 0.005;
 export const FURNITURE_WALL_CLEARANCE = 0.10;
+// The lens of the ordinary view and of the floor plan (top view), and how flat the plan looks down.
+export const VIEW_FOV = 34;
+export const TOP_FOV = 10;
+export const TOP_PHI = 0.001;
+export const FOG_DENSITY = 0.032;
+// Camera distances are kept as for the ordinary lens. A narrower one stands this much farther off,
+// so that the same part of the home stays in view.
+export const lensStretch = (fov) => Math.tan(VIEW_FOV * Math.PI / 360) / Math.tan(fov * Math.PI / 360);
+
+// A point's size on screen follows its distance but not the lens: keep it through a narrow one.
+export function followLens(points) {
+  const { size } = points.material;
+  points.onBeforeRender = (renderer, scene, camera) => { points.material.size = size * lensStretch(camera.fov); };
+  return points;
+}
 export const PLACED_LAMP_DIAMETER = 0.21;
 
 // The room as it is drawn: the props laid out for an event stand among the furniture,

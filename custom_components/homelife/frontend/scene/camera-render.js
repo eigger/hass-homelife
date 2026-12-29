@@ -26,7 +26,7 @@ import { updateYardWeather } from "./yard-weather.js";
 import { setClaySssLight } from "./clay-residents.js";
 import { updateWind } from "./wind-shader.js";
 import { DioramaPostProcess } from "./post-process.js";
-import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
+import { CONTACT_Y, YARD_Y, VIEW_FOV, TOP_FOV, TOP_PHI, FOG_DENSITY, lensStretch, disposeObjectTree } from "./shared.js";
 import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
@@ -47,7 +47,7 @@ export class SceneCameraRenderMethods {
     const h = this.canvas.clientHeight;
     if (!w || !h) return;
     const aspect = w / h;
-    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(VIEW_FOV / 2));
     const { width, depth, baseZ } = this.bounds;
     const portrait = THREE.MathUtils.clamp((1.15 - aspect) / 0.6, 0, 1);
     const previousPhi = this.defaultPhi ?? 0.86;
@@ -62,10 +62,8 @@ export class SceneCameraRenderMethods {
     this.defaultRadius = Math.max(10.8, distW, distH);
     // A large home is seen whole from the farthest zoom.
     const far = Math.max(80, this.defaultRadius * ZOOM_OUT + Math.hypot(width, depth));
-    if (this.camera.far !== far) {
-      this.camera.far = far;
-      this.camera.updateProjectionMatrix();
-    }
+    this.viewFar = far;
+    this._applyLens(this.camera.fov);
     if (snap || !this.hasFramed) {
       if (!this.focusedRoomId && !this.savedCamera) {
         if (!this.hasFramed || this.targetPhi === previousPhi) {
@@ -75,6 +73,21 @@ export class SceneCameraRenderMethods {
       }
       this.hasFramed = true;
     }
+  }
+
+  // The field of view, and with it the depth range. Both clip planes move back as far as the camera
+  // does, which keeps them in the same place in the home and the depth buffer fine enough for floors.
+  _applyLens(fov) {
+    const back = (this.radius ?? 0) * (lensStretch(fov) - 1);
+    const near = 0.1 + back;
+    const far = (this.viewFar ?? 80) + back;
+    if (this.camera.fov === fov && this.camera.near === near && this.camera.far === far) return;
+    Object.assign(this.camera, { fov, near, far });
+    this.camera.updateProjectionMatrix();
+  }
+
+  _lensTarget() {
+    return this.isTopView ? TOP_FOV : VIEW_FOV;
   }
 
   resize(force = false) {
@@ -92,7 +105,8 @@ export class SceneCameraRenderMethods {
 
   orbit(dx, dy) {
     this.targetTheta -= dx * 0.0085;
-    this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.007, 0.12, 1.18);
+    // The floor plan starts below the usual lowest tilt: a drag leaves it from where it is.
+    this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.007, Math.min(0.12, this.targetPhi), 1.18);
     if (this.targetPhi > 0.35) this.isTopView = false;
   }
 
@@ -152,7 +166,7 @@ export class SceneCameraRenderMethods {
   setTopView(enabled) {
     this.isTopView = Boolean(enabled);
     if (this.isTopView) {
-      this.targetPhi = 0.14;
+      this.targetPhi = TOP_PHI;
       this.targetTheta = 0;
     } else {
       this.targetPhi = this.focusedRoomId ? 0.76 : this.defaultPhi ?? 0.86;
@@ -166,7 +180,7 @@ export class SceneCameraRenderMethods {
     const s = floor.userData.space;
     this.isTopView = true;
     this.targetLookTarget.set(floor.position.x, 0.1, floor.position.z);
-    this.targetPhi = 0.16;
+    this.targetPhi = TOP_PHI;
     this.targetTheta = 0;
     this.targetRadius = Math.max(5.2, Math.max(s.width, s.height) * 2.15);
   }
@@ -249,6 +263,7 @@ export class SceneCameraRenderMethods {
       + Math.abs(this.targetPhi - this.phi)
       + Math.abs(this.targetRadius - this.radius)
       + this.lookTarget.distanceTo(this.targetLookTarget)
+      + Math.abs(this._lensTarget() - this.camera.fov)
     ) > 0.002;
   }
 
@@ -267,6 +282,19 @@ export class SceneCameraRenderMethods {
     const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
     if (!floor) return null;
     return this._projectWorldPoint(this._scratchWorldVec.set(floor.position.x, 0.92, floor.position.z));
+  }
+
+  // Where a room's middle is on screen and how wide the room is drawn there.
+  projectRoomPlan(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
+    if (!floor) return null;
+    const { x, z } = floor.position;
+    const { width, height } = floor.userData.space;
+    const at = (dx, dz) => this._projectWorldPoint(this._scratchWorldVec.set(x + dx, 0, z + dz));
+    const centre = at(0, 0);
+    if (!centre) return null;
+    const across = [-1, 1].flatMap((h) => [-1, 1].map((v) => at(h * width / 2, v * height / 2).x));
+    return { ...centre, width: Math.max(...across) - Math.min(...across) };
   }
 
   projectBookLabel(residentId) {
@@ -391,7 +419,10 @@ export class SceneCameraRenderMethods {
         !this.residentGroups.has(greeting.id) || this.residentGroups.get(greeting.id).reaction)) {
       this.viewerGreeting = null;
     }
-    const ease = this._cameraEase(now, dt);
+    const lens = this._lensTarget();
+    let ease = this._cameraEase(now, dt);
+    // Without motion the lens and the camera change at once.
+    if (!animateMotion && lens !== this.camera.fov) ease = 1;
     const previousTheta = this.theta;
     this.theta += (this.targetTheta - this.theta) * ease;
     if (this.theta !== previousTheta) this._updateSkyBackdropVisibility();
@@ -399,13 +430,19 @@ export class SceneCameraRenderMethods {
     this.radius += (this.targetRadius - this.radius) * ease;
     this.lookTarget.lerp(this.targetLookTarget, ease);
 
+    const fov = this.camera.fov + (lens - this.camera.fov) * ease;
+    this._applyLens(Math.abs(lens - fov) < 0.01 ? lens : fov);
+    const stretch = lensStretch(this.camera.fov);
+    const distance = this.radius * stretch;
     this.camera.position.set(
-      this.lookTarget.x + this.radius * Math.sin(this.phi) * Math.sin(this.theta),
-      this.lookTarget.y + this.radius * Math.cos(this.phi),
-      this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
+      this.lookTarget.x + distance * Math.sin(this.phi) * Math.sin(this.theta),
+      this.lookTarget.y + distance * Math.cos(this.phi),
+      this.lookTarget.z + distance * Math.sin(this.phi) * Math.cos(this.theta)
     );
+    // Fog thickens with distance, which the lens alone must not do.
+    if (this.scene.fog) this.scene.fog.density = FOG_DENSITY / stretch;
     this.camera.lookAt(this.lookTarget);
-    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.lookTarget.x.toFixed(3)},${this.lookTarget.z.toFixed(3)},${this.focusedRoomId ?? ""},${this.autoCutaway},${this.editMode}`;
+    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.lookTarget.x.toFixed(3)},${this.lookTarget.z.toFixed(3)},${this.focusedRoomId ?? ""},${this.autoCutaway},${this.editMode},${this.isTopView}`;
     if (cutawayKey !== this._lastCutawayKey || this._cutawayAnimating) {
       this._lastCutawayKey = cutawayKey;
       this.updateWallCutaways(dt, animateMotion);

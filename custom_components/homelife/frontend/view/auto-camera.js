@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { VIEW_FOV } from "../scene/shared.js";
 
 const MOVE = 2000;
 const DWELL = 12000;
@@ -119,7 +120,7 @@ function frameShot(scene, shot) {
       box.getCenter(scene.targetLookTarget);
       scene.targetLookTarget.y = Math.max(.48, scene.targetLookTarget.y);
       const span = box.getSize(new THREE.Vector3()).length() + 1.65;
-      const fit = span / (2 * Math.tan(THREE.MathUtils.degToRad(scene.camera.fov / 2)) * Math.min(1, scene.camera.aspect));
+      const fit = span / (2 * Math.tan(THREE.MathUtils.degToRad(VIEW_FOV / 2)) * Math.min(1, scene.camera.aspect));
       scene.targetRadius = Math.min(scene.targetRadius, Math.max(4.6, fit));
     }
   }

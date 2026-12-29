@@ -1,5 +1,6 @@
 import { BalancedResolution } from "./render-policy.js";
 import * as THREE from "./vendor/three.module.min.js";
+import { VIEW_FOV } from "./scene/shared.js";
 import { createMaterialKit, STUDIO_IBL_ASSET, STUDIO_IBL_NIGHT_ASSET } from "./diorama-materials.js";
 import { syncFrostPane } from "./scene/season-effects.js";
 import { createAssetLoader } from "./asset-loader.js";
@@ -42,7 +43,7 @@ export class Diorama3DRenderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(34, 1.6, 0.1, 80);
+    this.camera = new THREE.PerspectiveCamera(VIEW_FOV, 1.6, 0.1, 80);
     this.kit = createMaterialKit();
     this._assetProgressListeners = new Set();
     this._glbModelOverrides = new Map();

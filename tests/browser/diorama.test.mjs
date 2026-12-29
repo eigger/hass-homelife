@@ -9214,7 +9214,8 @@ test("the card's climate rugs tint the faulty room and keep the top view", async
     });
     const start = await read();
     assert.deepEqual(start.rooms.sort(), [["home", true], ["kitchen", false]]);
-    assert.deepEqual([start.phi, start.top, start.residents], [0.14, true, true]);
+    assert.deepEqual([start.phi, start.top, start.residents], [0.001, true, true]);
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-card").renderer.camera.fov), 10);
     assert.match(start.list, /17\.0°C\. cold.*23\.0°C\. comfortable/);
     const box = await page.locator("homelife-card canvas").boundingBox();
     await page.mouse.move(box.x + 50, box.y + 50);
@@ -9224,14 +9225,175 @@ test("the card's climate rugs tint the faulty room and keep the top view", async
     assert.deepEqual(await read(), start);
     await page.locator("homelife-card").locator("select").selectOption("kitchen");
     const focused = await read();
-    assert.deepEqual([focused.focus, focused.phi, focused.theta, focused.top], ["kitchen", 0.14, 0, true]);
+    assert.deepEqual([focused.focus, focused.phi, focused.theta, focused.top], ["kitchen", 0.001, 0, true]);
     await page.locator("homelife-card").locator(".reset").click();
-    assert.equal((await read()).phi, 0.14);
+    assert.equal((await read()).phi, 0.001);
     await page.evaluate(() => document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card" }));
     const off = await read();
     assert.deepEqual([off.rooms, off.top, off.list, off.residents], [[], false, "", false]);
     assert.equal(await page.evaluate(() => document.querySelector("homelife-card").shadowRoot.querySelector(".climate-list").hidden), true);
     assert.deepEqual(errors, []);
+  } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+});
+
+test("the floor plan names every room, fits any home, picks furniture and gives the view back", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const narrow = viewport.width < 500;
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      await page.evaluate(() => document.querySelector("homelife-card").remove());
+      // Frames until the camera has arrived, and the labels drawn for where it is.
+      const frames = () => page.evaluate(async () => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const step = async () => { d.wake(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+        await step();
+        for (let i = 0; i < 200 && d.renderer.isSettling(); i++) await step();
+        await step();
+      });
+      const camera = () => page.evaluate(() => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        return { fov: r.camera.fov, phi: r.phi, radius: r.radius, focus: r.focusedRoomId, top: r.isTopView };
+      });
+      const topView = () => page.locator("homelife-panel").locator('[data-diorama-action="top-view"]').evaluate((button) => button.click());
+      // What is drawn of each label, and where its room's middle is on the canvas.
+      const labels = () => page.evaluate(async () => {
+        const { Vector3 } = await import("/vendor/three.module.min.js");
+        const d = document.querySelector("homelife-panel").diorama, r = d.renderer;
+        const canvas = r.canvas.getBoundingClientRect();
+        return Object.fromEntries([...d.planLabelsEl.children].map((el) => {
+          const floor = r.interactiveFloors.find((f) => f.userData.roomId === el.dataset.room);
+          const at = new Vector3(floor.position.x, 0, floor.position.z).project(r.camera);
+          const box = el.firstElementChild.getBoundingClientRect();
+          const text = (part) => part.getClientRects().length ? part.textContent : "";
+          return [el.dataset.room, { name: text(el.querySelector("strong")), size: text(el.querySelector("small")),
+            off: Math.hypot(box.x + box.width / 2 - (canvas.x + (at.x + 1) / 2 * canvas.width),
+              box.y + box.height / 2 - (canvas.y + (1 - at.y) / 2 * canvas.height)) }];
+        }));
+      });
+      // The corners of every room, at the floor and the wall tops, that fall outside the picture.
+      const clipped = () => page.evaluate(async () => {
+        const { Vector3 } = await import("/vendor/three.module.min.js");
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        return r.interactiveFloors.flatMap(({ position, userData: { space } }) => [-1, 1].flatMap((h) => [-1, 1].flatMap((v) => [0, 1.6].map((y) => {
+          const at = new Vector3(position.x + h * space.width / 2, y, position.z + v * space.height / 2).project(r.camera);
+          return Math.max(Math.abs(at.x), Math.abs(at.y)) > 1 ? `${space.id} ${at.x.toFixed(2)},${at.y.toFixed(2)}` : null;
+        })))).filter(Boolean);
+      });
+
+      await page.evaluate(() => document.querySelector("homelife-panel").diorama.focusRoomView("main"));
+      await frames();
+      const before = await camera();
+      assert.deepEqual([before.fov, before.focus, before.top], [34, "main", false]);
+      assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").diorama.planLabelsEl.hidden), true);
+      await topView();
+      await frames();
+      const plan = await camera();
+      assert.deepEqual([plan.fov, plan.focus], [10, "main"]);
+      assert.ok(Math.abs(plan.phi - 0.001) < 1e-6 && Math.abs(plan.radius - before.radius) < 0.01, JSON.stringify({ before, plan }));
+      // A drag from straight above tilts on from there instead of jumping to the usual lowest tilt.
+      assert.ok(await page.evaluate(() => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        r.orbit(0, -1);
+        const phi = r.targetPhi;
+        r.targetPhi = 0.001;
+        return r.isTopView && phi < 0.01;
+      }));
+      await topView();
+      await frames();
+      const back = await camera();
+      assert.deepEqual([back.fov, back.focus, back.top], [34, "main", false]);
+      assert.ok(Math.abs(back.phi - before.phi) < 0.01 && Math.abs(back.radius - before.radius) < 0.01, JSON.stringify({ before, back }));
+
+      await page.evaluate(() => document.querySelector("homelife-panel").diorama.showWholeHomeView());
+      await frames();
+      await topView();
+      await frames();
+      const live = await labels();
+      for (const [id, name] of [["home", "거실 겸 주방"], ["main", "안방"], ["utility", "다용도실"], ["yard", "마당"]]) {
+        assert.deepEqual([live[id].name, live[id].size], [name, ""], `${viewport.width} ${id}`);
+        assert.ok(live[id].off < 3, `${viewport.width} ${id} is ${live[id].off}px from its room`);
+      }
+      assert.deepEqual(await clipped(), [], `${viewport.width} plan`);
+
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.selectRoom("main");
+      });
+      await frames();
+      const editing = await labels();
+      assert.equal(editing.home.size, "5 × 8칸");
+      assert.equal(editing.yard.size, "11 × 4칸");
+      // A narrow room loses the size before the name, and the selected room keeps its name.
+      if (narrow) {
+        assert.deepEqual([editing.entry.name, editing.bath.name, editing.bath.size], ["", "욕실", ""]);
+        await page.evaluate(() => document.querySelector("homelife-panel").diorama.selectRoom("entry"));
+        await frames();
+        assert.equal((await labels()).entry.name, "현관");
+      }
+
+      // The sofa is picked where it is drawn, through its room's label, and dropped under the pointer.
+      await page.evaluate(() => document.querySelector("homelife-panel").diorama.selectRoom("home"));
+      await frames();
+      await page.locator("homelife-panel canvas").first().scrollIntoViewIfNeeded();
+      const screen = (x, y, height) => page.evaluate(async ([x, y, height]) => {
+        const { Vector3 } = await import("/vendor/three.module.min.js");
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const at = new Vector3(x - r.worldOrigin.cx, height, y - r.worldOrigin.cz).project(r.camera);
+        const canvas = r.canvas.getBoundingClientRect();
+        return { x: canvas.x + (at.x + 1) / 2 * canvas.width, y: canvas.y + (1 - at.y) / 2 * canvas.height };
+      }, [x, y, height]);
+      const from = await screen(0.3 * 5, 0.3 * 8, 0.2);
+      assert.deepEqual(await page.evaluate(({ x, y }) => {
+        const pick = document.querySelector("homelife-panel").diorama.renderer.pickAt(x, y);
+        return [pick?.type, pick?.id];
+      }, from), ["furniture", "sofa"]);
+      const to = await screen(0.62 * 5, 0.45 * 8, 0);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await page.mouse.up();
+      await frames();
+      const draft = await page.evaluate(() => {
+        const { draft } = document.querySelector("homelife-panel").diorama;
+        return draft && { id: draft.objectId, x: draft.x, y: draft.y };
+      });
+      assert.equal(draft?.id, "sofa");
+      // The camera moved to the placement view as the drag began; the drop is under the pointer in it.
+      const dropped = await screen(draft.x / 100 * 5, draft.y / 100 * 8, 0);
+      const under = await page.evaluate(({ x, y }) => document.querySelector("homelife-panel").diorama.renderer.floorPointAtAny(x, y), to);
+      assert.ok(Math.hypot(draft.x - under.x, draft.y - under.y) < 3, JSON.stringify({ draft, under }));
+      assert.ok(Math.hypot(dropped.x - to.x, dropped.y - to.y) < 8, `${viewport.width} ${JSON.stringify({ dropped, to })}`);
+      assert.equal((await camera()).fov, 10);
+
+      // One room, the starter home and a 20 × 20 room all stay whole.
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(false);
+        d.showWholeHomeView();
+      });
+      const starter = [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }, { id: "kitchen", kind: "kitchen", x: 3, y: 0, width: 2, height: 3 }];
+      for (const spaces of [starter.slice(0, 1), starter, [{ ...starter[0], width: 20, height: 20 }, { ...starter[1], x: 20 }]]) {
+        await page.evaluate((spaces) => {
+          Object.assign(window.fixture.state.apartment, { spaces, doors: [], furniture: [] });
+          window.fixture.publish();
+          const d = document.querySelector("homelife-panel").diorama;
+          d.showWholeHomeView();
+        }, spaces);
+        await page.waitForFunction((count) => document.querySelector("homelife-panel").diorama.renderer.interactiveFloors.length === count, spaces.length);
+        if (!(await camera()).top) await topView();
+        await frames();
+        assert.deepEqual(await clipped(), [], `${viewport.width} ${spaces.length} ${spaces[0].width}`);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 });
 

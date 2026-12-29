@@ -76,6 +76,7 @@ export const dioramaLayout = `
         </div>
         <span class="diorama-hint" data-text="dioramaOrbitHint"></span>
         <span class="diorama-room-badge" hidden></span>
+        <div class="diorama-plan-labels" hidden></div>
         <div class="diorama-book-reason" role="status" hidden></div>
         <div class="diorama-entity-badge" role="status" hidden></div>
         <div class="diorama-thought" aria-hidden="true" hidden></div>

@@ -3,7 +3,7 @@ import { excludeInterior, makeMotes } from "./season-effects.js";
 import { addInstances, isYard } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { makeRoundedPlateGeo, makeSkyTexture, makeMoonPhaseTexture } from "../diorama-materials.js";
-import { LIGHT_DISTANCE, YARD_FLOOR_Y, YARD_Y, disposeObjectTree } from "./shared.js";
+import { FOG_DENSITY, LIGHT_DISTANCE, YARD_FLOOR_Y, YARD_Y, disposeObjectTree, followLens } from "./shared.js";
 import { STARS, CONSTELLATION_LINES } from "./constellations.js";
 import {
   SKY_HEADING_DEG,
@@ -563,7 +563,7 @@ export class SceneEnvironmentMethods {
         opacity,
         depthWrite: false,
       });
-      return new THREE.Points(geo, mat);
+      return followLens(new THREE.Points(geo, mat));
     };
     this.snowNear = makeSnowLayer(170, 0.27, 0.96);
     this.snowFar = makeSnowLayer(190, 0.19, 0.88);
@@ -595,7 +595,7 @@ export class SceneEnvironmentMethods {
       opacity: 0.95,
       depthWrite: false,
     }));
-    this.starSystem = new THREE.Points(starGeo, this.starMat);
+    this.starSystem = followLens(new THREE.Points(starGeo, this.starMat));
     this.starSystem.frustumCulled = false;
     this.starSystem.renderOrder = -10;
     this.weatherFxGroup.add(this.starSystem);
@@ -968,7 +968,7 @@ export class SceneEnvironmentMethods {
     this.weather = weather ?? weatherScene();
     const t = WEATHER_THEMES[this.weather.sky] ?? WEATHER_THEMES.neutral;
 
-    this.scene.fog = this.weather.sky === "fog" ? new THREE.FogExp2("#bcc8d0", 0.032) : null;
+    this.scene.fog = this.weather.sky === "fog" ? new THREE.FogExp2("#bcc8d0", FOG_DENSITY) : null;
 
     this.kit.matTurf.color.set(t.turfColor);
     this.kit.matTurf.map = this.weather.sky === "snow" ? null : this.kit.texGrass;

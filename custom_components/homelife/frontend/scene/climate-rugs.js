@@ -2,6 +2,7 @@
 // and a slow air effect. It lives beside houseRoot, so rebuilding the rooms leaves it standing.
 import * as THREE from "../vendor/three.module.min.js";
 import { RUG_DEPTH, RUG_WIDTH } from "../climate-model.js";
+import { VIEW_FOV, followLens } from "./shared.js";
 
 const CREAM = "#f1e7d3";
 const FONT = '"SF Pro Rounded",ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif';
@@ -286,8 +287,8 @@ export class ClimateLayer {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     const points = new THREE.Points(geometry, new THREE.PointsMaterial({
-      // Point sizes ignore the field of view, so scale a world size by the camera's.
-      size: spec.size / Math.tan(THREE.MathUtils.degToRad(this.renderer.camera.fov / 2)),
+      // Point sizes ignore the field of view, so scale a world size by the ordinary lens's.
+      size: spec.size / Math.tan(THREE.MathUtils.degToRad(VIEW_FOV / 2)),
       map: this.particleTextures.get(kind), transparent: true, opacity: spec.opacity,
       depthWrite: false, toneMapped: false,
     }));
@@ -295,7 +296,7 @@ export class ClimateLayer {
     points.frustumCulled = false;
     points.renderOrder = 6;
     points.userData = { seeds, spec };
-    room.group.add(points);
+    room.group.add(followLens(points));
     room.points = points;
     this._movePoints(points, 0);
   }
@@ -355,7 +356,7 @@ function topRadius(renderer, space) {
   if (!spaces.length) return renderer.defaultRadius;
   const width = Math.max(...spaces.map((s) => s.x + s.width)) - Math.min(...spaces.map((s) => s.x)) + 0.4;
   const depth = Math.max(...spaces.map((s) => s.y + s.height)) - Math.min(...spaces.map((s) => s.y)) + 0.6;
-  const tan = Math.tan(THREE.MathUtils.degToRad(renderer.camera.fov / 2));
+  const tan = Math.tan(THREE.MathUtils.degToRad(VIEW_FOV / 2));
   // Wall tops are nearer the camera than the floor, hence the extra distance.
   return Math.max(3.6, Math.max(width / (2 * tan * renderer.camera.aspect), depth / (2 * tan)) + 1.2);
 }
