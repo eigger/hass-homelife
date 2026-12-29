@@ -359,6 +359,11 @@ export const dioramaLayout = `
                 <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="${MAX_ROOM_SIZE}" required></label>
                 <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="${MAX_ROOM_SIZE}" required></label>
               </div>
+              <div class="room-size-inputs">
+                <label><span data-diorama-text="resizeWallX"></span><select name="sideX"><option value="east" data-diorama-text="wallRight"></option><option value="west" data-diorama-text="wallLeft"></option></select></label>
+                <label><span data-diorama-text="resizeWallY"></span><select name="sideY"><option value="south" data-diorama-text="wallBottom"></option><option value="north" data-diorama-text="wallTop"></option></select></label>
+              </div>
+              <p class="resize-status" role="status"></p>
               <button type="submit" data-diorama-text="resizeRoom"></button>
             </form>
             <form class="room-finish-form">

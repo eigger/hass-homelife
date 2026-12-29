@@ -112,6 +112,7 @@ class HomeLifePanel extends HTMLElement {
       readPhoto: (photo_id) => this._hass.callWS({ type: "homelife/read_photo", photo_id }),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
       listAreas: () => this._hass.callWS({ type: "homelife/areas" }),
+      previewResize: (data) => this._hass.callWS({ type: "homelife/resize_space", ...data, dry_run: true }),
       listEntities: (domain) =>
         this._hass.callWS({
           type: "homelife/entities",

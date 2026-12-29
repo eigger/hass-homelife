@@ -403,12 +403,44 @@ class EditingMixin:
         return room_id
 
     @callback
-    def async_resize_space(self, room_id: str, width: int, height: int) -> None:
+    def async_resize_space(
+        self,
+        room_id: str,
+        width: int,
+        height: int,
+        sides: list[str] | None = None,
+    ) -> None:
         """Resize an existing room and republish the updated apartment."""
+        lamp = self._placed_lamp()
         self.apartment.resize_space(
-            room_id, width, height, placed_lamp=self._placed_lamp()
+            room_id, width, height, sides=sides, placed_lamp=lamp
         )
+        if lamp:
+            self.lamp_position = (lamp.x, lamp.y)
         self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def preview_resize_space(
+        self,
+        room_id: str,
+        width: int,
+        height: int,
+        sides: list[str] | None = None,
+    ) -> dict[str, object]:
+        """What a resize would be stopped by and what it would remove.
+
+        A refusal is an answer here, not a failed command: the form asks as one types.
+        """
+        try:
+            plan = self.apartment.plan_resize(
+                room_id, width, height, sides=sides, placed_lamp=self._placed_lamp()
+            )
+        except HomeAssistantError as err:
+            return {"error": str(err), "blocked": [], "lost_openings": []}
+        return {
+            "blocked": list(plan.blocked) if plan else [],
+            "lost_openings": list(plan.lost_openings) if plan else [],
+        }
 
     @callback
     def async_rename_space(self, room_id: str, name: str) -> None:
