@@ -14,7 +14,7 @@ LIMIT = 20
 # Every value a record holds. The fields listed are not compared and keep what they
 # hold now when a record is applied: they are chosen again easily (names, areas,
 # finishes) or change by themselves. None does the same for the whole value.
-# The lamp stands outside the apartment, in the last five.
+# The lamp and the residents' rooms are read from the runtime, not the apartment.
 LAYOUT_VALUES: dict[str, tuple[str, ...] | None] = {
     "spaces": ("name", "wallpaper", "floor", "area_id", "area_unlinked"),
     "doors": ("color",),
@@ -28,12 +28,16 @@ LAYOUT_VALUES: dict[str, tuple[str, ...] | None] = {
     "requestable": (),
     "soil_thresholds": (),
     "bowls": None,
+    # Event props come and go by themselves; see async_apply_layout_history.
+    "props": None,
     "lamp_room_id": (),
     "lamp_position": (),
     "lamp_hidden": (),
     "lamp_light_id": (),
     # The light check moves on by itself; see async_apply_layout_history.
     "onboarding_state": None,
+    # Outside the apartment too; only whoever an edit moved is put back.
+    "resident_rooms": None,
 }
 
 

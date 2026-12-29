@@ -41,6 +41,8 @@ function withMockDocument(fn) {
     ellipse() {},
     rect() {},
     clip() {},
+    save() {},
+    restore() {},
     fill() {},
     stroke() {},
     drawImage() {},

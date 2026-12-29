@@ -226,6 +226,7 @@ test("draftTargetIsCurrent and refresh preserve ceiling light across cross-room 
   ctx.updateBookReason = () => {};
   ctx.updateEntityBadge = () => {};
   ctx.refreshResizePreview = () => {};
+  ctx.refreshSplitPanel = () => {};
   ctx.refreshWallPanel = () => {};
 
   assert.equal(ctx.draftTargetIsCurrent(), true);

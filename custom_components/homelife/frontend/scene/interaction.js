@@ -260,6 +260,24 @@ export class SceneInteractionMethods {
       }
       return;
     }
+    if (preview.split) {
+      // The half that would be a new room, the wall line between, and the pieces concerned.
+      const { room, line, marks, blocked } = preview.split;
+      const add = (geometry, color, opacity, x, y, z) => {
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false }));
+        mesh.renderOrder = 2;
+        mesh.position.set(x - cx, y, z - cz);
+        this.previewGroup.add(mesh);
+      };
+      add(new THREE.BoxGeometry(room.width, 0.03, room.height), blocked ? "#ff7668" : "#a4eb82", 0.3,
+        room.x + room.width / 2, 0.03, room.y + room.height / 2);
+      for (const item of line) {
+        const flat = item.axis === "horizontal";
+        add(new THREE.BoxGeometry(flat ? 0.9 : 0.12, 0.3, flat ? 0.12 : 0.9), blocked ? "#ff7668" : "#ffe58f", 0.75, item.x, 0.15, item.y);
+      }
+      for (const mark of marks) add(new THREE.ConeGeometry(0.16, 0.36, 4).rotateX(Math.PI), blocked ? "#ff4d3d" : "#ffb020", 0.95, mark.x, 1.25, mark.y);
+      return;
+    }
     const color = preview.occupied ? "#ff7668" : "#a4eb82";
     const px = preview.x - cx + preview.width / 2;
     const pz = preview.y - cz + preview.height / 2;

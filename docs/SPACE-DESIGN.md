@@ -173,6 +173,23 @@
 - **경계에 걸린 가구** — [위치 계산](#keep-place)으로 중심이 있는 방 안쪽에 밀어 넣는다. 움직이는 거리가 0.5칸을 넘거나 놓을 자리가 없으면 거부하고 이름을 알려 준다. 미리보기에서 움직일 가구를 표시한다.
 - **새 방의 구역** — 이름이 같은 구역이 하나일 때만 지금 규칙대로 자동 연결한다. 나누면 온습도와 조명 판정이 달라질 수 있다고 적용 전에 알린다.
 - **주민** — 가구를 쓰던 주민은 그 가구를 따라가고 나머지는 원래 방에 남긴다. 계획은 다음 틱에 다시 정하게 한다. 방 ID를 저장한 기록 가운데 가구를 가리키는 것은 가구의 새 방을 쓴다.
+- **방 ID와 방 안 위치를 저장하는 기록** — 원래 방은 ID가 남으므로, 방 자체를 가리키는 기록은 그대로 둔다. 테스트는 `tests/components/homelife/test_room_split.py`이다.
+
+| 기록 | 가리키는 것 | 나눈 뒤 쓸 방 | 테스트 |
+|---|---|---|---|
+| `furniture`의 방과 백분율, 스탠드(`lamp_room_id`·`lamp_position`), 천장등 | 놓인 물건 | 중심이 있는 쪽. 위치 계산으로 제자리 | `test_a_split_keeps_everything_in_its_place`, `test_split_undo_and_redo_restore_the_saved_plan` |
+| `openings`의 방·칸 | 벽 칸 | 그 칸이 있는 쪽 | `test_windows_and_doorways_stay_on_their_wall_cell`, `test_open_cells_of_a_neighbour_keep_their_place` |
+| `doors.rooms` | 벽 위의 문 | 문이 선 벽 쪽. 선에 걸리면 한쪽으로 밀기 | `test_doors_follow_the_wall_they_stand_on_and_keep_their_identity`, `test_a_door_on_the_cut_moves_to_one_side` |
+| `bindings`, `labels`, `shades`, `requestable`, `rotations`, `soil_thresholds`, `bowls`, `works`, 집안일 기록, 흔적(`traces`) | 물건·창문 ID | 방 ID를 저장하지 않음 | `test_a_split_keeps_everything_in_its_place` |
+| 행사 소품(`event_props`)과 눈사람(`snowman`)의 백분율 | 방 안의 자리 | 그 자리가 있는 쪽. 크기 변경에서도 같은 계산. 편집을 거부하지 않음 | `test_props_and_the_snowman_keep_their_spot`, `test_a_resize_keeps_props_on_their_spot_and_is_not_stopped_by_them` |
+| 주민의 고른 일(`choices`), 반응(`reaction`), 식사(`_cooking`), 부탁(`requests`), 위험 알림(`notice_state.hazards`), 세계 이벤트 장면과 깃털 | 방 안의 물건 | 그 물건이 있는 방 | `test_records_about_a_thing_follow_it` |
+| 쓰던 가구를 따라가는 주민의 방(`residents.room_id`)과 지금 하던 일의 방(`_activity_turns`) | 방 안의 물건 | 그 가구가 있는 방. 되돌리면 원래 방 | `test_residents_go_with_the_piece_they_are_using` |
+| 그 밖의 주민의 방, 피신(`refuge`·`discomfort`) | 방 | 원래 방 | `test_records_about_a_thing_follow_it` |
+| 일지, 추억, 추억장, 소식지, 사진, 대화 전달 기록, 마당 이력, 지난 알림 | 지난 일 | 원래 방. 고치지 않음 | `test_records_about_a_thing_follow_it` |
+| 마지막 계획과 틱 시작 상태 | 방 | 버리고 다음 틱에 다시 정함 | `test_records_about_a_thing_follow_it`, `test_splitting_amid_use_talk_and_creation_runs_a_day` |
+
+- **옮기지 않은 스탠드** — 책상 옆에 그려지는 스탠드는 책상을 따라 방을 옮기고, 책상이 없으면 그려지던 바닥 자리를 저장한다.
+- **새 방의 마감** — 벽지와 바닥은 원래 방의 것을 이어받는다. 이름은 비우고 구역은 위 규칙을 따른다.
 - **완료 기준** — 5×8칸 방에 가구 25개가 있는 집을 거실과 주방으로 나눠도 가구 수, 연결, 이름이 같다. 되돌리면 저장 데이터가 원래와 같다. 가구를 쓰는 도중, 대화 도중, 창작 도중에 나눠도 오류가 없다.
 - **하지 않는 것** — 두 방 합치기, 비스듬하게 나누기.
 
@@ -250,8 +267,8 @@ SPACE-01~08을 마치면 다음을 사용자가 직접 할 수 있다.
 | SPACE-03 | 완료 | [#372](https://github.com/eigger/hass-homelife/pull/372) | 위치 계산은 `keep_place.py`의 순수 함수이며 네 벽 × 1·2·3·4·20칸 사이의 늘림·줄임 × 회전 0·90도 표 검사와 새 크기 변경 브라우저 검사(1440×900·390×844)를 통과했다. 방향을 고르면 서버가 저장하지 않고 먼저 계산해(`dry_run`) 걸린 가구와 없어지는 창문을 알려 준다. 스탠드와 천장등은 편집 범위(10~90%) 안으로 당긴다. 실제 HA와 휴대 기기에서는 확인하지 않았다 |
 | SPACE-04 | 완료 | [#373](https://github.com/eigger/hass-homelife/pull/373) | 구조 명령 14개(방 추가·이동·크기, 문·창문·커튼, 천장등·스탠드)마다 되돌리기 → 다시 실행의 저장 데이터와 스탠드 위치가 같은지 표 검사로 확인했고, HA 서비스 호출이 없다. 크기 변경 브라우저 검사에 되돌리기·다시 실행을 더해 1440×900·390×844에서 통과했다(서버는 픽스처 대역). 기록은 `layout_history.py`의 `LAYOUT_VALUES` 표를 따르며, 새 구조 명령은 `websocket.py`의 `_edit_layout`으로 보내면 된다. 기록한 뒤 가구를 지웠다가 되돌려 부탁 허용이나 흙 기준이 없어지면 앞의 구조 되돌리기는 거부된다. 실제 HA와 휴대 기기에서는 확인하지 않았다 |
 | SPACE-05a | 완료 | [#374](https://github.com/eigger/hass-homelife/pull/374) | 서버는 `connections.py`, 화면은 `scene/shared.js`의 `connections`이며 `tests/connection_cases.json` 한 표로 둘을 비교한다. 달라지는 것은 이웃 방 쪽에 저장한 벽 문을 물건·반려동물 자리와 러그가 이 방에서도 비우는 것뿐이다. 벽 칸의 점유 판정(`_door_on_cell`, `_full_wall`/`clearRuns`)과 방과 함께 옮기거나 없애는 구조 문 세기는 그대로다. 05b의 `open`은 두 `connections` 함수에 더하고, 연결로 셀지는 `via`를 거르는 곳(`_doors_connected`, `preservesConnections`)과 `door`가 있는 것만 쓰는 곳을 확인한다. 화면 비교와 실제 HA는 확인하지 않았다 |
-| SPACE-05b | 완료 | 이 PR | 저장은 `Opening`의 `kind: open` 칸, 명령은 `set_wall_open`(`dry_run` 지원)이다. 넓은 통로는 칸 가운데와 이웃한 두 칸의 경계에 지나갈 점을 둔다. `open`만으로 이어진 방도 옮기고 지우며, 옮기면 열린 칸은 따라가지 않고 가운데에 문이 생긴다. 두 방 이상과 이어진 방은 지금처럼 옮기거나 지울 수 없다. `open`은 색·커튼·기기·이름을 가질 수 없다. 예전 버전 확인: c356ef9의 `restore`에 3칸을 연 새 저장 데이터를 넣어 방 3개, 가구 9/9, 문 1개로 열렸고 `open` 칸만 벽으로 돌아갔다. 화면은 `?plan` 확인용 집에서 Chromium으로 봤고 실제 HA와 실기기 터치는 확인하지 않았다 |
-| SPACE-06 | 대기 | | |
+| SPACE-05b | 완료 | [#375](https://github.com/eigger/hass-homelife/pull/375) | 저장은 `Opening`의 `kind: open` 칸, 명령은 `set_wall_open`(`dry_run` 지원)이다. 넓은 통로는 칸 가운데와 이웃한 두 칸의 경계에 지나갈 점을 둔다. `open`만으로 이어진 방도 옮기고 지우며, 옮기면 열린 칸은 따라가지 않고 가운데에 문이 생긴다. 두 방 이상과 이어진 방은 지금처럼 옮기거나 지울 수 없다. `open`은 색·커튼·기기·이름을 가질 수 없다. 예전 버전 확인: c356ef9의 `restore`에 3칸을 연 새 저장 데이터를 넣어 방 3개, 가구 9/9, 문 1개로 열렸고 `open` 칸만 벽으로 돌아갔다. 화면은 `?plan` 확인용 집에서 Chromium으로 봤고 실제 HA와 실기기 터치는 확인하지 않았다 |
+| SPACE-06 | 완료 | 이 PR | 명령은 `split_space`(`dry_run` 지원)이고 계산은 `room_split.py`가 복사본에서 한다. 가구 25개가 있는 5×8칸 방을 나누고 되돌린 저장 데이터·스탠드·소품이 원래와 같고, 가구 사용·대화·창작 도중에 나눈 뒤 하루(5분 간격)를 돌려 오류와 갈 수 없는 방이 없다. 벽걸이도 0.5칸 넘게 옮겨야 하면 거부한다. 화면은 `?plan` 확인용 집의 1440×900·390×844에서 Chromium으로 봤다(서버는 픽스처 대역). 좁은 화면에서는 편집 창이 집을 가려 미리보기 대신 크기와 물건 이름을 글로 확인한다. 실제 HA와 실기기 터치는 확인하지 않았다 |
 | SPACE-07 | 대기 | | |
 | SPACE-08a | 대기 | | |
 | SPACE-08b | 대기 | | |

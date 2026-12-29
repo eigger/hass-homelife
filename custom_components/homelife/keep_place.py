@@ -257,3 +257,30 @@ def shift_offset(old: Rect, new: Rect, side: str, offset: int) -> int:
 def rect_of(room) -> Rect:
     """The rectangle of anything with a position and a size."""
     return Rect(room.x, room.y, room.width, room.height)
+
+
+def relocate(
+    before: dict[str, Rect], after: dict[str, Rect], room_id: str, x: int, y: int
+) -> tuple[str, int, int] | None:
+    """The room and percentages that keep a spot when rooms change shape.
+
+    It stays in its room while that still holds the spot, and else goes to the room
+    that does. None when no room is there any more.
+    """
+    if (old := before.get(room_id)) is None:
+        return None
+    across = old.x + x * old.width / 100
+    down = old.y + y * old.height / 100
+    for key in (room_id, *after):
+        room = after.get(key)
+        if (
+            room
+            and room.x <= across <= room.x + room.width
+            and room.y <= down <= room.y + room.height
+        ):
+            return (
+                key,
+                round((across - room.x) * 100 / room.width),
+                round((down - room.y) * 100 / room.height),
+            )
+    return None

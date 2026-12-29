@@ -197,6 +197,29 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return { history_id: "h1" };
     }
+    if (data.type === "homelife/split_space") {
+      // Stands in for the server: the halves, and pieces within half a cell of the line.
+      const world = state.apartment;
+      const space = world.spaces.find(({ id }) => id === data.room_id);
+      const vertical = data.axis === "vertical";
+      const [start, length, along] = vertical ? ["x", "width", "x"] : ["y", "height", "y"];
+      const low = { x: space.x, y: space.y, width: space.width, height: space.height, [length]: data.at };
+      const high = { ...low, [start]: space[start] + data.at, [length]: space[length] - data.at };
+      const [kept, added] = ["west", "north"].includes(data.new_side) ? [high, low] : [low, high];
+      const pushed = world.furniture.filter((item) => item.room_id === space.id && !["thermostat", "smart_panel"].includes(item.kind)
+        && Math.abs(space[length] * item[along] / 100 - data.at) < 0.5).map(({ id }) => id);
+      if (data.dry_run) return { error: null, blocked: [], pushed, lost_openings: [], rooms: [kept, added] };
+      const center = (item) => space[start] + space[length] * item[along] / 100;
+      for (const item of world.furniture.filter((piece) => piece.room_id === space.id)) {
+        const across = space.x + space.width * item.x / 100, down = space.y + space.height * item.y / 100;
+        const to = (center(item) < space[start] + data.at) === (kept === low) ? kept : added;
+        Object.assign(item, { room_id: to === kept ? space.id : "split", x: Math.round((across - to.x) * 100 / to.width), y: Math.round((down - to.y) * 100 / to.height) });
+      }
+      Object.assign(space, kept);
+      world.spaces.push({ id: "split", kind: data.kind, name: "", lit: false, ...added });
+      window.fixture.publish();
+      return { room_id: "split", history_id: "split" };
+    }
     if (data.type === "homelife/set_wall_open") {
       // Enough of the server's rule for the east wall of the check house's living room.
       const world = state.apartment;

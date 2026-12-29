@@ -807,14 +807,32 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.wall-status {
+.plan-split {
+  display: grid;
+  gap: 8px;
+}
+.plan-split label.split-open {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.plan-split .split-open input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+}
+.wall-status,
+.split-status {
   margin: 0;
   color: var(--muted, #c4c4ae);
   font-size: 13px;
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.wall-status:empty {
+.wall-status:empty,
+.split-status:empty {
   display: none;
 }
 .offset-buttons {

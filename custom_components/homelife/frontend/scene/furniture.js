@@ -425,16 +425,18 @@ export class SceneFurnitureMethods {
     const desk = (world.furniture ?? []).find((item) => item.room_id === home.id && item.kind === "desk");
     const lampOn = room.lamp?.state === "on";
     const hasCustomPos = Array.isArray(room.lamp?.position) && room.lamp.position.length === 2;
-    const lampSpace = (hasCustomPos && byId.get(room.lamp.room_id)) || home;
+    // A lamp nobody has placed stands by the desk of its room, which a split may change.
+    const lampSpace = byId.get(room.lamp?.room_id) || home;
+    const lampDesk = lampSpace === home ? desk : (world.furniture ?? []).find((item) => item.room_id === lampSpace.id && item.kind === "desk");
 
-    if (!room.lamp?.hidden && (hasCustomPos || desk || room.lamp?.entity_id || room.onboarding?.state !== "done")) {
-      const onDesk = !hasCustomPos && Boolean(desk);
+    if (!room.lamp?.hidden && (hasCustomPos || lampDesk || room.lamp?.entity_id || room.onboarding?.state !== "done")) {
+      const onDesk = !hasCustomPos && Boolean(lampDesk);
       const lx = hasCustomPos
         ? lampSpace.x - cx + (lampSpace.width * room.lamp.position[0]) / 100
-        : (desk ? ox + (home.width * desk.x) / 100 : ox + home.width * 0.24) - (onDesk ? 0.24 : 0);
+        : lampSpace.x - cx + (lampDesk ? (lampSpace.width * lampDesk.x) / 100 - 0.24 : lampSpace.width * 0.24);
       const lz = hasCustomPos
         ? lampSpace.y - cz + (lampSpace.height * room.lamp.position[1]) / 100
-        : desk ? oz + (home.height * desk.y) / 100 : oz + home.height * 0.2;
+        : lampSpace.y - cz + (lampDesk ? (lampSpace.height * lampDesk.y) / 100 : lampSpace.height * 0.2);
       const lampGroup = new THREE.Group();
       lampGroup.position.set(lx, onDesk ? 0.5 : 0, lz);
       if (!onDesk) this._addShadowBlob(lampGroup, 0.28, 0.28, 0, 0, 0.5);

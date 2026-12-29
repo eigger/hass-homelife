@@ -414,8 +414,9 @@ export class ViewRefreshMethods {
       this.find(selector).hidden = roomPlacement;
     }
     this.refreshResizePreview(selected, roomPlacement);
+    this.refreshSplitPanel(selected, roomPlacement);
     this.refreshWallPanel(selected, roomPlacement);
-    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline ?? this.wallPreview;
+    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline ?? this.splitPreview ?? this.wallPreview;
     const previewSig = activePreview ? JSON.stringify(activePreview) : "";
     if (previewSig !== this._lastPreviewSig) {
       this._lastPreviewSig = previewSig;
