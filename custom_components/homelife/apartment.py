@@ -23,6 +23,7 @@ from .const import (
 )
 from .keep_place import Piece, keep_place, rect_of, shift_offset
 from .room_kinds import ROOM_KINDS
+from .room_move import plan_move
 from .room_split import plan_split
 from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
@@ -979,41 +980,47 @@ class Apartment:
             other_id = door.rooms[1] if door.rooms[0] == cand.id else door.rooms[0]
             if (other := self.spaces.get(other_id)) is None:
                 return None
-            if (cand.x + cand.width == other.x or other.x + other.width == cand.x) and (
-                min(cand.y + cand.height, other.y + other.height) - max(cand.y, other.y)
-                >= 1
-            ):
-                wall_x = max(cand.x, other.x)
-                start = max(cand.y, other.y)
-                end = min(cand.y + cand.height, other.y + other.height)
-                door_y = (
-                    door.y
-                    if door.axis == "vertical" and start + 0.01 < door.y < end - 0.01
-                    else (start + end) / 2
-                )
-                next_doors[idx] = Door(
-                    door.rooms, wall_x, door_y, "vertical", door.color
-                ).moved_from(door)
-            elif (
-                cand.y + cand.height == other.y or other.y + other.height == cand.y
-            ) and (
-                min(cand.x + cand.width, other.x + other.width) - max(cand.x, other.x)
-                >= 1
-            ):
-                wall_y = max(cand.y, other.y)
-                start = max(cand.x, other.x)
-                end = min(cand.x + cand.width, other.x + other.width)
-                door_x = (
-                    door.x
-                    if door.axis == "horizontal" and start + 0.01 < door.x < end - 0.01
-                    else (start + end) / 2
-                )
-                next_doors[idx] = Door(
-                    door.rooms, door_x, wall_y, "horizontal", door.color
-                ).moved_from(door)
-            else:
+            if (moved := self._door_between(door, cand, other)) is None:
                 return None
+            next_doors[idx] = moved
         return next_doors
+
+    @staticmethod
+    def _door_between(door: Door, cand: Space, other: Space) -> Door | None:
+        """This door on the wall the two rooms now share, or None without one.
+
+        It stays on its spot where that is still on the wall, else in the middle.
+        """
+        if (cand.x + cand.width == other.x or other.x + other.width == cand.x) and (
+            min(cand.y + cand.height, other.y + other.height) - max(cand.y, other.y)
+            >= 1
+        ):
+            wall_x = max(cand.x, other.x)
+            start = max(cand.y, other.y)
+            end = min(cand.y + cand.height, other.y + other.height)
+            door_y = (
+                door.y
+                if door.axis == "vertical" and start + 0.01 < door.y < end - 0.01
+                else (start + end) / 2
+            )
+            return Door(door.rooms, wall_x, door_y, "vertical", door.color).moved_from(
+                door
+            )
+        if (cand.y + cand.height == other.y or other.y + other.height == cand.y) and (
+            min(cand.x + cand.width, other.x + other.width) - max(cand.x, other.x) >= 1
+        ):
+            wall_y = max(cand.y, other.y)
+            start = max(cand.x, other.x)
+            end = min(cand.x + cand.width, other.x + other.width)
+            door_x = (
+                door.x
+                if door.axis == "horizontal" and start + 0.01 < door.x < end - 0.01
+                else (start + end) / 2
+            )
+            return Door(
+                door.rooms, door_x, wall_y, "horizontal", door.color
+            ).moved_from(door)
+        return None
 
     def _resized(
         self,
@@ -1198,47 +1205,19 @@ class Apartment:
         expected: tuple[int, int],
         destination: tuple[int, int],
     ) -> None:
-        """Reattach an end room without changing its identity or its fixtures."""
-        space = self.spaces.get(room_id)
-        anchor = self.spaces.get(anchor_id)
-        if space is None or anchor is None or room_id in (ROOM_ID, anchor_id):
-            raise HomeAssistantError("invalid_space")
-        if (space.x, space.y) != expected:
-            raise HomeAssistantError("room_moved")
-        if anchor.kind == YARD:
-            raise HomeAssistantError("invalid_space")
-        attached = [door for door in self.doors if room_id in door.rooms]
-        own = self._own_doors(space)
-        if not (space.kind == YARD and own) and (
-            len(own) > 1 or len(self._joined_rooms(space)) != 1
-        ):
-            raise HomeAssistantError("room_connects_spaces")
-        placed, door = self._placement(space, anchor, side, offset)
-        if (placed.x, placed.y) != destination:
-            raise HomeAssistantError("room_moved")
-        if space.kind == YARD:
-            door = self._yard_door(placed, anchor, door)
-        next_doors = list(self.doors)
-        if own:
-            door.color = own[0].color
-            door.moved_from(own[0])
-            next_doors[next_doors.index(own[0])] = door
-        else:
-            next_doors.append(door)
-        next_doors = [d for d in next_doors if d is door or d not in attached]
-        # An open wall does not travel: the room is joined again by the new door.
-        next_openings = {
-            key: op
-            for key, op in self.openings.items()
-            if op.kind != OPEN_WALL or room_id not in self._open_pair(op)
-        }
-        self._validate_space_change(
-            {**self.spaces, room_id: placed}, next_doors, next_openings
-        )
-        self.spaces[room_id] = placed
-        self.doors = next_doors
-        self.openings = next_openings
-        self._prune_invalid_openings()
+        """Reattach a room without changing its identity or its fixtures."""
+        plan = plan_move(self, room_id, anchor_id, side, offset, expected, destination)
+        if plan.cut_off:
+            raise HomeAssistantError(
+                "room_move_cuts_off",
+                translation_domain=DOMAIN,
+                translation_key="room_move_cuts_off",
+                translation_placeholders={"rooms": ",".join(plan.cut_off)},
+            )
+        self.spaces = plan.spaces
+        self.doors = plan.doors
+        self.openings = plan.openings
+        self._prune_invalid_bindings()
 
     def _placement(
         self, space: Space, anchor: Space, side: str, offset: int
@@ -1455,7 +1434,10 @@ class Apartment:
         raise HomeAssistantError("opening_occupied")
 
     def _joined_rooms(self, space: Space) -> set[str]:
-        """The rooms this one hangs on: by the plan's own doors or an open wall."""
+        """The rooms this one hangs on: by the plan's own doors or an open wall.
+
+        A room that hangs on more than one is not removed.
+        """
         yard = self.yard
         return {
             other
@@ -2152,17 +2134,34 @@ class Apartment:
         self, doors: Iterable[Door], openings: Iterable[Opening] | None = None
     ) -> bool:
         """Whether every room can be reached from the home through these doors."""
+        return self._reached(ROOM_ID, doors=doors, openings=openings) >= set(
+            self.spaces
+        )
+
+    def _reached(
+        self,
+        start: str,
+        *,
+        doors: Iterable[Door] | None = None,
+        openings: Iterable[Opening] | None = None,
+        without: str | None = None,
+    ) -> set[str]:
+        """The rooms walked to from one, as if the room ``without`` were gone."""
         neighbours: dict[str, set[str]] = {room_id: set() for room_id in self.spaces}
         for link in connections(self, doors=doors, openings=openings):
             # The front door is no way to a room as far as the plan is checked.
-            if link.via == "entry_door" or len(link.rooms) != 2:
+            if (
+                link.via == "entry_door"
+                or len(link.rooms) != 2
+                or without in link.rooms
+            ):
                 continue
             first, second = link.rooms
             if first in neighbours and second in neighbours:
                 neighbours[first].add(second)
                 neighbours[second].add(first)
-        reached = {ROOM_ID}
-        pending = [ROOM_ID]
+        reached = {start}
+        pending = [start]
         outdoors = {key for key, space in self.spaces.items() if space.kind == YARD}
         while pending:
             here = pending.pop()
@@ -2173,7 +2172,7 @@ class Apartment:
                 if other not in reached:
                     reached.add(other)
                     pending.append(other)
-        return reached >= set(self.spaces)
+        return reached
 
     def remove_door(self, x: float, y: float, axis: str) -> None:
         """Remove a structural shared-wall door unless it would cut a room off."""

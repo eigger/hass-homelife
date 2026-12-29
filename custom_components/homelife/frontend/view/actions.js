@@ -1,4 +1,4 @@
-import { OPEN_WALL, connections, isYard, joinedRooms, ownDoors } from "../scene/shared.js";
+import { roomMoveStart } from "../scene/shared.js";
 import { isWallMounted } from "../scene/wall-mount.js";
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
@@ -55,36 +55,23 @@ export class ViewActionMethods {
     this.onHeadingChange?.();
   }
 
-  movableRoomDoor(roomId) {
-    if (roomId === this.room?.id) return null;
-    if (!this.world) return null;
-    const doors = ownDoors(this.world, roomId);
-    const space = this.world.spaces.find(({ id }) => id === roomId);
-    if (isYard(space) && doors.length) return doors[0];
-    if (doors.length > 1 || joinedRooms(this.world, roomId).size !== 1) return null;
-    // A room joined only by an open wall moves too; where the wall was says which side it is on.
-    return doors[0] ?? connections(this.world, roomId).find((link) => link.via === OPEN_WALL) ?? null;
+  movableRoom(roomId) {
+    const start = this.world && roomMoveStart(this.world, roomId);
+    return Boolean(start) && !start.cutOff.length;
   }
 
   beginRoomMove() {
-    const door = this.movableRoomDoor(this.roomId);
+    if (!this.movableRoom(this.roomId)) return false;
     const space = this.world.spaces.find(({ id }) => id === this.roomId);
-    const anchorId = door?.rooms.find((id) => id !== this.roomId);
-    const anchor = this.world.spaces.find(({ id }) => id === anchorId);
-    if (!door || !space || !anchor) return false;
+    const start = roomMoveStart(this.world, this.roomId);
     this.roomDragInvalid = false;
     this.moveOrigin = space;
-    this.moveAnchor = anchorId;
+    this.moveAnchor = start.anchorId;
     this.mode = "move-space";
     queueMicrotask(() => this.find(".plan-add-room [data-diorama-action=cancel]")?.focus());
     const { side, offset } = this.find(".plan-add-room").elements;
-    if (door.axis === "vertical") {
-      side.value = space.x < anchor.x ? "west" : "east";
-      offset.value = space.y - anchor.y;
-    } else {
-      side.value = space.y < anchor.y ? "north" : "south";
-      offset.value = space.x - anchor.x;
-    }
+    side.value = start.side;
+    offset.value = start.offset;
     return true;
   }
 

@@ -136,7 +136,7 @@ export class ViewInputMethods {
           if (["paper", "parcel", "bird", "feather", "work", "stray", "nest"].includes(hit?.type)) pressedEvent = hit;
           if (!this.mode && this.editing && this.editTab === "rooms") {
             const roomId = this.renderer.roomAt(event.clientX, event.clientY);
-            if (this.movableRoomDoor(roomId)) roomMoveCandidate = roomId;
+            if (this.movableRoom(roomId)) roomMoveCandidate = roomId;
           }
           const entityId = !this.editing && !this.viewingMode && this.live ? linkedEntityForHit(hit, this.room, this.world) : null;
           if (entityId) press.start({ hit, entityId });

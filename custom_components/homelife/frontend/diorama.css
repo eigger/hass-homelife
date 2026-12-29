@@ -843,6 +843,7 @@
 }
 .room-preview-status,
 .resize-status,
+.move-room-reason,
 .remove-room-reason,
 .binding-details,
 .binding-status {
@@ -853,6 +854,7 @@
 }
 .room-preview-status:empty,
 .resize-status:empty,
+.move-room-reason:empty,
 .remove-room-reason:empty,
 .binding-details:empty,
 .binding-status:empty {

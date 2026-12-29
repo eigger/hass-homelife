@@ -105,8 +105,59 @@ export function ownDoors(world, roomId) {
     .map((link) => link.door);
 }
 
+// The rooms walked to from one, as if the room `without` were gone. Twin of Apartment._reached:
+// the front door is no way to a room, and the yard is no way through.
+function reachedRooms(world, start, without) {
+  const yard = world.spaces.find(isYard)?.id;
+  const reached = new Set([start]);
+  const pending = [start];
+  const links = connections(world).filter((link) =>
+    link.via !== "entry_door" && link.rooms.length === 2 && !link.rooms.includes(without));
+  while (pending.length) {
+    const here = pending.pop();
+    if (here === yard) continue;
+    for (const { rooms } of links) {
+      if (!rooms.includes(here)) continue;
+      const other = rooms[0] === here ? rooms[1] : rooms[0];
+      if (!reached.has(other)) { reached.add(other); pending.push(other); }
+    }
+  }
+  return reached;
+}
+
+// The indoor rooms that reach the anchor only through this room, so it may not be moved.
+// Twin of cut_off_by_taking_out() in room_move.py.
+export function moveCutOff(world, roomId, anchorId) {
+  const joined = reachedRooms(world, anchorId);
+  const rest = reachedRooms(world, anchorId, roomId);
+  return world.spaces
+    .filter((space) => space.id !== roomId && !isYard(space) && joined.has(space.id) && !rest.has(space.id))
+    .map((space) => space.id);
+}
+
+// Where the form starts when a room is picked up: the wall it hangs on now, else the first other
+// room indoors. null when there is nowhere to hang it. `cutOff` names what taking it out leaves.
+export function roomMoveStart(world, roomId) {
+  const space = world.spaces.find(({ id }) => id === roomId);
+  const others = world.spaces.filter((other) => other.id !== roomId && !isYard(other));
+  if (!space || !others.length) return null;
+  const rank = { structural: 0, open: 1 };
+  const linked = connections(world, roomId)
+    .slice()
+    .sort((a, b) => (rank[a.via] ?? 2) - (rank[b.via] ?? 2))
+    .flatMap((link) => link.rooms)
+    .map((id) => others.find((other) => other.id === id))
+    .find(Boolean);
+  const anchor = linked ?? others[0];
+  const side = space.x + space.width <= anchor.x ? "west"
+    : space.x >= anchor.x + anchor.width ? "east"
+    : space.y < anchor.y ? "north" : "south";
+  const offset = side === "east" || side === "west" ? space.y - anchor.y : space.x - anchor.x;
+  return { anchorId: anchor.id, side, offset, cutOff: moveCutOff(world, roomId, anchor.id) };
+}
+
 // The rooms this one hangs on: by the plan's own doors or an open wall. Twin of
-// Apartment._joined_rooms; a room that hangs on one other may be moved.
+// Apartment._joined_rooms; a room that hangs on more than one is not removed.
 export function joinedRooms(world, roomId) {
   const yard = world.spaces.find(isYard)?.id;
   return new Set(connections(world, roomId)

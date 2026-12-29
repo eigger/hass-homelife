@@ -1085,17 +1085,14 @@ def websocket_set_door_finish(hass, connection, msg) -> None:
         vol.Required("expected_y"): strict_int,
         vol.Required("target_x"): strict_int,
         vol.Required("target_y"): strict_int,
+        vol.Optional("dry_run"): bool,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_move_space(hass, connection, msg) -> None:
-    """Reattach an end room through a new shared doorway."""
-    _edit_layout(
-        hass,
-        connection,
-        msg,
-        "async_move_space",
+    """Reattach a room through a new shared doorway, or only say what that does."""
+    args = (
         msg["room_id"],
         msg["anchor"],
         msg["side"],
@@ -1103,6 +1100,10 @@ def websocket_move_space(hass, connection, msg) -> None:
         (msg["expected_x"], msg["expected_y"]),
         (msg["target_x"], msg["target_y"]),
     )
+    if msg.get("dry_run"):
+        connection.send_result(msg["id"], _runtime(hass).preview_move_space(*args))
+        return
+    _edit_layout(hass, connection, msg, "async_move_space", *args)
 
 
 @websocket_api.websocket_command(
