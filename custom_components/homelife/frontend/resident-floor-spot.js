@@ -1,8 +1,8 @@
 // Where a body that settles on the bare floor goes (no seat or bed): sitting on a heated floor, a
 // pet basking, someone asleep without a bed. A walking body only needs its own radius; a settled
 // one reaches further, so the whole of it has to be clear of walls, doorways, furniture and others.
-import { RESIDENT_GAP, residentRadius, residentRoute, roomDoors, walkableFrom } from "./resident-routing.js";
-import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, wallCellOf } from "./scene/shared.js";
+import { RESIDENT_GAP, residentRadius, residentRoute, walkableFrom } from "./resident-routing.js";
+import { WALL_T, furnitureIncludingPlacedLamp, connections, furnitureRect, isFloorCovering } from "./scene/shared.js";
 
 const STEP = 0.15;
 const DOORWAY = 0.22;
@@ -23,16 +23,9 @@ export function footprint(shape, x, y, yaw) {
   }));
 }
 
+// The front door has no room on its other side and is not kept clear here.
 function doorways(world, space) {
-  const points = roomDoors(world, world.spaces ?? []).filter((door) => door.rooms?.includes(space.id));
-  // The front door has no room on its other side.
-  for (const opening of world.openings ?? []) {
-    if (opening.kind !== "door" || opening.room_id !== space.id) continue;
-    const cell = wallCellOf(space, opening.side, opening.offset);
-    const horizontal = cell.axis === "horizontal";
-    points.push({ x: horizontal ? cell.along + 0.5 : cell.fixed, y: horizontal ? cell.fixed : cell.along + 0.5 });
-  }
-  return points;
+  return connections(world, space.id).filter((link) => link.to !== "outside" || link.via === "door");
 }
 
 export function insideWalls(space, discs) {

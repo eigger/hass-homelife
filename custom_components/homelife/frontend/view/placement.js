@@ -1,6 +1,6 @@
 import { isWallMounted, wallPlacement } from "../scene/wall-mount.js";
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
-import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard, sharesDoorway } from "../scene/shared.js";
+import { FURNITURE_WALL_CLEARANCE, wallCellOf, connections, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard, sharesDoorway } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
 
 /** `LIMIT` of layout_history.py. */
@@ -30,28 +30,21 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
   const preservesConnections = (cell) => {
     if (kind !== "door" || !ignoreTarget) return true;
     const neighbours = new Map(world.spaces.map((space) => [space.id, new Set()]));
-    const connect = (rooms) => {
-      if (!rooms || rooms.length !== 2) return;
+    // The home as it would be with this door on the cell instead.
+    const moved = {
+      spaces: world.spaces,
+      doors: (world.doors ?? []).filter((door) => doorKeyOf(door) !== ignoreTarget.doorKey),
+      openings: [
+        ...(world.openings ?? []).filter((opening) => opening.id !== ignoreTarget.openingId),
+        { kind: "door", room_id: cell.roomId, side: cell.side, offset: cell.offset },
+      ],
+    };
+    for (const { rooms, via } of connections(moved)) {
+      // The front door is no way to a room as far as the plan is checked.
+      if (via === "entry_door" || rooms.length !== 2) continue;
       neighbours.get(rooms[0])?.add(rooms[1]);
       neighbours.get(rooms[1])?.add(rooms[0]);
-    };
-    const roomsAt = (target) => world.spaces.filter((space) => {
-      if (target.axis === "horizontal") {
-        return (space.y === target.fixed || space.y + space.height === target.fixed)
-          && target.along >= space.x && target.along < space.x + space.width;
-      }
-      return (space.x === target.fixed || space.x + space.width === target.fixed)
-        && target.along >= space.y && target.along < space.y + space.height;
-    }).map((space) => space.id);
-    for (const door of world.doors ?? []) {
-      if (doorKeyOf(door) !== ignoreTarget.doorKey) connect(door.rooms);
     }
-    for (const opening of world.openings ?? []) {
-      if (opening.kind !== "door" || opening.id === ignoreTarget.openingId) continue;
-      const space = world.spaces.find((entry) => entry.id === opening.room_id);
-      if (space) connect(roomsAt(wallCellOf(space, opening.side, opening.offset)));
-    }
-    connect(roomsAt(cell));
     const reached = new Set(["home"]);
     const pending = ["home"];
     const outdoors = world.spaces.find(isYard)?.id;
@@ -75,7 +68,7 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
         if (seen.has(key)) continue;
         seen.add(key);
         const fits = cellTakes(world.spaces, kind, cell);
-        if (!fits || isOccupied(cell) || !preservesConnections(cell)) continue;
+        if (!fits || isOccupied(cell) || !preservesConnections({ roomId: sp.id, side, offset })) continue;
         slots.push({ room_id: sp.id, side, offset });
       }
     }

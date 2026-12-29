@@ -2,12 +2,18 @@
 
 from math import dist
 
+from .connections import connections
+
 
 def door_points(home, space):
-    doors = [(d.x - space.x, d.y - space.y) for d in home.doors if space.id in d.rooms]
+    """What in a room is kept clear for passing: its doorways and patio doors."""
+    doors = [
+        (link.x - space.x, link.y - space.y) for link in connections(home, space.id)
+    ]
     w, h = space.width, space.height
     for op in home.openings.values():
-        if op.room_id != space.id or op.kind == "window":
+        # A patio door is no connection, but nothing is put in front of it.
+        if op.room_id != space.id or op.kind != "patio_door":
             continue
         along = op.offset + 0.5
         doors.append(

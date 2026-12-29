@@ -1,6 +1,6 @@
 // Pure rules behind the dashboard card's room climate display: options, which reading a room
 // shows, how comfortable it is and where its rug lies. Temperatures are °C inside.
-import { furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, isYard, wallCellOf, withEventProps } from "./scene/shared.js";
+import { connections, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, isYard, wallCellOf, withEventProps } from "./scene/shared.js";
 import { isWallMounted } from "./scene/wall-mount.js";
 
 export const CLIMATE_MODES = ["auto", "temperature", "humidity", "co2", "off"];
@@ -292,10 +292,10 @@ export function placeRug(room, space) {
     (covering ? soft : solid).push({ left: rect.x - rect.halfWidth, right: rect.x + rect.halfWidth,
       top: rect.y - rect.halfDepth - shade, bottom: rect.y + rect.halfDepth });
   }
-  const doors = (world.doors ?? []).filter((door) => door.rooms?.includes(space.id))
-    .map((door) => ({ x: door.x, y: door.y, axis: door.axis }));
+  const doors = connections(world, space.id);
+  // A patio door is no connection, but the rug stays clear of it too.
   for (const opening of world.openings ?? []) {
-    if (opening.room_id !== space.id || !["door", "entry_door", "patio_door"].includes(opening.kind)) continue;
+    if (opening.room_id !== space.id || opening.kind !== "patio_door") continue;
     const cell = wallCellOf(space, opening.side, opening.offset);
     const horizontal = cell.axis === "horizontal";
     doors.push({ x: horizontal ? cell.along + 0.5 : cell.fixed, y: horizontal ? cell.fixed : cell.along + 0.5, axis: cell.axis });
