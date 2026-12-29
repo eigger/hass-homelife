@@ -11,6 +11,7 @@ from uuid import uuid4
 from homeassistant.exceptions import HomeAssistantError
 
 from . import creativity, feelings, memory_rules, outings, safety, shade, sleep_dreams
+from .connections import connections
 from .const import (
     DOMAIN,
     MAX_RESIDENTS,
@@ -1123,8 +1124,8 @@ class Apartment:
             raise HomeAssistantError("room_moved")
         if anchor.kind == YARD:
             raise HomeAssistantError("invalid_space")
-        connections = [door for door in self.doors if room_id in door.rooms]
-        own = self._indoor_connections(space, connections)
+        attached = [door for door in self.doors if room_id in door.rooms]
+        own = self._own_doors(space)
         if len(own) != 1 and not (space.kind == YARD and own):
             raise HomeAssistantError("room_connects_spaces")
         placed, door = self._placement(space, anchor, side, offset)
@@ -1136,7 +1137,7 @@ class Apartment:
         door.moved_from(own[0])
         next_doors = list(self.doors)
         next_doors[next_doors.index(own[0])] = door
-        next_doors = [d for d in next_doors if d is door or d not in connections]
+        next_doors = [d for d in next_doors if d is door or d not in attached]
         self._validate_space_change({**self.spaces, room_id: placed}, next_doors)
         self.spaces[room_id] = placed
         self.doors = next_doors
@@ -1238,10 +1239,9 @@ class Apartment:
         """Remove a room at the end of a branch and its fixtures."""
         if room_id not in self.spaces or room_id == ROOM_ID:
             raise HomeAssistantError("invalid_space")
-        connections = [door for door in self.doors if room_id in door.rooms]
         space = self.spaces[room_id]
         # The yard may always go: nothing is reached through it.
-        if space.kind != YARD and len(self._indoor_connections(space, connections)) > 1:
+        if space.kind != YARD and len(self._own_doors(space)) > 1:
             raise HomeAssistantError("room_connects_spaces")
         remaining_spaces = {
             key: value for key, value in self.spaces.items() if key != room_id
@@ -1272,12 +1272,16 @@ class Apartment:
                 member.room_id = ROOM_ID
             self._forget_refuge(member, room_id)
 
-    def _indoor_connections(self, space: Space, doors: list[Door]) -> list[Door]:
-        """This room's doors to other rooms; a door to the yard holds nothing up."""
-        yard = self.yard
-        if yard is None or yard.id == space.id:
-            return doors
-        return [door for door in doors if yard.id not in door.rooms]
+    def _own_doors(self, space: Space) -> list[Door]:
+        """The plan's own doors of this room; a door to the yard holds nothing up.
+
+        Only these move or go with the room, so door openings are not counted.
+        """
+        return [
+            link.door
+            for link in connections(self, space.id)
+            if link.door is not None and (space.kind == YARD or link.to != "yard")
+        ]
 
     def _yard_door(self, yard: Space, anchor: Space, centered: Door) -> Door:
         """A doorway on the shared wall, clear of what stands on it.
@@ -1824,22 +1828,12 @@ class Apartment:
     ) -> bool:
         """Whether every room can be reached from the home through these doors."""
         neighbours: dict[str, set[str]] = {room_id: set() for room_id in self.spaces}
-        for door in doors:
-            first, second = door.rooms
+        for link in connections(self, doors=doors, openings=openings):
+            # The front door is no way to a room as far as the plan is checked.
+            if link.via == "entry_door" or len(link.rooms) != 2:
+                continue
+            first, second = link.rooms
             if first in neighbours and second in neighbours:
-                neighbours[first].add(second)
-                neighbours[second].add(first)
-        for opening in self.openings.values() if openings is None else openings:
-            if opening.kind != "door":
-                continue
-            space = self.spaces.get(opening.room_id)
-            if space is None:
-                continue
-            rooms = self._shared_rooms_for_cell(
-                *self._wall_cell(space, opening.side, opening.offset)
-            )
-            if rooms is not None:
-                first, second = rooms
                 neighbours[first].add(second)
                 neighbours[second].add(first)
         reached = {ROOM_ID}

@@ -43,11 +43,44 @@ export function withEventProps(room) {
 // The yard is a space with no walls and no ceiling (see yard.py).
 export const isYard = (space) => space?.kind === "yard";
 
-// A room's own doors. A door to the yard holds nothing up, so it does not count.
+// Every doorway of the home, or those of one room: the plan's own doors and the door openings
+// placed on a wall, so both rooms see them. A patio door is not walked through and is not one.
+// Twin of connections() in connections.py; tests/connection_cases.json holds both to one list.
+//   via: "structural" (the plan's own, also in `door`), "door" or "entry_door"
+//   to: "room", "yard" (one side is the yard) or "outside" (no other side, `rooms` has one)
+export function connections(world, roomId) {
+  const spaces = world.spaces ?? [];
+  const yard = spaces.find(isYard)?.id;
+  const to = (rooms) => (rooms.length < 2 ? "outside" : rooms.includes(yard) ? "yard" : "room");
+  const found = (world.doors ?? []).map((door) => ({
+    x: door.x, y: door.y, axis: door.axis, rooms: door.rooms ?? [], via: "structural", to: to(door.rooms ?? []), door,
+  }));
+  for (const opening of world.openings ?? []) {
+    if (opening.kind !== "door" && opening.kind !== "entry_door") continue;
+    const home = spaces.find(({ id }) => id === opening.room_id);
+    if (!home) continue;
+    const cell = wallCellOf(home, opening.side, opening.offset);
+    const horizontal = cell.axis === "horizontal";
+    const x = horizontal ? cell.along + 0.5 : cell.fixed;
+    const y = horizontal ? cell.fixed : cell.along + 0.5;
+    const other = spaces.find((room) =>
+      room.id !== home.id &&
+      (horizontal
+        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
+        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
+    const rooms = other ? [home.id, other.id] : [home.id];
+    found.push({ x, y, axis: cell.axis, rooms, via: opening.kind, to: to(rooms) });
+  }
+  return roomId === undefined ? found : found.filter((link) => link.rooms.includes(roomId));
+}
+
+// A room's own doors, the ones that move or go with it: the plan's, without door openings. A door
+// to the yard holds nothing up, so it does not count.
 export function ownDoors(world, roomId) {
-  const yard = world.spaces.find(isYard);
-  return world.doors.filter((door) => door.rooms.includes(roomId)
-    && (!yard || yard.id === roomId || !door.rooms.includes(yard.id)));
+  const yardRoom = world.spaces.some((space) => space.id === roomId && isYard(space));
+  return connections(world, roomId)
+    .filter((link) => link.door && (yardRoom || link.to !== "yard"))
+    .map((link) => link.door);
 }
 
 // Whether two spaces meet at a wall cell (two rooms only, without the yard among them).

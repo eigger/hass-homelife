@@ -1,5 +1,5 @@
-import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering } from "./shared.js";
-import { residentRoute, roomDoors } from "../resident-routing.js";
+import { WALL_T, furnitureIncludingPlacedLamp, connections, furnitureRect, isFloorCovering } from "./shared.js";
+import { residentRoute } from "../resident-routing.js";
 
 // The robot vacuum's path planner. Everything here is pure: given the layout (metres, the same
 // coordinates as residentRoute) it builds a deterministic timeline of straight moves and turns in
@@ -72,7 +72,7 @@ export function roomAt(world, point) {
 // others are only driven through. The dock's own room always counts.
 export function cleaningRooms(world, startId, dockRoomId, allowed = null) {
   const rooms = new Set((world.spaces ?? []).map(({ id }) => id));
-  const doors = roomDoors(world, world.spaces ?? []).filter((door) => door.rooms?.length === 2 && door.rooms.every((id) => rooms.has(id)));
+  const doors = connections(world).filter((door) => door.rooms.length === 2 && door.rooms.every((id) => rooms.has(id)));
   const order = [];
   const visit = (id) => {
     order.push(id);
@@ -92,7 +92,7 @@ export function robotLayoutKey(world, dockId, lamp, allowed = null) {
     .map((item) => [item.id, item.kind, item.room_id, item.x, item.y, world.rotations?.[item.id] ?? 0]);
   const sizes = world.furniture_sizes ?? {};
   return JSON.stringify([dockId, allowed, world.spaces.map((room) => [room.id, room.x, room.y, room.width, room.height]),
-    roomDoors(world, world.spaces).map((door) => [door.x, door.y, door.axis, door.rooms]), rows,
+    connections(world).filter((door) => door.rooms.length === 2).map((door) => [door.x, door.y, door.axis, door.rooms]), rows,
     rows.map(([, kind]) => sizes[kind] ?? null)]);
 }
 
@@ -190,7 +190,7 @@ function cornerRoute(world, lamp, here, goal) {
   const nodes = new Map([...contexts].map(([id, ctx]) => [id, ctx.obstacles.flatMap((box) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => (
     { x: box.x + sx * (box.halfWidth + 0.006), y: box.y + sy * (box.halfDepth + 0.006), roomId: id })))).filter((p) => ctx.pointFree(p))]));
   const start = { ...here, roomId: null, links: [] };
-  for (const door of roomDoors(world, world.spaces)) {
+  for (const door of connections(world)) {
     const sides = (door.rooms ?? []).map((id) => contexts.get(id)).filter(Boolean).map((ctx) => ({
       x: Math.min(ctx.bounds.maxX, Math.max(ctx.bounds.minX, door.x)), y: Math.min(ctx.bounds.maxY, Math.max(ctx.bounds.minY, door.y)),
       roomId: ctx.room.id, links: [],
@@ -243,7 +243,7 @@ function enterRoom(tl, ctx, world, lamp) {
   if (ctx.inside(tl)) return true;
   const { room, bounds } = ctx;
   // Aim just inside each of its doors first: the middle may be furnished or cut off from them.
-  const goals = roomDoors(world, world.spaces).filter((door) => door.rooms?.includes(room.id))
+  const goals = connections(world, room.id).filter((door) => door.rooms.length === 2)
     .concat({ x: room.x + room.width / 2, y: room.y + room.height / 2 })
     .map(({ x, y }) => ({
       x: Math.min(bounds.maxX, Math.max(bounds.minX, x)), y: Math.min(bounds.maxY, Math.max(bounds.minY, y)), roomId: room.id,

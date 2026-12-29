@@ -1,4 +1,4 @@
-import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, wallCellOf } from "./scene/shared.js";
+import { WALL_T, furnitureIncludingPlacedLamp, connections, furnitureRect, isFloorCovering } from "./scene/shared.js";
 
 // Plan units, shared with resident_spacing.py. Keep a small gap even when
 // both collision discs touch their nominal footprint.
@@ -40,28 +40,6 @@ function intersects(a, b, box) {
     if (enter >= exit) return false;
   }
   return true;
-}
-
-// Every doorway between two of ``spaces``: the plan's own doors and door openings placed on a wall
-// that another room shares. A front door joins the yard it opens onto.
-export function roomDoors(world, spaces) {
-  const doors = [...(world.doors ?? [])];
-  for (const opening of world.openings ?? []) {
-    if (opening.kind !== "door" && opening.kind !== "entry_door") continue;
-    const home = spaces.find(({ id }) => id === opening.room_id);
-    if (!home) continue;
-    const cell = wallCellOf(home, opening.side, opening.offset);
-    const horizontal = cell.axis === "horizontal";
-    const x = horizontal ? cell.along + 0.5 : cell.fixed;
-    const y = horizontal ? cell.fixed : cell.along + 0.5;
-    const other = spaces.find((room) =>
-      room.id !== home.id &&
-      (horizontal
-        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
-        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
-    if (other) doors.push({ x, y, axis: cell.axis, rooms: [home.id, other.id] });
-  }
-  return doors;
 }
 
 // The last leg, from the floor beside a piece of furniture to the place on it. Someone who stands
@@ -211,8 +189,7 @@ const connect = (graph, point, ignoredId, preferred, strict = false) => {
 // Join the rooms of ``floor`` by their doors, for a walk that begins at ``start``.
 function linkDoors(world, rooms, start, radius) {
   const inset = WALL_T / 2 + radius + 0.02;
-  const doors = roomDoors(world, [...rooms.values()].map(({ room }) => room));
-  for (const door of doors) {
+  for (const door of connections(world)) {
     if (door.rooms?.length !== 2 || radius + 0.02 >= DOOR_HALF_WIDTH) continue;
     const a = rooms.get(door.rooms[0]);
     const b = rooms.get(door.rooms[1]);
