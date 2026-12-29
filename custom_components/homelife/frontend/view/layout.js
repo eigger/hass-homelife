@@ -74,7 +74,6 @@ export const dioramaLayout = `
             <span class="weather-place"></span>
           </div>
         </div>
-        <span class="diorama-hint" data-text="dioramaOrbitHint"></span>
         <span class="diorama-room-badge" hidden></span>
         <div class="diorama-plan-labels" hidden></div>
         <div class="diorama-book-reason" role="status" hidden></div>
@@ -130,7 +129,6 @@ export const dioramaLayout = `
           <div id="journal-panel-book" class="journal-panel" role="tabpanel" aria-labelledby="journal-tab-book" tabindex="0" hidden></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
-        <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
         <span class="throw-preview" hidden aria-hidden="true">⚾</span>
         <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
           <output class="photo-shutter-status" role="status"></output>
@@ -157,11 +155,14 @@ export const dioramaLayout = `
               <label class="orientation-control"><span data-diorama-text="skyHeading"></span><select class="orientation-select"><option value="south" data-diorama-text="headingSouth"></option><option value="north" data-diorama-text="headingNorth"></option><option value="east" data-diorama-text="headingEast"></option><option value="west" data-diorama-text="headingWest"></option></select></label>
             </div>
           </details>
+          <button type="button" class="camera-pad-toggle" data-diorama-action="toggle-camera-pad" data-diorama-label="cameraPad" data-diorama-title="cameraPad" aria-expanded="false">${hudIcon("move")}</button>
         </div>
+        <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
         <p class="diorama-fallback" data-text="dioramaUnavailable" hidden></p>
       </div>
       <div class="diorama-summary-bar" hidden>
         <p class="plan-summary" aria-live="polite"></p>
+        <span class="diorama-hint" data-text="dioramaOrbitHint"></span>
       </div>
     </div>
     <aside class="diorama-sidebar" data-collapsed>

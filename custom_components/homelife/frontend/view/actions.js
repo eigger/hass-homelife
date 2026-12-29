@@ -109,6 +109,31 @@ export class ViewActionMethods {
     this.moveCamera(new Set(this.cameraInputs.values()), seconds);
   }
 
+  // Only the folded pad looks at this; the desktop live view always shows its buttons.
+  setCameraPadOpen(open) {
+    this.find(".camera-direction-pad")?.toggleAttribute("data-open", open);
+    this.find(".camera-pad-toggle")?.setAttribute("aria-expanded", String(open));
+  }
+
+  // How much of the canvas the fixed boxes cover, top and bottom, while the pad is folded. The pad
+  // itself is left out, so opening it never moves the home. Read on size changes, never per frame.
+  measureViewInsets() {
+    // Before the stylesheet applies, as after the panel is put back, the boxes are stacked in the
+    // page and measure nonsense. The observer calls again once the styles give them their sizes.
+    const bar = this.find(".diorama-camera-bar");
+    if (getComputedStyle(bar).position !== "absolute") return;
+    let top = 0;
+    let bottom = 0;
+    if (this.find(".camera-pad-toggle")?.getClientRects().length) {
+      const stage = this.canvas.getBoundingClientRect();
+      bottom = stage.bottom - bar.getBoundingClientRect().top;
+      for (const el of [this.find(".viewing-toggle"), this.find(".diorama-weather")]) {
+        if (el.getClientRects().length) top = Math.max(top, el.getBoundingClientRect().bottom - stage.top);
+      }
+    }
+    this.renderer?.setViewInsets(top, bottom);
+  }
+
   bindCameraPad() {
     const pad = this.find(".camera-direction-pad");
     if (!pad) return;
@@ -172,6 +197,10 @@ export class ViewActionMethods {
     if (action === "remove-shared-photo") { await this.removeSharedPhoto(button.dataset.photoId); return; }
     if (action === "replay-again") { this.memoryPlayer.again(); return; }
     if (action === "close-replay") { this.memoryPlayer.close(); return; }
+    if (action === "toggle-camera-pad") {
+      this.setCameraPadOpen(button.getAttribute("aria-expanded") !== "true");
+      return;
+    }
     // Pointer presses already stepped the camera on pointerdown; keyboard clicks have no detail.
     if (action === "camera-direction") {
       if (event.detail === 0 && this.renderer) {

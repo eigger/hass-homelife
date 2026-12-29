@@ -31,10 +31,6 @@
 .diorama-workspace:not([data-editing]):not([data-fallback]) .diorama-stage {
   height: min(62vw, 76dvh, 780px);
 }
-.diorama-workspace[data-editing] .diorama-hint {
-  border-color: #a4d17a88;
-  color: #e8f8d6;
-}
 .diorama-stage canvas {
   display: block;
   width: 100%;
@@ -51,7 +47,6 @@
   cursor: grabbing;
 }
 .diorama-weather,
-.diorama-hint,
 .diorama-live-status,
 .diorama-camera-bar button {
   border: 1px solid #d8e3ef38;
@@ -94,17 +89,9 @@
 [data-sky="day"] .weather-indicator { background: #ffd269; }
 [data-sky="night"] .weather-indicator { background: #b7c4ff; }
 .diorama-hint {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  padding: 5px 10px;
-  border-radius: 8px;
+  color: var(--muted, #c4c4ae);
   font-size: 12px;
-  color: #d6e1ec;
-  pointer-events: none;
-  transition: opacity 0.4s ease;
 }
-.diorama-hint.is-faded { opacity: 0.4; }
 .diorama-live-status {
   position: absolute;
   left: 12px;
@@ -338,6 +325,8 @@
 
 .diorama-summary-bar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
@@ -829,7 +818,6 @@
   .diorama-workspace:not([data-editing]):not([data-fallback]) .diorama-stage {
     height: min(92vw, 62dvh);
   }
-  .diorama-hint { display: none; }
   .diorama-asset-progress { top: 168px; right: 12px; }
   .diorama-weather { max-width: min(55%, 200px); }
   .diorama-live-status {
@@ -867,8 +855,6 @@
 }
 .auto-camera { right: auto; left: 12px; }
 .auto-camera[aria-pressed="true"] { background: #145d50; border-color: #9ee5cc; }
-.diorama-hint { top: 112px; }
-.diorama-workspace:not([data-editing]) .diorama-hint { top: 164px; }
 .diorama-workspace[data-viewing] .live-residents,
 .diorama-workspace[data-viewing] .diorama-stage > :not(canvas):not(.viewing-toggle):not(.auto-camera):not(.diorama-fallback) {
   display: none;
@@ -1218,6 +1204,8 @@
 .world-reset { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .diorama-stage[data-resident-open] .diorama-weather { visibility: hidden; }
 .diorama-weather { top: 68px; max-width: min(50%, 230px); padding: 5px 9px; font-size: 12px; }
+/* No portraits while editing: the weather takes the top edge and leaves the home more room. */
+.diorama-workspace[data-editing] .diorama-weather { top: 12px; }
 .diorama-weather strong, .diorama-weather .weather-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diorama-camera-bar > button, .camera-settings > summary {
   display: grid;
@@ -1289,6 +1277,18 @@
 @media (pointer: coarse) {
   .camera-direction-pad { grid-template-columns: repeat(3, 44px); }
   .camera-direction-pad button { width: 44px; height: 44px; min-height: 44px; }
+}
+/* While editing and on narrow screens the pad folds into one button at the end of the camera bar. */
+.diorama-camera-bar > .camera-pad-toggle { display: none; }
+.diorama-workspace[data-editing] .diorama-camera-bar > .camera-pad-toggle { display: grid; }
+.diorama-camera-bar > .camera-pad-toggle[aria-expanded="true"] { background: #607852; }
+.diorama-workspace[data-editing] .camera-direction-pad { top: auto; bottom: 74px; }
+.diorama-workspace[data-editing] .camera-direction-pad:not([data-open]) { display: none; }
+@media (max-width: 767px) {
+  .diorama-workspace .diorama-camera-bar > .camera-pad-toggle { display: grid; }
+  .diorama-workspace .camera-direction-pad { top: auto; bottom: 74px; }
+  .diorama-workspace .camera-direction-pad:not([data-open]) { display: none; }
+  .diorama-camera-bar { flex-wrap: wrap; justify-content: flex-end; }
 }
 .frame-rate-control, .quality-control, .orientation-control { justify-content: space-between; }
 @container room-content (max-width: 560px) {

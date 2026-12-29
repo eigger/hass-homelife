@@ -366,6 +366,7 @@ export class DioramaView {
 
     this.resize = new ResizeObserver(() => {
       this.renderer?.resize();
+      this.measureViewInsets();
       this.overlayCache = null;
       this.wake();
     });
@@ -416,6 +417,7 @@ export class DioramaView {
       this.renderer.setTiltShift?.(this.tiltShift);
       this.renderer.setAutoCutaway(this.autoCutaway);
       this.renderer.resize();
+      this.measureViewInsets();
       if (this.fallbackEl) this.fallbackEl.hidden = true;
     } catch {
       this.rendererFailed = true;
@@ -480,6 +482,9 @@ export class DioramaView {
 
   connect() {
     this.resize.observe(this.canvas);
+    // The bar changes size as buttons come and go with the mode.
+    this.resize.observe(this.find(".diorama-camera-bar"));
+    this.resize.observe(this.find(".diorama-weather"));
     this.stageObserver?.observe(this.canvas);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotion.addEventListener("change", this.onMotionChange);
@@ -491,6 +496,7 @@ export class DioramaView {
     clearActivityIcons(this.activityIcons);
     clearSleepDreams(this.sleepDreams);
     this.endDirection?.();
+    this.setCameraPadOpen(false);
     this.cancelScenePreparation();
     this.stopResidentForecast();
     clearTimeout(this.requestNoticeTimer);
@@ -1045,7 +1051,7 @@ export class DioramaView {
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
-      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .resident-requests, .diorama-journal-drawer")]
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .resident-requests, .diorama-journal-drawer")]
         .filter((el) => !el.hidden && el.getClientRects().length)
         .map((el) => {
           const rect = el.getBoundingClientRect();
