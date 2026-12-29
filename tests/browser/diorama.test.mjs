@@ -6223,7 +6223,7 @@ test("AST-01 asset loader handles progress pill, 404 fallback, cache deduplicati
 
     // 3 cycles of panel disconnect/reconnect must reuse cache and avoid texture accumulation.
     const reconnectCounts = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 8; i++) {
       const count = await page.evaluate(async () => {
         const panel = document.querySelector("homelife-panel");
         const parent = panel.parentNode;
@@ -6239,14 +6239,23 @@ test("AST-01 asset loader handles progress pill, 404 fallback, cache deduplicati
         r.kit.matWallCap.map = tex;
         r.kit.matWallCap.needsUpdate = true;
         r.render(performance.now(), 0.016, false);
-        return {
-          textures: r.renderer.info.memory.textures,
-          progress: r.getAssetProgress(),
+        const snap = () => {
+          let meshes = 0;
+          r.scene.traverse((o) => { if (o.isMesh) meshes++; });
+          return { textures: r.renderer.info.memory.textures, progress: r.getAssetProgress(), meshes, calls: r.renderer.info.render.calls,
+            insets: r.viewInsets ?? null, radius: r.radius, canvas: [r.canvas.clientWidth, r.canvas.clientHeight],
+            built: r.interactiveFloors.length, same: r === panel.diorama.renderer, lost: r.renderer.getContext().isContextLost() };
         };
+        const early = snap();
+        for (let k = 0; k < 20; k++) { panel.diorama.wake(); await new Promise(requestAnimationFrame); }
+        await new Promise((done) => setTimeout(done, 1500));
+        r.render(performance.now(), 0.016, false);
+        return { textures: early.textures, progress: early.progress, early, late: snap() };
       });
       reconnectCounts.push(count);
     }
 
+    for (const row of reconnectCounts) console.log("DIAG", JSON.stringify({ early: row.early, late: row.late }));
     assert.equal(routeHits.probe, 1, "reconnect must reuse cached valid texture without refetching");
     assert.equal(routeHits.missing, 1, "reconnect must reuse memoized 404 without refetching");
     for (const row of reconnectCounts) {
