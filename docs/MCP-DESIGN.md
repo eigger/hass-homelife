@@ -63,7 +63,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 | MCP-02 | `get_world(query?, room_id?)` | 방·주민·가구의 ID, 표시명, 종류와 위치 요약 |
 | MCP-02 | `get_resident(resident_id)` | 배정 방, 현재 방, 활동, 가구 없는 여가의 종류(`idle_step`), 목표물, 욕구와 반응, 피난 정보(`shelter`: 떠나온 방, 이유, 시작 시각. 가족과 연결된 주민은 시각을 비운다) |
 | MCP-02 | `get_events(room_id?, kind?)` | 진행 사건의 단계·대상·만료 시각과 기록된 재발 제한 |
-| MCP-02 | `get_memories(resident_id?, since?)` | 보존된 일지와 기억의 종류·시각·관련 ID, 실제 조회 범위 |
+| MCP-02 | `get_memories(resident_id?, since?, source?)` | 보존된 일지·기억·마당 방문의 종류·시각·관련 ID, 실제 조회 범위 |
 | MCP-02 | `get_relationships(resident_id)` | 상대 ID, 기록된 관계와 최근 교류 요약 |
 | MCP-02 | `get_bindings(room_id?)` | 오브제 ID, 연결 도메인, 가용성·오래된 값 여부. 원본 엔티티 ID와 속성은 제외 |
 | MCP-03 | `explain_behavior(resident_id, decision_id?)` | 마지막 또는 지정한 결정의 선택·거절 근거, 평가 순서와 기록 공백 |
@@ -74,13 +74,17 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 | MCP-05 | `set_needs(clone_id, resident_id, needs)` | `energy`, `hunger`, `fun`, `comfort` 중 하나 이상을 정수 0~100으로 변경하고 해당 주민의 전체 욕구 반환 |
 | MCP-05 | `trigger_event(clone_id, room_id, kind)` | `rainbow` 또는 `parcel`을 해당 방에 추가하고 진행 사건 반환 |
 | MCP-06 | `simulate(clone_id, resident_id, seed, weather, start_hour?, steps?, mode?, temperature?)` | 가상 시작·종료 시각, 스텝 수와 간격, 행동별 횟수와 마지막 욕구 |
-| MCP-07 | `get_daily_summary(resident_id?)` | 현재 활동별 주민 수와 최근 24시간의 일지·기억별 종류 집계, 기록 범위 |
+| MCP-07 | `get_daily_summary(resident_id?)` | 현재 활동별 주민 수와 최근 24시간의 일지·기억·마당 방문 집계, 기록 범위 |
 | MCP-07 | `preview_greeting(revision, resident_id)` | 인사 대상과 승인 대기 상태, 만료 시각 |
 | MCP-07 | `preview_ball_throw(revision, room_id, x, y)` | 방 안의 정수 백분율 좌표(0~100), 선택한 반려동물과 공 ID, 승인 대기 상태, 만료 시각 |
 
 ### 생활 연동
 
-`get_daily_summary`는 관찰 시각 기준 24시간 동안 보존된 행을 출처별로 집계한다. 반복 기억은 마지막 시각을 쓰며 같은 사건이 두 출처에 있을 수 있다. `start`와 `end`는 실제 기록의 양 끝이다. 둘 중 한 출처라도 시작 시점까지 기록이 없으면 `truncated=true`다. 비어 있는 집계로 활동이 없었다고 판단하지 않는다.
+`get_daily_summary`는 관찰 시각 기준 24시간 동안 보존된 행을 출처별로 집계한다. 반복 기억은 마지막 시각을 쓰며 같은 사건이 두 출처에 있을 수 있다. `start`와 `end`는 실제 기록의 양 끝이다. 집계하는 출처 중 하나라도 시작 시점까지 기록이 없으면 `truncated=true`다. 비어 있는 집계로 활동이 없었다고 판단하지 않는다.
+
+- `get_world(room_id=마당 ID)`와 `get_occupancy`는 마당 가구와 임시 소품도 포함한다. 실내 계획이 사용하는 가구 목록은 그대로다.
+- `get_memories`의 `source`는 `journal`, `memory`, `yard` 중 하나이며 생략 시 모두 포함한다. 최근 256건의 `yard_visit`은 시작 시각(`at`), 주민 한 명과 마당 ID, 처음 나타난 순서의 중복 없는 `activities`를 제공한다. 읽기와 재시작으로 방문을 추가하지 않는다.
+- `get_daily_summary`의 `yard_visits`는 최근 24시간 안에 시작한 주민별 방문 건수다. `yard_activities`는 해당 활동이 있었던 방문 수다. 한 번 나가서 청소하고 쉬면 방문은 1건, 두 활동은 각각 1건이다. 함께 눈싸움을 하면 두 주민의 방문이 각각 기록된다. 도입 전 방문은 확인할 수 없다.
 
 진단과 별도 가상 상호작용 옵션을 모두 켜면 미리보기 두 개를 추가한다. 집마다 5초에 한 번 요청할 수 있다. 성공하면 이전 요청을 교체하고 `pending_approval`과 UTC `expires_at`을 반환한다. 미리보기는 공을 점유하거나 월드를 진행하지 않는다. 승인 키와 요청자 ID는 MCP 응답과 저장본에서 제외한다.
 

@@ -53,6 +53,7 @@ const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exerc
 // Motions this bare person cannot show: they need a partner, a seat, a station, a book or the scene.
 const ELSEWHERE = {
   "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke", "pet_brush", "pet_clip_leash"],
+  "weather gear, throws and dodges (yard-weather.test.mjs)": ["rain_walk", "snow_throw", "snow_dodge"],
   "a leash in the hand (pet-care.test.mjs)": ["pet_show_leash"],
   "a board and its box (play-motion.test.mjs)": ["shared_pack"],
   "a seat (seat-motion.js, below)": ["sit"],

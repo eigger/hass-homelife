@@ -213,6 +213,7 @@ class ResidentsMixin:
         self._sync_family()
         self._settle_snow(resident_id)
         self._yard_visits.pop(resident_id, None)
+        self._yard_idle_starts.pop(resident_id, None)
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

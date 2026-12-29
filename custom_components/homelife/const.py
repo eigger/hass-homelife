@@ -7,6 +7,7 @@ TITLE = "HomeLife"
 MOVEMENT_SECONDS = 55
 # The name of the yard task of building the snowman (snowman.py).
 SNOW_TASK = "snowman"
+SNOW_SECONDS = 1800  # Continuous snowfall before snow play.
 # How dry a potted plant's soil may get, in percent (HA-07).
 SOIL_THRESHOLD_RANGE = (1, 95)
 SIGNAL_ROOM = f"{DOMAIN}_room"

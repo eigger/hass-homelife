@@ -113,7 +113,7 @@ _TOOLS = (
     ),
     (
         "get_daily_summary",
-        "Summarize current activities and retained journal and memory counts over the preceding 24 hours, optionally for one resident ID. Incomplete records do not imply inactivity.",
+        "Summarize current activities and retained journal, memory and yard visit counts by activity over the preceding 24 hours, optionally for one resident ID. Incomplete records do not imply inactivity.",
         {**_REVISION, vol.Optional("resident_id"): _TEXT},
     ),
     (
@@ -148,8 +148,13 @@ _TOOLS = (
     ),
     (
         "get_memories",
-        "List retained journal and memory entries by optional resident ID and inclusive ISO 8601 since with timezone. Coverage is limited to retained records.",
-        {**_PAGE, vol.Optional("resident_id"): _TEXT, vol.Optional("since"): _TEXT},
+        "List retained journal, memory and yard visit entries (source yard includes activities per visit) by optional resident ID and inclusive ISO 8601 since with timezone. Coverage is limited to retained records.",
+        {
+            **_PAGE,
+            vol.Optional("resident_id"): _TEXT,
+            vol.Optional("since"): _TEXT,
+            vol.Optional("source"): vol.In(("journal", "memory", "yard")),
+        },
     ),
     (
         "get_relationships",

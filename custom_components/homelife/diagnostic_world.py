@@ -26,6 +26,16 @@ def _utc(at: float) -> str:
 
 
 def _history(room):
+    for index, visit in enumerate(room.yard_history):
+        yield {
+            "id": f"yard:{index:03d}",
+            "source": "yard",
+            "kind": "yard_visit",
+            "at": _utc(visit["at"]),
+            "resident_ids": [visit["resident_id"]],
+            "room_id": visit["room_id"],
+            "activities": visit["activities"],
+        }
     for source, rows in (("journal", room.journal), ("memory", room.memories)):
         for index, row in enumerate(rows):
             at = row.get("last_at", row.get("at"))
@@ -186,7 +196,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             # Laid out for an event (event_props.py); not part of the saved layout.
             **({"temporary": True} if f.id in home.props else {}),
         }
-        for f in home.floor_items()
+        for f in (*home.furniture.values(), *home.props.values())
     )
     window_rooms = {
         op.room_id
@@ -229,6 +239,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "current_room_id": plan["current_room_id"],
             "activity": stored(plan["activity"]),
             "idle_step": plan.get("idle_step"),
+            **({"yard_step": plan["yard_step"]} if plan.get("yard_step") else {}),
             "furniture_id": plan.get("furniture_id"),
             "opening_id": plan.get("opening_id"),
             "event_id": plan.get("event_id"),
@@ -451,6 +462,7 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
             _utc(round(datetime.fromisoformat(sample.observed_at).timestamp(), 1)),
         )
         recent = [r for r in history if since <= r["at"] <= end]
+        visits = [r for r in recent if r["source"] == "yard"]
         return {
             "since": since,
             "activities": dict(
@@ -459,6 +471,10 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
                     for r in views["get_resident"].values()
                     if not who or who == r["resident_id"]
                 )
+            ),
+            "yard_visits": len(visits),
+            "yard_activities": dict(
+                Counter(a for v in visits for a in v["activities"])
             ),
             "retained": {
                 source: dict(
@@ -470,7 +486,8 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
             "end": recent[-1]["at"] if recent else None,
             "truncated": any(
                 not any(r["source"] == source and r["at"] <= since for r in history)
-                for source in ("journal", "memory")
+                for source in ("journal", "memory", "yard")
+                if source != "yard" or any(row["source"] == "yard" for row in history)
             ),
         }
     if name in ("get_occupancy", "validate_world"):
@@ -511,6 +528,8 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
         return _page(rows, sample.revision, name, args)
     if who:
         rows = [r for r in rows if who in r["resident_ids"]]
+    if source := args.get("source"):
+        rows = [r for r in rows if r["source"] == source]
     first = rows[0]["at"] if rows else None
     since = args.get("since")
     if since:

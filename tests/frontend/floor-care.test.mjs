@@ -23,11 +23,11 @@ function context() {
   return ctx;
 }
 
-function cleaner(tool, kind = "person_casual") {
+function cleaner(tool, kind = "person_casual", in_yard = false) {
   const ctx = context();
   const { group } = ctx._buildCharacterGroup(kind, "#6c92b8", 0, 0, false);
   ctx.residentRoot.add(group);
-  addChoreProp(group, { activity: "sweep", id: "a", tool }, ctx);
+  addChoreProp(group, { activity: "sweep", id: "a", tool, in_yard }, ctx);
   const rig = group.userData.rig;
   const show = (time, options = {}) => {
     applyCharacterMotion(rig, { activity: "sweep", motion: time !== null, time: time ?? 0, ...options });
@@ -35,6 +35,31 @@ function cleaner(tool, kind = "person_casual") {
   };
   return { group, rig, show };
 }
+
+test("yard brushing sweeps leaves away, holds still with reduced motion and hides while walking", () => {
+  for (const kind of ["person_casual", "mori", "robot"]) {
+    const { rig, show } = cleaner("brush", kind, true);
+    assert.ok(rig.prop.getObjectByName("broom-straw"));
+    const leaves = rig.yardLeaves;
+    assert.ok(leaves, kind);
+    show(0);
+    assert.equal(leaves.visible, true);
+    const before = leaves.children.map(leaf => leaf.scale.x);
+    show(3);
+    assert.ok(leaves.children.some((leaf, i) => leaf.scale.x < before[i]), kind);
+    show(null);
+    const still = leaves.children.map(leaf => leaf.position.toArray());
+    applyCharacterMotion(rig, { activity: "sweep", motion: false, time: 20 });
+    assert.deepEqual(leaves.children.map(leaf => leaf.position.toArray()), still);
+    show(1, { walking: true });
+    assert.equal(leaves.visible, false);
+    show(1, { activity: "rest" });
+    assert.equal(leaves.visible, false);
+  }
+  assert.equal(cleaner("brush").rig.yardLeaves, undefined);
+  assert.equal(cleaner("brush").rig.prop.getObjectByName("broom-straw"), undefined);
+  assert.equal(cleaner("vacuum", "person_casual", true).rig.yardLeaves, undefined);
+});
 
 // The lowest point of the floor head, whatever the kind of body.
 function headBottom(rig, group) {

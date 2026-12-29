@@ -48,17 +48,56 @@ export function brushHead(put) {
   put(box(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0);
   for (let i = -3; i <= 3; i++) put(box(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.017, 0);
 }
+// Fan-shaped bundles of straw tied below the neck. The grip and floor contact
+// are the same as on the indoor brush, including on Mori's one-piece tool.
+export function broomHead(put) {
+  for (let i = -3; i <= 3; i++) {
+    const straw = cylinder(0.006, 0.013, 0.062, 7);
+    straw.translate(0, 0.031, 0);
+    const positions = straw.getAttribute("position");
+    for (let j = 0; j < positions.count; j++) {
+      positions.setX(j, positions.getX(j) + i * (0.022 - positions.getY(j) * 0.25));
+    }
+    straw.computeVertexNormals();
+    put(straw, i % 2 ? "#f0bd60" : "#de993c", 0, 0, 0).name = "broom-straw";
+  }
+  put(box(0.068, 0.014, 0.029), "#a33d2d", 0, 0.05, 0);
+}
 export function brushHandle(put) {
   put(cylinder(0.009, 0.009, 0.25, 8), "#99572b", 0, 0.125, 0);
 }
 
+// Fallen leaves by the brush, swept away one after another on each cleaning cycle.
+export function addYardLeaves(head) {
+  const leaves = new THREE.Group();
+  const geometry = new THREE.SphereGeometry(0.018, 8, 6);
+  for (const color of ["#c8873f", "#d8ad58", "#a96536"]) {
+    const leaf = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+    leaves.add(leaf);
+  }
+  head.add(leaves);
+  return leaves;
+}
+
+export function animateYardLeaves(leaves, time, motion, active) {
+  leaves.visible = active;
+  if (!active) return;
+  const progress = motion ? ((time % 4.8) + 4.8) % 4.8 / 4.8 : 0.25;
+  leaves.children.forEach((leaf, i) => {
+    const swept = Math.max(0, Math.min(1, (progress - i * 0.19) / 0.42));
+    leaf.position.set(-0.065 + i * 0.055 + swept * 0.045, 0.004, 0.042 + i % 2 * 0.018);
+    leaf.scale.set(1 - swept, 0.14 * (1 - swept), 0.55 * (1 - swept));
+    leaf.rotation.y = i * 0.8 + swept;
+  });
+}
+
 // The whole tool in one piece, the handle leaning back from the head. Used by the stand (upright)
 // and by Mori and the robot, whose hands do not move it (characters.js).
-export function buildTool(tool, lean = 0) {
+export function buildTool(tool, lean = 0, inYard = false) {
   const group = new THREE.Group(), head = new THREE.Group(), handle = new THREE.Group();
   group.name = tool;
   const vacuum = tool === "vacuum";
-  (vacuum ? vacuumHead : brushHead)(putter(head));
+  (vacuum ? vacuumHead : inYard ? broomHead : brushHead)(putter(head));
   (vacuum ? vacuumHandle : brushHandle)(putter(handle));
   handle.position.fromArray(vacuum ? VACUUM_NECK : BRUSH_NECK);
   handle.rotation.x = -lean;

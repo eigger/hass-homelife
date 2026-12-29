@@ -5,7 +5,7 @@ lights. The indoor planner never sees it: who is out there is left out of the pl
 the way somebody away is, and only shown here. ``Apartment.indoor_spaces`` and
 ``indoor_furniture`` are what keep the rest of the house from using it.
 
-Visits live in memory only. After a restart everybody is indoors, and nobody goes
+Only the visit history persists. After a restart everybody is indoors, and nobody goes
 out before the weather has been fair for ``SETTLE_SECONDS`` again. Only a plan tick
 changes anything; reads show what the last tick decided.
 """
@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import creativity, feelings, outings
-from .const import MOVEMENT_SECONDS, PET_KINDS
+from .const import MOVEMENT_SECONDS, PET_KINDS, SNOW_SECONDS
 from .room_perception import normalize_sun
 from .yard_life import YardLifeMixin
 
@@ -57,7 +57,7 @@ DAY_HOURS = range(9, 18)
 MIN_ELEVATION = 5.0
 # Anything else, a condition that cannot be read included, keeps everybody in.
 FAIR_WEATHER = frozenset({"sunny", "partlycloudy", "cloudy", "windy", "windy-variant"})
-MIN_CELSIUS = 5.0
+MIN_CELSIUS = -5.0
 MAX_CELSIUS = 30.0
 # Fair this long before anybody goes out, so a passing shower does not send them back
 # and forth.
@@ -67,8 +67,10 @@ VISIT_SLOTS = 4
 REST_SECONDS = 1800
 # One start in this many ticks, at a tick of the resident's own.
 START_EVERY = 6
-# Of the starts that would only sit or stand about, one in this many sweeps first.
+# Count actual idle arrivals, independently of how long a resident was busy.
 SWEEP_ONE_IN = 4
+MAX_YARD_HISTORY = 256
+WEATHER_SLOTS = 4
 MIN_ENERGY = 40
 MIN_HUNGER = 40
 
@@ -92,45 +94,157 @@ class YardMixin(YardLifeMixin):
 
     def _reset_yard(self) -> None:
         self._yard_visits: dict[str, dict[str, Any]] = {}
+        self._yard_idle_starts: dict[str, int] = {}
         self._yard_rest: dict[str, float] = {}
         self._yard_fair_since: float | None = None
         self._yard_slot: int | None = None
+        self._wet_since: tuple[str | None, float] = (None, 0)
         self._reset_yard_life()
 
-    def _yard_weather_fair(self) -> bool:
+    def _yard_weather(self) -> tuple[str | None, float | None, float]:
+        """The sky, the temperature in °C and since when the sky has been so."""
         source = self._weather_source()
         state = self.hass.states.get(source) if source else None
-        if state is None:
-            # A home with no weather at all may still use its yard by day. One
-            # that has a weather entity which cannot be read may not.
+        if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+            return None, None, 0.0
+        value = state.attributes.get("temperature")
+        if type(value) not in (int, float):
+            value = None
+        else:
+            unit = state.attributes.get("temperature_unit")
+            if unit in TemperatureConverter.VALID_UNITS:
+                value = TemperatureConverter.convert(value, unit, "°C")
+        return state.state, value, state.last_changed.timestamp()
+
+    def _yard_weather_fair(self) -> bool:
+        sky, degrees, _ = self._yard_weather()
+        if sky is None:
+            # No weather configured at all is distinct from an unreadable source.
             return not self.weather_entity_id and not self.hass.states.async_all(
                 "weather"
             )
-        if state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
-            return False
-        if state.state not in FAIR_WEATHER:
-            return False
-        value = state.attributes.get("temperature")
-        if not isinstance(value, (int, float)):
-            return True
-        unit = state.attributes.get("temperature_unit")
-        if unit in TemperatureConverter.VALID_UNITS:
-            value = TemperatureConverter.convert(value, unit, "°C")
-        return MIN_CELSIUS <= value <= MAX_CELSIUS
+        return sky in FAIR_WEATHER and (
+            degrees is None or MIN_CELSIUS <= degrees <= MAX_CELSIUS
+        )
 
-    def _yard_open(self, now: float) -> bool:
-        """Whether this is a time to be out: day, fair sky, nothing to be warned of."""
+    def _yard_daylight(self, now: float) -> bool:
+        """Whether this is a time to be out: daylight with no safety warning."""
         if dt_util.as_local(datetime.fromtimestamp(now, UTC)).hour not in DAY_HOURS:
             return False
         if self.notice_state.get("hazards"):
             return False
         sun = normalize_sun(self.hass.states.get("sun.sun"), now)
-        if sun.valid and (
-            sun.value["above_horizon"] is False
-            or (sun.value["elevation"] or MIN_ELEVATION) < MIN_ELEVATION
+        return not (
+            sun.valid
+            and (
+                sun.value["above_horizon"] is False
+                or (
+                    sun.value["elevation"] is not None
+                    and sun.value["elevation"] < MIN_ELEVATION
+                )
+            )
+        )
+
+    def _yard_open(self, now: float) -> bool:
+        return self._yard_daylight(now) and self._yard_weather_fair()
+
+    def _wet_event(self, now: float) -> str | None:
+        """Only plain rain or snow. Give a snowman the first half hour of snow."""
+        if not self._yard_daylight(now):
+            return None
+        sky, degrees, since = self._yard_weather()
+        if degrees is None:
+            return None
+        if sky == "rainy" and 5 <= degrees <= 30:
+            return "rain_walk"
+        if (
+            sky == "snowy"
+            and now - since >= SNOW_SECONDS
+            and self._snow_may_be_out(now)
+            and self._season(now)[0] == "winter"
         ):
-            return False
-        return self._yard_weather_fair()
+            return "snow_throw"
+        return None
+
+    def _clear_path(self, yard, spots) -> bool:
+        (x, y), (end_x, end_y) = spots
+        for i in range(9):
+            px = x + round((end_x - x) * i / 8)
+            py = y + round((end_y - y) * i / 8)
+            if self._snow_keeps_off(
+                px, py, yard
+            ) or self.apartment._furniture_position_error(
+                yard, "chair", px, py, 0, None, None
+            ):
+                return False
+        return True
+
+    def _play_path(self, yard):
+        """Find a clear 1.6-cell stretch, even beside the snowman in a narrow yard."""
+        for vertical, length in ((False, yard.width), (True, yard.height)):
+            span = round(160 / length)
+            for across in (50, 30, 70, 17, 83):
+                for start in (50 - span // 2, 15, 85 - span):
+                    if not 10 <= start < start + span <= 90:
+                        continue
+                    spots = ((start, across), (start + span, across))
+                    if vertical:
+                        spots = tuple((y, x) for x, y in spots)
+                    if self._clear_path(yard, spots):
+                        return spots
+        return None
+
+    def _start_wet_event(self, event, yard, now, slot) -> None:
+        """One short walk or snowball game per day, after other yard duties."""
+        if not event or self._yard_visits or now - self._wet_since[1] < SETTLE_SECONDS:
+            return
+        day = self._yard_local(now).date()
+        if any(
+            event in r["activities"] and self._yard_local(r["at"]).date() == day
+            for r in self.yard_history
+        ):
+            return
+        walk = event == "rain_walk"
+        if not self._yard_time_for(
+            WEATHER_SLOTS, DAY_HOURS if walk else range(9, 16), now
+        ):
+            return
+        figure = self._snow["figure"]
+        if not walk and figure and figure["done"] is None:
+            return
+        players = self._yard_players(now, 1 if walk else 2)
+        if not players:
+            return
+        spots = self._play_path(yard)
+        if not spots:
+            return
+        pair = tuple(member.id for member in players)
+        for role, member in enumerate(players):
+            self._yard_visits[member.id] = {
+                "yard": yard.id,
+                "seat": None,
+                "until": slot + WEATHER_SLOTS,
+                "weather": event,
+                "role": role,
+                "pair": pair,
+                "spots": spots,
+            }
+            member.planned_activity = "play"
+
+    def _wet_view(self, visit, now):
+        turn = (int(now // MOVEMENT_SECONDS) - visit["until"]) % 2
+        role = visit["role"]
+        walk = visit["weather"] == "rain_walk"
+        x, y = visit["spots"][turn if walk else role]
+        return {
+            "activity": "play",
+            "x": x,
+            "y": y,
+            "yard_step": "rain_walk"
+            if walk
+            else ("snow_throw" if role == turn else "snow_dodge"),
+            "yard_peer_id": None if walk else visit["pair"][1 - role],
+        }
 
     def _yard_settled(self, now: float) -> bool:
         """Whether it has been fair for long enough to go out."""
@@ -183,6 +297,9 @@ class YardMixin(YardLifeMixin):
             self._reset_yard()
             return
         fair = self._yard_open(now)
+        wet = None if fair else self._wet_event(now)
+        if wet != self._wet_since[0]:
+            self._wet_since = (wet, now)
         if not fair:
             self._yard_fair_since = None
         elif self._yard_fair_since is None:
@@ -195,6 +312,7 @@ class YardMixin(YardLifeMixin):
             if (
                 (
                     not fair
+                    and not visit.get("weather")
                     and not self._yard_covering(visit)
                     and not self._snow_keeps(visit, now)
                 )
@@ -207,8 +325,21 @@ class YardMixin(YardLifeMixin):
                 self._settle_snow(who)
                 del self._yard_visits[who]
                 self._yard_rest[who] = now + REST_SECONDS
+        # A cancelled or interrupted game brings both players in on this tick.
+        for who, visit in list(self._yard_visits.items()):
+            if visit.get("weather") and (
+                visit["weather"] != wet
+                or any(
+                    self._yard_visits.get(peer, {}).get("weather") != wet
+                    for peer in visit["pair"]
+                )
+                or not self._clear_path(yard, visit["spots"])
+            ):
+                del self._yard_visits[who]
+                self._yard_rest[who] = now + REST_SECONDS
         self._advance_yard_tasks(yard, now, slot)
         self._advance_snowman(yard, now, slot)
+        self._start_wet_event(wet, yard, now, slot)
         if fair:
             self._start_yard_looks(yard, now, slot)
         if not self._yard_settled(now):
@@ -238,12 +369,38 @@ class YardMixin(YardLifeMixin):
             member.planned_activity = "play" if member.kind in PET_KINDS else "rest"
             self._start_yard_task(member, yard, now, slot, room, busy)
             # Only with nothing else to do out there; pets never (MOT-13).
-            if (
-                member.kind not in PET_KINDS
-                and not self._yard_visits[who].get("task")
-                and (slot + _seed(who)) // START_EVERY % SWEEP_ONE_IN == 0
-            ):
-                self._start_yard_sweep(member, yard, now, slot)
+            if member.kind not in PET_KINDS and not self._yard_visits[who].get("task"):
+                count = self._yard_idle_starts.get(who, 0)
+                self._yard_idle_starts[who] = count + 1
+                if count % SWEEP_ONE_IN == 0:
+                    self._start_yard_sweep(member, yard, now, slot)
+
+    def _record_yard_visits(self, views: list[dict], now: float) -> bool:
+        """Record each arrival once, including invited companions and snow builders."""
+        changed = False
+        for view in views:
+            who = view["id"]
+            visit = self._yard_visits[who]
+            if "record" not in visit:
+                visit["record"] = {
+                    "at": now,
+                    "resident_id": who,
+                    "room_id": visit["yard"],
+                    "activities": [],
+                }
+                self.yard_history.append(visit["record"])
+                del self.yard_history[:-MAX_YARD_HISTORY]
+            activities = visit["record"]["activities"]
+            action = (
+                view.get("yard_step")
+                or view.get("shared_step")
+                or view.get("household_step")
+                or view["activity"]
+            )
+            if action not in activities:
+                activities.append(action)
+                changed = True
+        return changed
 
     def _yard_seat(self, member, yard_id: str) -> str | None:
         """A free place to settle, one visitor to a piece."""
@@ -313,7 +470,11 @@ class YardMixin(YardLifeMixin):
                 "furniture_id": item.id if item else None,
                 "furniture_kind": item.kind if item else None,
             }
-            fields.update(self._yard_doing(who, visit, now))
+            fields.update(
+                self._wet_view(visit, now)
+                if visit.get("weather")
+                else self._yard_doing(who, visit, now)
+            )
             view = {
                 **self._away_view(member, now),
                 "current_room_id": visit["yard"],

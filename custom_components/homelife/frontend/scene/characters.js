@@ -26,7 +26,8 @@ import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./wo
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore, addCrate } from "./chore-props.js";
 import { mealClock, resumeMeal } from "./work-motion.js";
-import { buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
+import { addYardLeaves, buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
+import { equipYardWeather } from "./yard-weather.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { idleStep, planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
@@ -168,7 +169,7 @@ export function browsingAs(member, kind) {
   return kind === "fridge" ? "peek_fridge" : "browse_kitchen";
 }
 
-export function addChoreProp(group, { activity, id, browse = false, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index, tool = "vacuum" }, ctx = null, inPlace = true) {
+export function addChoreProp(group, { activity, id, in_yard: inYard = false, browse = false, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index, tool = "vacuum" }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -190,7 +191,7 @@ export function addChoreProp(group, { activity, id, browse = false, meal_kind: m
   }
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
-  if (addChoreParts(rig, prop, activity, tool)) {
+  if (addChoreParts(rig, prop, activity, tool, inYard)) {
     if (STOOLS[activity] && inPlace && !rig.stool) addStool(rig, STOOLS[activity]);
   } else if (mealKind || (activity === "cook" && furnitureKind === "kitchen_counter")) {
     // At the counter's hob it is the same pan as on the induction stand.
@@ -267,7 +268,7 @@ export function addChoreProp(group, { activity, id, browse = false, meal_kind: m
     part(new THREE.BoxGeometry(0.045, 0.025, 0.11), "#8b654d", 0, 0, 0);
     part(new THREE.BoxGeometry(0.047, 0.007, 0.112), "#e6d7ba", 0, -0.015, 0);
   } else if (activity === "sweep") {
-    const piece = buildTool(tool, tool === "vacuum" ? 0.54 : 0.38);
+    const piece = buildTool(tool, tool === "vacuum" ? 0.54 : 0.38, inYard);
     piece.position.z = tool === "vacuum" ? 0.18 : 0.145;
     prop.userData.tool = tool;
     prop.add(piece);
@@ -364,6 +365,10 @@ export function addChoreProp(group, { activity, id, browse = false, meal_kind: m
     steam.visible = false;
     prop.add(steam);
     prop.userData.steam = steam;
+  }
+  if (activity === "sweep" && inYard && tool === "brush") {
+    const head = prop.userData.parts?.head ?? prop.children[0]?.children[0];
+    if (head) rig.yardLeaves = addYardLeaves(head);
   }
   attachProp(rig, prop);
   rig.prop = prop;
@@ -1141,6 +1146,15 @@ export class SceneCharacterMethods {
         const came = last ? Math.atan2(goal.x - last.x, goal.y - last.y) : (existing ? existing.finalRotation : previousResidents.get(change.id)?.yaw) ?? yaw;
         if (insideWalls(goalSpace, [{ x: goal.x + Math.sin(came) * 0.4, y: goal.y + Math.cos(came) * 0.4, radius: 0.13 }])) yaw = came;
       }
+      // Approach the other player through the normal arrival turn, without snapping each frame.
+      const opponent = member.in_yard && members.get(member.yard_peer_id);
+      if (opponent?.yard_peer_id === member.id) {
+        yaw = Math.atan2((opponent.x - member.x) * space.width, (opponent.y - member.y) * space.height);
+      } else if (member.yard_step === "rain_walk") {
+        const last = walks ? steps.at(-2) ?? start : null;
+        yaw = last ? Math.atan2(goal.x - last.x, goal.y - last.y)
+          : existing?.finalRotation ?? previousResidents.get(change.id)?.yaw ?? yaw;
+      }
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
       const appears = Boolean(was) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
@@ -1186,6 +1200,7 @@ export class SceneCharacterMethods {
         carriedOver.prop = null;
       }
       if (carriedOver) carriedOver.sweepReach = reach / built.baseScale;
+      if (member.in_yard && member.activity === "play" && !carriedOver?.yardStep) equipYardWeather(built.group, member.yard_step);
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : { ...choreMember, tool }, this, validLeisure);
       }
@@ -1258,6 +1273,7 @@ export class SceneCharacterMethods {
       // A palm on the boards is for one who sits there; with no room to sit one just stands.
       const standing = member.activity === "warm_floor" && !(floorSit && route) && !PET_KINDS.has(member.kind);
       built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : browsing ?? idlePose(idle, member.kind, floorSit && Boolean(route)) ?? member.activity);
+      built.yardPeer = member.in_yard ? member.yard_peer_id ?? null : null;
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -1623,7 +1639,7 @@ export class SceneCharacterMethods {
       this.renderer.shadowMap.needsUpdate = true;
       return false;
     }
-    info.arrivalPose = animateMotion && (info.sitting || info.sleeping || slide > 0.02) ? {
+    info.arrivalPose = animateMotion && (info.sitting || info.sleeping || info.yardPeer || slide > 0.02) ? {
       elapsed: 0, seconds: Math.max(rig?.step ? 0.8 : 0.55, slide / 0.85), at: walk.goal, x: info.group.position.x, z: info.group.position.z, y: info.group.position.y, tilt: info.group.rotation.x,
       legs: (rig?.legs ?? []).map((leg) => leg.rotation.x),
       arms: (rig?.arms ?? []).map((arm) => arm.rotation.x),

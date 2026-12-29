@@ -1253,6 +1253,79 @@ poseTest("yard pieces are used outdoors, show rain and snow, and the list says w
   }
 });
 
+poseTest("yard rain gear, snowball partners and broom appear and clear on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      Object.assign(state.apartment, {
+        spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }, { id: "out", kind: "yard", x: 0, y: 3, width: 4, height: 3 }],
+        doors: [{ rooms: ["home", "out"], x: 1.5, y: 3, axis: "horizontal" }],
+        openings: [], lights: [], works: [], display_slots: [], bowls: {}, furniture: [],
+      });
+      window.showYard = (step) => {
+        const snow = step.startsWith("snow_");
+        const condition = snow ? "snowy" : step === "rain_walk" ? "rainy" : "sunny";
+        for (const ui of document.querySelectorAll("homelife-panel, homelife-card")) {
+          ui.hass = { ...ui._hass, states: { "weather.home": { state: condition, attributes: {} } } };
+        }
+        state.apartment.residents = (snow ? ["anna", "ben"] : ["anna"]).map((id, i) => ({
+          id, name: id, kind: "person_casual", current_room_id: "out", in_yard: true, x: i ? 70 : 30, y: 50,
+          player: { bond: 0 }, activity: ["sweep", "fresh_air"].includes(step) ? step : "play",
+          yard_step: snow && i ? (step === "snow_throw" ? "snow_dodge" : "snow_throw") : snow || step === "rain_walk" ? step : null,
+          yard_peer_id: snow ? (i ? "anna" : "ben") : null,
+        }));
+        publish();
+      };
+    });
+    for (const step of ["rain_walk", "snow_throw", "snow_dodge", "sweep", "fresh_air"]) {
+      await page.evaluate((value) => window.showYard(value), step);
+      await page.waitForFunction((value) => [document.querySelector("homelife-panel").diorama.renderer,
+        document.querySelector("homelife-card").renderer].every((r) => {
+        const anna = r?.residentGroups.get("anna"), ben = r?.residentGroups.get("ben");
+        const rig = anna?.group.userData.rig;
+        if (!rig || anna.walk || anna.arrivalTurning || anna.arrivalPose) return false;
+        if (value === "rain_walk") return rig.yardUmbrella?.visible && r.weather.sky === "rain";
+        if (value.startsWith("snow_")) {
+          const ball = (value === "snow_throw" ? anna : ben)?.group.userData.rig.yardSnowball;
+          return r.weather.sky === "snow" && rig.yardStep === value && anna.yardPeer === "ben" && ben?.yardPeer === "anna" && ball?.visible && !rig.yardUmbrella;
+        }
+        if (value === "sweep") return rig.yardLeaves?.visible && rig.prop.getObjectByName("broom-straw") && !rig.yardStep;
+        return anna.activity === value && !rig.yardLeaves && !rig.yardStep;
+      }), step, { timeout: 15000 });
+      if (process.env.YARD_SHOTS) {
+        const clip = await page.evaluate(() => {
+          const diorama = document.querySelector("homelife-panel").diorama;
+          diorama.showThoughts = false;
+          diorama.thoughtEl.hidden = true;
+          const r = diorama.renderer;
+          const residents = [...r.residentGroups.values()];
+          r.focusRoom("out");
+          r.targetLookTarget.copy(residents[0].group.position);
+          if (residents.length > 1) r.targetLookTarget.lerp(residents[1].group.position, 0.5);
+          r.targetLookTarget.y = residents[0].group.userData.rig.yardUmbrella ? 0.53 : 0.35;
+          r.targetRadius = residents.length > 1 ? 3.9 : 3.45;
+          r.targetPhi = 1.16;
+          r.render(83060, 1, true);
+          const { x, y, width, height } = r.canvas.getBoundingClientRect();
+          return { x: x + (width - 640) / 2, y: y + (height - 360) / 2, width: 640, height: 360 };
+        });
+        await page.screenshot({ path: `${process.env.YARD_SHOTS}/${step}.png`, clip });
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 poseTest("a yard planter is gardened as a project, and the soil of a real one is checked from its front", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

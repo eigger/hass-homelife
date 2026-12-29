@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import async_mock_service
 
 from custom_components.homelife import apartment, outings, room, room_storage, snowman
 from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
+from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.room import RoomRuntime
 
 WEATHER = "weather.home"
@@ -180,13 +181,19 @@ def test_two_who_do_not_know_each_other_do_not_pair(hass, monkeypatch):
     assert len(home.builders()) == 1 and home.figure["solo"]
 
 
-def test_nobody_else_is_let_out_in_the_snow(hass, monkeypatch):
+def test_only_builders_go_out_while_building_then_friends_can_play(hass, monkeypatch):
     home = Home(hass, monkeypatch, people=("Anna", "Ben", "Cho", "Dee"))
     home.start()
     assert len(home.builders()) == 2
     for _ in range(12):
         home.tick()
-        assert set(home.views()) <= set(home.builders())
+        if home.builders() or not home.figure["done"]:
+            assert set(home.views()) <= set(home.builders())
+        elif home.views():
+            assert {v["yard_step"] for v in home.views().values()} == {
+                "snow_throw",
+                "snow_dodge",
+            }
 
 
 @pytest.mark.parametrize(
@@ -633,3 +640,99 @@ def test_who_goes_on_with_it_does_not_restyle_it():
     first = snowman.look_of(figure)
     for who in (["b", "a"], ["c", "d"], ["a"]):
         assert snowman.look_of({**figure, "who": who}) == first
+
+
+def test_rain_walk_only_in_plain_rain_once_a_day(hass, monkeypatch):
+    home = Home(hass, monkeypatch, sky="rainy", celsius=16)
+    for _ in range(11):
+        assert not home.tick()
+    first = home.tick()
+    assert len(first) == 1
+    who = next(iter(first))
+    assert first[who]["yard_step"] == "rain_walk"
+    assert home.tick()[who]["x"] != first[who]["x"]
+    assert home.views()[who]["furniture_id"] is None
+    home.weather("pouring", 16)
+    assert not home.tick()
+    home.weather("rainy", 16)
+    for _ in range(50):
+        assert not home.tick()
+    assert [v["activities"] for v in home.runtime.yard_history] == [["rain_walk"]]
+
+
+def test_snowball_game_after_snowman_and_cancel_together(hass, monkeypatch):
+    home = Home(hass, monkeypatch)
+    home.start()
+    home.finish()
+    for _ in range(55):
+        views = home.tick()
+        if views:
+            break
+    assert set(views) == set(home.ids)
+    a, b = home.ids
+    assert views[a]["yard_peer_id"] == b and views[b]["yard_peer_id"] == a
+    assert {v["yard_step"] for v in views.values()} == {"snow_throw", "snow_dodge"}
+    following = home.tick()
+    assert following[a]["yard_step"] == views[b]["yard_step"]
+    assert following[a]["x"] == views[a]["x"]
+    home.home.residents[a].energy = 3
+    assert not home.tick(rest=False)
+    assert all(
+        set(v["activities"]) == {"snow_throw", "snow_dodge"}
+        for v in home.runtime.yard_history[-2:]
+    )
+
+
+@pytest.mark.parametrize(
+    "sky,celsius",
+    [("rainy", 1), ("pouring", 14), ("lightning-rainy", 20), ("snowy-rainy", 1)],
+)
+def test_no_weather_play_in_unsafe_conditions(hass, monkeypatch, sky, celsius):
+    home = Home(hass, monkeypatch, sky=sky, celsius=celsius)
+    for _ in range(20):
+        assert not home.tick()
+
+
+def test_snowman_has_two_places_in_diagnostics(hass, monkeypatch):
+    home = Home(hass, monkeypatch)
+    home.start()
+    sample = observe(home.runtime, home.now, list(home.views().values()), {})
+    seats = query(sample, "get_occupancy", {"furniture_id": snowman.PROP})["items"]
+    assert {r["resident_id"] for seat in seats for r in seat["occupants"]} == set(
+        home.ids
+    )
+    assert not query(sample, "validate_world", {"room_id": home.out})["items"]
+
+
+def test_rain_walk_ends_if_furniture_blocks_the_path(hass, monkeypatch):
+    home = Home(hass, monkeypatch, sky="rainy", celsius=18)
+    home.tick()
+    assert home.tick(660)
+    home.home.add_furniture(home.out, "chair", 50, 50)
+    assert not home.tick()
+
+
+def test_no_walk_when_sun_is_on_the_horizon(hass, monkeypatch):
+    home = Home(hass, monkeypatch, sky="rainy", celsius=18)
+    hass.states.async_set(
+        "sun.sun", "above_horizon", {"elevation": 0}, timestamp=home.now
+    )
+    assert not home.tick()
+    assert not home.tick(660)
+
+
+def test_rain_walk_stops_for_warning_and_does_not_restart_today(hass, monkeypatch):
+    home = Home(hass, monkeypatch, sky="rainy", celsius=15)
+    home.tick()
+    assert home.tick(660)
+    _hazard(home)
+    assert not home.tick()
+    home.runtime.notice_state["hazards"] = {}
+    restored = RoomRuntime(hass)
+    restored._restore_world(home.runtime._storage_data(), home.now)
+    monkeypatch.setattr(restored.store, "async_delay_save", lambda *a: None)
+    home.runtime = restored
+    home.home = restored.apartment
+    home.tick()
+    assert not home.tick(660)
+    assert len(restored.yard_history) == 1
