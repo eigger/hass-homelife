@@ -93,7 +93,12 @@ class EditingMixin:
         expected = record[source]
         if layout_history.comparable(current) != layout_history.comparable(expected):
             raise HomeAssistantError("layout_changed")
-        values = layout_history.restored(current, record[target])
+        # Listed as recorded, so the record's door indexes hold for it.
+        current = layout_history.in_order(current, expected)
+        links = record["doors"]
+        if undo:
+            links = [(after, before) for before, after in links]
+        values = layout_history.restored(current, record[target], links)
         if self._command_running and any(
             current[key] != values[key]
             for key in ("lights", "lamp_hidden", "lamp_light_id")

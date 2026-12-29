@@ -528,21 +528,134 @@ async def test_doors_between_the_same_rooms_keep_their_own_color(
     assert _plan(entry) == after
 
 
-@pytest.mark.parametrize("edit", ["move_second", "remove_first"])
-async def test_a_door_painted_after_an_edit_keeps_that_color(
-    hass, entry, hass_ws_client, edit
-):
-    """The door that stayed where it was is painted, then the edit is undone."""
-    client = await hass_ws_client()
+async def _new_room_setup(entry, client):
+    """A room hung on the bedroom, so two doors stand on different walls."""
+    room = (await _ok(client, "add_space", anchor="home", kind="living", side="north"))[
+        "room_id"
+    ]
+    return {"room": room}
+
+
+async def _twin_setup(entry, client):
     await _two_colored_doors(entry, client)
+    return {}
+
+
+async def _yard_setup(entry, client):
+    """A yard with two ways in, which moving it brings down to one."""
+    await _ok(client, "remove_opening", opening_id="starter_entry_hall")
+    await _ok(
+        client,
+        "add_space",
+        anchor="home",
+        kind="yard",
+        side="south",
+        width=4,
+        height=2,
+        offset=0,
+    )
+    await _ok(client, "add_opening", room_id="hall", side="east", offset=0, kind="door")
+    kitchen_door = entry.runtime_data.apartment.doors[1]
+    await _ok(
+        client,
+        "move_door",
+        **_spot(kitchen_door),
+        room_id="hall",
+        side="south",
+        offset=0,
+    )
+    assert len(entry.runtime_data.apartment.doors) == 3
+    return {"room": entry.runtime_data.apartment.yard.id}
+
+
+def _room_move(entry, made, anchor, side):
     apartment = entry.runtime_data.apartment
-    command, data = DOOR_EDITS[edit](apartment.doors)
-    before = {(d.x, d.y): d.color for d in apartment.doors}
-    result = await _ok(client, command, **data)
-    stayed = next(d for d in apartment.doors if (d.x, d.y) in before)
-    await _ok(client, "set_door_finish", **_spot(stayed), color="white")
-    await _history(client, result["history_id"], "undo")
-    assert {(d.x, d.y): d.color for d in apartment.doors} == {
-        **before,
-        (stayed.x, stayed.y): "white",
+    space, other = apartment.spaces[made["room"]], apartment.spaces[anchor]
+    placed, _door = apartment._placement(space, other, side, 0)
+    return {
+        "room_id": space.id,
+        "anchor": anchor,
+        "side": side,
+        "offset": 0,
+        "expected_x": space.x,
+        "expected_y": space.y,
+        "target_x": placed.x,
+        "target_y": placed.y,
     }
+
+
+def _nudge(entry, made):
+    """Along the same wall: the two rooms come back in the other order."""
+    door = next(
+        d for d in entry.runtime_data.apartment.doors if made["room"] in d.rooms
+    )
+    return "move_door", {**_spot(door), "room_id": "home", "side": "north", "offset": 0}
+
+
+DOOR_CASES = {
+    "nudge_door": (_new_room_setup, _nudge),
+    "move_room": (
+        _new_room_setup,
+        lambda entry, made: ("move_space", _room_move(entry, made, "hall", "north")),
+    ),
+    "move_yard": (
+        _yard_setup,
+        lambda entry, made: ("move_space", _room_move(entry, made, "kitchen", "south")),
+    ),
+    **{
+        name: (
+            _twin_setup,
+            lambda entry, made, edit=edit: edit(entry.runtime_data.apartment.doors),
+        )
+        for name, edit in DOOR_EDITS.items()
+    },
+}
+
+PAINTS = ("navy", "sage", "oak", "walnut")
+
+
+def _colors(entry):
+    return {(d.x, d.y, d.axis): d.color for d in entry.runtime_data.apartment.doors}
+
+
+async def _paint(client, spot, color):
+    x, y, axis = spot
+    await _ok(client, "set_door_finish", x=x, y=y, axis=axis, color=color)
+
+
+@pytest.mark.parametrize("painted", ["after_the_edit", "after_the_undo"])
+@pytest.mark.parametrize("case", DOOR_CASES)
+async def test_paint_on_a_door_follows_that_door(
+    hass, entry, hass_ws_client, case, painted
+):
+    """A door has no ID; every door here is told apart by its own color.
+
+    Whatever is painted, the same door has that color on both sides of the edit.
+    """
+    setup, edit = DOOR_CASES[case]
+    client = await hass_ws_client()
+    made = await setup(entry, client)
+    for spot, color in zip(list(_colors(entry)), PAINTS, strict=False):
+        await _paint(client, spot, color)
+    command, data = edit(entry, made)
+    before = _colors(entry)
+    history_id = (await _ok(client, command, **data))["history_id"]
+    after = _colors(entry)
+    old = {color: spot for spot, color in before.items()}
+    new = {color: spot for spot, color in after.items()}
+    assert len(old) == len(before) and len(new) == len(after)
+
+    for color in new:
+        if color not in old:
+            continue
+        if painted == "after_the_edit":
+            await _paint(client, new[color], "white")
+            await _history(client, history_id, "undo")
+        else:
+            await _history(client, history_id, "undo")
+            await _paint(client, old[color], "white")
+        assert _colors(entry)[old[color]] == "white"
+        assert _colors(entry) == {**before, old[color]: "white"}
+        await _history(client, history_id, "redo")
+        assert _colors(entry) == {**after, new[color]: "white"}
+        await _paint(client, new[color], color)

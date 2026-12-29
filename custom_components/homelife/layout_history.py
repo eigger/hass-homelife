@@ -4,7 +4,6 @@ A record is the plan just before one structure command and just after it. Applyi
 it is refused unless the plan is still as the record left it.
 """
 
-from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import asdict, is_dataclass, replace
 from typing import Any
@@ -74,35 +73,48 @@ def _keep(item: Any, now: Any, kept: tuple[str, ...]) -> Any:
     return replace(deepcopy(item), **{key: getattr(now, key) for key in kept})
 
 
-def _doors_now(value: list, doors: list) -> list:
-    """For each recorded door the one it is now, or None; no door is taken twice.
+# A door has no ID and its spot and rooms both change when it moves. Which door is
+# which is therefore settled once, from the command itself, and followed after that.
 
-    A door has no ID. Those still in their spot are paired first, and only what is
-    left over is paired by the rooms it joins, in the order the plan lists them.
+
+def _spot(door: Any) -> tuple:
+    return door.rooms, door.x, door.y, door.axis
+
+
+def _take(doors: list, spot: tuple) -> Any:
+    """Remove and return the door standing there; two may share a spot."""
+    index = next((i for i, door in enumerate(doors) if _spot(door) == spot), None)
+    return None if index is None else doors.pop(index)
+
+
+def door_links(before: list, after: list) -> list[tuple[int, int]]:
+    """Which door of one side is which of the other, as (before, after) indexes.
+
+    Doors the command left in their spot are themselves. It moves the others
+    without changing their order, so those left over pair up as listed.
     """
-    left = list(doors)
-
-    def take(key: Callable[[Any], Any], wanted: Any) -> Any:
-        found = next((door for door in left if key(door) == wanted), None)
-        if found is not None:
-            left.remove(found)
-        return found
-
-    def spot(door: Any) -> tuple:
-        return door.rooms, door.x, door.y, door.axis
-
-    def rooms(door: Any) -> tuple:
-        return door.rooms
-
-    paired = [take(spot, spot(door)) for door in value]
-    return [
-        found or take(rooms, door.rooms)
-        for door, found in zip(value, paired, strict=True)
-    ]
+    left = list(enumerate(after))
+    links, moved = [], []
+    for index, door in enumerate(before):
+        found = next(
+            (i for i, (_, d) in enumerate(left) if _spot(d) == _spot(door)), None
+        )
+        if found is None:
+            moved.append(index)
+        else:
+            links.append((index, left.pop(found)[0]))
+    links += [(index, other) for index, (other, _) in zip(moved, left, strict=False)]
+    return links
 
 
-def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
-    """The values to put back: the target's, keeping what is kept from the current."""
+def restored(
+    current: dict[str, Any], target: dict[str, Any], doors: list[tuple[int, int]]
+) -> dict[str, Any]:
+    """The values to put back: the target's, keeping what is kept from the current.
+
+    ``doors`` pairs an index of the current doors with one of the target's.
+    """
+    now_doors = {there: current["doors"][here] for here, there in doors}
     result = {}
     for name, kept in LAYOUT_VALUES.items():
         value, now = target[name], current[name]
@@ -110,8 +122,8 @@ def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
             result[name] = deepcopy(now)
         elif name == "doors":
             result[name] = [
-                _keep(door, found, kept)
-                for door, found in zip(value, _doors_now(value, now), strict=True)
+                _keep(door, now_doors.get(index), kept)
+                for index, door in enumerate(value)
             ]
         elif isinstance(value, dict):
             result[name] = {
@@ -120,6 +132,15 @@ def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         else:
             result[name] = deepcopy(value)
     return result
+
+
+def in_order(current: dict[str, Any], recorded: dict[str, Any]) -> dict[str, Any]:
+    """The current values with the doors listed as the record lists them.
+
+    Only for values that compare equal to it, so every recorded door is there.
+    """
+    left = list(current["doors"])
+    return {**current, "doors": [_take(left, _spot(d)) for d in recorded["doors"]]}
 
 
 class LayoutHistory:
@@ -133,7 +154,12 @@ class LayoutHistory:
         for key in [k for k, record in self._records.items() if record["undone"]]:
             del self._records[key]
         history_id = uuid4().hex
-        self._records[history_id] = {"before": before, "after": after, "undone": False}
+        self._records[history_id] = {
+            "before": before,
+            "after": after,
+            "doors": door_links(before["doors"], after["doors"]),
+            "undone": False,
+        }
         while len(self._records) > LIMIT:
             del self._records[next(iter(self._records))]
         return history_id
