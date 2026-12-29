@@ -427,7 +427,8 @@ poseTest("a person refilling a pet bowl crouches, reaches toward it and holds th
       rig.prop.userData.start = rig.prop.userData.doneAt = undefined;
       const out = [];
       const start = performance.now();
-      while (performance.now() - start < 2500) {
+      // One whole cycle (6s), so the pour is in it wherever the shared clock happens to be.
+      while (performance.now() - start < 6500) {
         await frame();
         info.group.updateMatrixWorld(true);
         const shoulder = rig.arms[1].getWorldPosition(new THREE.Vector3());
