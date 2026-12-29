@@ -4,6 +4,7 @@ A record is the plan just before one structure command and just after it. Applyi
 it is refused unless the plan is still as the record left it.
 """
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import asdict, is_dataclass, replace
 from typing import Any
@@ -73,14 +74,31 @@ def _keep(item: Any, now: Any, kept: tuple[str, ...]) -> Any:
     return replace(deepcopy(item), **{key: getattr(now, key) for key in kept})
 
 
-def _same_door(door: Any, doors: list) -> Any:
-    """The door this one is now: in the same spot, else between the same rooms."""
-    between = [other for other in doors if other.rooms == door.rooms]
-    spot = (door.x, door.y, door.axis)
-    return next(
-        (other for other in between if (other.x, other.y, other.axis) == spot),
-        between[0] if between else None,
-    )
+def _doors_now(value: list, doors: list) -> list:
+    """For each recorded door the one it is now, or None; no door is taken twice.
+
+    A door has no ID. Those still in their spot are paired first, and only what is
+    left over is paired by the rooms it joins, in the order the plan lists them.
+    """
+    left = list(doors)
+
+    def take(key: Callable[[Any], Any], wanted: Any) -> Any:
+        found = next((door for door in left if key(door) == wanted), None)
+        if found is not None:
+            left.remove(found)
+        return found
+
+    def spot(door: Any) -> tuple:
+        return door.rooms, door.x, door.y, door.axis
+
+    def rooms(door: Any) -> tuple:
+        return door.rooms
+
+    paired = [take(spot, spot(door)) for door in value]
+    return [
+        found or take(rooms, door.rooms)
+        for door, found in zip(value, paired, strict=True)
+    ]
 
 
 def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +109,10 @@ def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
         if kept is None:
             result[name] = deepcopy(now)
         elif name == "doors":
-            result[name] = [_keep(door, _same_door(door, now), kept) for door in value]
+            result[name] = [
+                _keep(door, found, kept)
+                for door, found in zip(value, _doors_now(value, now), strict=True)
+            ]
         elif isinstance(value, dict):
             result[name] = {
                 key: _keep(item, now.get(key), kept) for key, item in value.items()

@@ -464,3 +464,85 @@ async def test_records_are_capped_cleared_and_not_saved(hass, entry, hass_ws_cli
         )
         == "layout_history_gone"
     )
+
+
+async def _two_colored_doors(entry, client):
+    """Two doorways between the bedroom and the hallway, painted differently."""
+    apartment = entry.runtime_data.apartment
+    first, second = apartment.doors
+    await _ok(client, "add_opening", room_id="hall", side="east", offset=0, kind="door")
+    for door, color in ((first, "navy"), (second, "sage")):
+        await _ok(
+            client, "set_door_finish", x=door.x, y=door.y, axis=door.axis, color=color
+        )
+    second = apartment.doors[1]
+    await _ok(
+        client,
+        "move_door",
+        x=second.x,
+        y=second.y,
+        axis=second.axis,
+        room_id="home",
+        side="east",
+        offset=0,
+    )
+    assert [set(door.rooms) for door in apartment.doors] == [{"home", "hall"}] * 2
+
+
+def _spot(door):
+    return {"x": door.x, "y": door.y, "axis": door.axis}
+
+
+DOOR_EDITS = {
+    "move_first": lambda doors: (
+        "move_door",
+        {**_spot(doors[0]), "room_id": "home", "side": "east", "offset": 1},
+    ),
+    "move_second": lambda doors: (
+        "move_door",
+        {**_spot(doors[1]), "room_id": "home", "side": "east", "offset": 1},
+    ),
+    "remove_first": lambda doors: ("remove_door", _spot(doors[0])),
+    "remove_second": lambda doors: ("remove_door", _spot(doors[1])),
+    "resize": lambda doors: (
+        "resize_space",
+        {"room_id": "home", "width": 3, "height": 5, "sides": ["north"]},
+    ),
+}
+
+
+@pytest.mark.parametrize("edit", DOOR_EDITS)
+async def test_doors_between_the_same_rooms_keep_their_own_color(
+    hass, entry, hass_ws_client, edit
+):
+    client = await hass_ws_client()
+    await _two_colored_doors(entry, client)
+    apartment = entry.runtime_data.apartment
+    command, data = DOOR_EDITS[edit](apartment.doors)
+    before = _plan(entry)
+    result = await _ok(client, command, **data)
+    after = _plan(entry)
+    await _history(client, result["history_id"], "undo")
+    assert _plan(entry) == before
+    await _history(client, result["history_id"], "redo")
+    assert _plan(entry) == after
+
+
+@pytest.mark.parametrize("edit", ["move_second", "remove_first"])
+async def test_a_door_painted_after_an_edit_keeps_that_color(
+    hass, entry, hass_ws_client, edit
+):
+    """The door that stayed where it was is painted, then the edit is undone."""
+    client = await hass_ws_client()
+    await _two_colored_doors(entry, client)
+    apartment = entry.runtime_data.apartment
+    command, data = DOOR_EDITS[edit](apartment.doors)
+    before = {(d.x, d.y): d.color for d in apartment.doors}
+    result = await _ok(client, command, **data)
+    stayed = next(d for d in apartment.doors if (d.x, d.y) in before)
+    await _ok(client, "set_door_finish", **_spot(stayed), color="white")
+    await _history(client, result["history_id"], "undo")
+    assert {(d.x, d.y): d.color for d in apartment.doors} == {
+        **before,
+        (stayed.x, stayed.y): "white",
+    }
