@@ -559,7 +559,7 @@ export class SceneRoomMethods {
           isOpen,
           wallMaterial,
           interiorSign,
-          { ends, joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default" }
+          { ends, joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default", shade: opening.shade ?? null }
         );
         this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this.cutawayWalls.push({ group: wGroup, edge: cutaway });
@@ -1128,6 +1128,7 @@ export class SceneRoomMethods {
           geometryChanged = true;
         }
       } else if (anim.kind === "window") {
+        anim.shade?.(op.shade?.layers);
         const nextScaleX = isOpen ? anim.glassW * 0.5 : anim.glassW;
         if (Math.abs(anim.glass.scale.x - nextScaleX) > 0.001) {
           anim.glass.scale.x = nextScaleX;

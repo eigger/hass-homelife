@@ -280,7 +280,7 @@ export class ViewRequestMethods {
   refreshRequestable(info) {
     const row = this.find(".object-requestable");
     if (!row) return;
-    const key = info && ["furniture", "opening", "fixture"].includes(info.targetType)
+    const key = info && ["furniture", "opening", "shade", "fixture"].includes(info.targetType)
       ? `${info.targetType === "fixture" ? "light" : info.targetType}:${info.id}` : null;
     const eligible = key ? (this.world?.request_eligible?.[key] ?? []) : [];
     const hidden = !this.editing || !eligible.length;

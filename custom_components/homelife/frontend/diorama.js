@@ -254,6 +254,15 @@ export class DioramaView {
       const { color, material } = event.currentTarget.elements;
       await this.request("set_furniture_finish", { item_id: item.id, color: color.value, material: material.value });
     });
+    this.find(".window-shade-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.saveWindowShade(event.currentTarget.elements.type.value);
+    });
+    this.find(".window-shade-form").addEventListener("change", (event) => {
+      if (event.target.name !== "part") return;
+      this.shadeChoice = { openingId: this.openingId, layer: event.target.value };
+      this.refresh();
+    });
     this.find(".opening-finish-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const { color } = event.currentTarget.elements;

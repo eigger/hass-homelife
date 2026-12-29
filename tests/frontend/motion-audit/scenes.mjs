@@ -54,7 +54,7 @@ function pair(piece, first, second, options = {}) {
 
 // ---------------------------------------------------------------- everyday
 solo("rest", null, {}, ANYONE);
-solo("window", "curtain", {}, ANYONE);
+solo("window", null, {}, ANYONE);
 solo("sleep", "bed", {}, ANYONE);
 solo("nap", "sofa", {}, ANYONE);
 solo("doze", "armchair", { activity: "nap" }, MAKERS);
@@ -92,7 +92,7 @@ solo("cooking_done", "kitchen_counter");
 solo("wait_cooking", "kitchen_counter");
 solo("await_finish", "washer");
 solo("watch_machine", "washer", {}, ANYONE);
-solo("watch_cover", "curtain", {}, NOTICERS);
+solo("watch_cover", null, {}, NOTICERS);
 solo("peek_fridge", "fridge", {}, HELPERS);
 for (const step of ["brush", "turn", "straighten"]) solo(`mirror_${step}`, "full_length_mirror", { activity: "mirror", mirror_step: step });
 solo("mirror", "full_length_mirror");
@@ -112,7 +112,7 @@ solo("music_listening", "sofa", { activity: "sit", listening_to: "it", seat_inde
 solo("create", "desk", {}, MAKERS);
 solo("admire", "desk", {}, HELPERS);
 solo("airflow", "fan", {}, HELPERS);
-solo("fresh_air", "curtain", {}, ANYONE);
+solo("fresh_air", null, {}, ANYONE);
 solo("clean_air", "air_purifier", { activity: "fresh_air" }, ANYONE);
 solo("warm_hands", "heater", {}, ANYONE);
 // Sitting on the bare floor (CHOICE-05) is the same staging under another name: resident-idle.test.mjs.
@@ -140,7 +140,7 @@ solo("look_calendar", "wall_calendar", {}, HELPERS);
 solo("answer_door", "doorbell", {}, HELPERS);
 solo("wake_alarm", "alarm_clock");
 solo("take_umbrella", "umbrella_stand", {}, HELPERS);
-solo("watch_stray", "curtain", {}, MAKERS);
+solo("watch_stray", null, {}, MAKERS);
 solo("vacuum", "vacuum_stand", {}, ANYONE);
 solo("sweep", null, {}, HELPERS);
 solo("rain_walk", null, { activity: "play", in_yard: true, yard_step: "rain_walk" }, PERSON, { room: "yard" });
@@ -176,7 +176,7 @@ const HOUSEHOLD = {
   iron: "ironing_board", show_shirt: "ironing_board", take_cloth: "cleaning_cabinet", wipe: "table",
   return_cloth: "cleaning_cabinet", search_box: "storage_box", found_item: "storage_box", take_dustbin: "robot_vacuum",
   empty_dustbin: "trash_bin", scoop_litter: "litter_box", check_jars: "jangdokdae", cover_jars: "jangdokdae",
-  open_shade: "curtain", close_shade: "blinds", clean_floor: "vacuum_stand", take_tool: "vacuum_stand", return_tool: "vacuum_stand",
+  open_shade: null, close_shade: null, clean_floor: "vacuum_stand", take_tool: "vacuum_stand", return_tool: "vacuum_stand",
 };
 for (const [step, piece] of Object.entries(HOUSEHOLD)) {
   // Chores and hobbies are people's; instruments and the garden are creative work too.

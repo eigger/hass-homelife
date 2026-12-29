@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "memo_board", "energy_meter", "solar_panel", "ev_charger", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "pyeongsang", "floor_table", "christmas_tree", "ondol_nook", "fireplace", "azalea_pot", "hammock", "play_tent", "photo_frame", "tiger_plush", "teddy_bear", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "pyeongsang", "floor_table", "christmas_tree", "ondol_nook", "fireplace", "azalea_pot", "hammock", "play_tent", "photo_frame", "tiger_plush", "teddy_bear", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -89,8 +89,6 @@ const OBJECT_SVG = {
   laundry_basket: '<path d="M3 8h18l-3 13H6zM7 8a5 5 0 0 1 10 0M9 12v5M15 12v5"/>',
   drying_rack: '<path d="M2 5h20M5 5v16M19 5v16M8 5v10h8V5M8 12h8"/>',
   wardrobe: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M12 2v15M4 17h16M9 9v3M15 9v3"/>',
-  curtain: '<path d="M2 3h20M4 3v18h5L6 14Q11 10 11 3M20 3v18h-5l3-7Q13 10 13 3"/>',
-  blinds: '<path d="M3 4h18M4 8h16M4 12h16M4 16h16M4 20h16M18 4v16"/>',
   shoe_cabinet: '<rect x="4" y="4" width="16" height="17" rx="1"/><path d="M12 4v17M9 11h1M14 11h1M6 21v2M18 21v2"/>',
   trash_bin: '<path d="M5 7h14M8 4h8M6 7l1 14h10l1-14M10 10v8M14 10v8"/>',
   dumbbells: '<path d="M4 9v6M7 7v10M7 12h10M17 7v10M20 9v6"/>',

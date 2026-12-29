@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util
 
-from . import creativity
+from . import creativity, device_reactions
 from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
@@ -135,9 +135,9 @@ class EditingMixin:
         opening = self.apartment.openings.get(opening_id)
         previous_room = opening.room_id if opening else None
         self.apartment.move_opening(opening_id, room_id, side, offset)
-        if (
-            previous_room != room_id
-            and f"opening:{opening_id}" in self.apartment.bindings
+        if previous_room != room_id and any(
+            device_reactions.placed(self.apartment, key) is opening
+            for key in self.apartment.bindings
         ):
             self._watch_light()
         remount_fixtures(self.apartment, self._placed_lamp())
@@ -149,6 +149,13 @@ class EditingMixin:
         self.apartment.remove_opening(opening_id)
         self._watch_light()
         remount_fixtures(self.apartment, self._placed_lamp())
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_window_shade(self, opening_id: str, kind: str | None) -> None:
+        """Choose a window's curtain or blind; no device is ever moved by this."""
+        self.apartment.set_shade(opening_id, kind)
+        self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

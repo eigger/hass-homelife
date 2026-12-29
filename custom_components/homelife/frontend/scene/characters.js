@@ -582,8 +582,6 @@ export class SceneCharacterMethods {
     }
     for (const item of world.furniture ?? []) {
       const hung = this.furnitureGroups?.get(item.id)?.group.userData;
-      if (hung?.shade) hung.shadeOpen = item.shade_open ?? null;
-      if (item.shade_open != null) hung?.shade?.(item.shade_open);
       if (item.energy) this.furnitureGroups?.get(item.id)?.group.userData.energy?.(item.energy);
       if (item.memo_notes != null) this.furnitureGroups?.get(item.id)?.group.userData.memo?.(item.memo_notes);
       if (item.snow && hung?.snowman) hung.snowman.state = item.snow;

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import creativity, feelings, memory_rules, outings, safety, sleep_dreams
+from . import creativity, feelings, memory_rules, outings, safety, shade, sleep_dreams
 from .const import (
     MAX_RESIDENTS,
     RESIDENT_ID,
@@ -82,8 +82,6 @@ FURNITURE_SIZES = {
     "laundry_basket": (10, 10),
     "drying_rack": (18, 10),
     "wardrobe": (18, 12),
-    "curtain": (20, 6),
-    "blinds": (20, 6),
     "shoe_cabinet": (14, 8),
     "trash_bin": (8, 8),
     "piano": (20, 10),
@@ -388,6 +386,8 @@ class Apartment:
     furniture: dict[str, Furniture] = field(default_factory=dict)
     openings: dict[str, Opening] = field(default_factory=dict)
     bindings: dict[str, str] = field(default_factory=dict)
+    # {window opening ID: shade type}; see shade.py.
+    shades: dict[str, str] = field(default_factory=dict)
     rotations: dict[str, int] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     residents: dict[str, ResidentMember] = field(default_factory=dict)
@@ -579,6 +579,11 @@ class Apartment:
             cls._restore_bowls(data.get("bowls")),
             soil_thresholds=soil_thresholds,
         )
+        saved_shades = data.get("shades")
+        if isinstance(saved_shades, dict):
+            apartment.shades = {
+                str(k): v for k, v in saved_shades.items() if v in shade.TYPES
+            }
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
         apartment.auto_display = data.get("auto_display") is not False
@@ -758,6 +763,7 @@ class Apartment:
                 for op in self.openings.values()
             ],
             "bindings": dict(self.bindings),
+            "shades": dict(self.shades),
             "rotations": dict(self.rotations),
             "soil_thresholds": dict(self.soil_thresholds),
             "bowls": dict(self.bowls),
@@ -1319,6 +1325,14 @@ class Apartment:
             opening = self.openings[target_id]
             entity_id = self.bindings.get(key)
             return (opening.room_id, opening.kind, entity_id) if entity_id else None
+        if target_type == "shade":
+            opening = self.openings.get(shade.split_target(target_id)[0])
+            entity_id = self.bindings.get(key)
+            return (
+                (opening.room_id, "window", entity_id)
+                if opening and entity_id
+                else None
+            )
         if target_type == "light" and target_id in self.lights:
             light = self.lights[target_id]
             return (
@@ -1328,7 +1342,38 @@ class Apartment:
             )
         return None
 
+    def shade_layers(self, opening_id: str) -> tuple[str, ...]:
+        """The layers a window has, sheer first."""
+        return shade.LAYERS.get(self.shades.get(opening_id, ""), ())
+
+    def set_shade(self, opening_id: str, kind: str | None) -> None:
+        """Choose a window's treatment; None goes back to the plain drapes.
+
+        Links of layers the new type lacks are removed with it.
+        """
+        opening = self.openings.get(opening_id)
+        if opening is None or opening.kind != "window":
+            raise HomeAssistantError("invalid_opening")
+        if kind is None:
+            self.shades.pop(opening_id, None)
+        elif kind in shade.TYPES:
+            self.shades[opening_id] = kind
+        else:
+            raise HomeAssistantError("invalid_value")
+        self._prune_invalid_bindings()
+
     def _prune_invalid_bindings(self) -> None:
+        self.shades = {
+            opening_id: kind
+            for opening_id, kind in self.shades.items()
+            if (opening := self.openings.get(opening_id)) is not None
+            and opening.kind == "window"
+        }
+        layer_keys = {
+            shade.key(opening_id, layer)
+            for opening_id in self.shades
+            for layer in self.shade_layers(opening_id)
+        }
         self.requestable = (
             {
                 key: kinds
@@ -1345,6 +1390,7 @@ class Apartment:
                 key.startswith("furniture:") and key.partition(":")[2] in self.furniture
             )
             or (key.startswith("opening:") and key.partition(":")[2] in self.openings)
+            or key in layer_keys
         }
         self.rotations = {
             item_id: rot
@@ -1389,6 +1435,10 @@ class Apartment:
             self.get_furniture(target_id)
         elif target_type == "opening":
             if target_id not in self.openings:
+                raise HomeAssistantError("invalid_opening")
+        elif target_type == "shade":
+            opening_id, layer = shade.split_target(target_id)
+            if layer not in self.shade_layers(opening_id):
                 raise HomeAssistantError("invalid_opening")
         else:
             raise HomeAssistantError("invalid_entity")

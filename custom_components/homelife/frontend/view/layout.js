@@ -257,6 +257,12 @@ export const dioramaLayout = `
                 <label><span data-diorama-text="finishColor"></span><select name="color"></select></label>
                 <button type="submit" data-diorama-text="applyFinish"></button>
               </form>
+              <form class="window-shade-form" hidden>
+                <strong data-diorama-text="windowShade"></strong>
+                <label><span data-diorama-text="shadeType"></span><select name="type"></select></label>
+                <button type="submit" data-diorama-text="applyFinish"></button>
+                <label class="window-shade-part"><span data-diorama-text="shadePart"></span><select name="part"></select></label>
+              </form>
               <div class="inspector-ha-card">
                 <div class="inspector-ha-head">
                   <span data-diorama-text="haSectionTitle"></span>

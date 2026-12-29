@@ -21,7 +21,6 @@ from . import (
     cycles,
     energy,
     feelings,
-    housework,
     jangdok,
     memo,
     outings,
@@ -218,18 +217,22 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMix
             if low_battery(state)
         )
 
-    def _shade_shown_open(self, item_id: str, clock: datetime) -> bool:
-        """Whether a curtain or blind object is drawn open right now."""
-        stamp = getattr(self, "_shades", {}).get(item_id)
-        if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour):
-            return stamp[1] == 7
-        return 8 <= clock.hour <= 19
+    def _window_shade(self, opening_id: str, clock: datetime) -> dict:
+        """A window's treatment as the screen draws it.
 
-    def _virtual_shade(self, item) -> bool:
-        """A curtain or blind with no real cover: only the drawing opens and shuts it."""
-        return item.kind in housework.SHADES and not self.apartment.bindings.get(
-            f"furniture:{item.id}", ""
-        ).startswith("cover.")
+        A linked layer that stops answering keeps the place it was last seen in;
+        only the drawing uses that, and it is marked unknown.
+        """
+        seen = self.__dict__.setdefault("_shade_seen", {})
+        layers = {}
+        for layer, position in self._shade_positions(opening_id, clock).items():
+            where = (opening_id, layer)
+            if position is None:
+                layers[layer] = {"position": seen.get(where, 100), "unknown": True}
+            else:
+                seen[where] = position
+                layers[layer] = {"position": position}
+        return {"type": self.apartment.shades[opening_id], "layers": layers}
 
     def _window_spots(self, space, window) -> list[tuple[float, float]]:
         """Clear floor at a window, the same spots a visiting bird is watched from."""
@@ -651,9 +654,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMix
         data = self.apartment.dump()
         clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         for piece in data["furniture"]:
-            if piece["kind"] in housework.SHADES:
-                piece["shade_open"] = self._shade_shown_open(piece["id"], clock)
-            elif piece["kind"] == jangdok.JARS:
+            if piece["kind"] == jangdok.JARS:
                 seen = getattr(self, "_lids_seen", None)
                 piece["lid_open"] = jangdok.is_open(
                     getattr(self, "_lids", {}).get(piece["id"]),
@@ -669,6 +670,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMix
                 piece["energy"] = self._energy_piece(piece["id"], piece["kind"], clock)
             elif piece["kind"] == christmas.TRIM.MAT:
                 piece["trimmed"] = self._tree_trimmed(clock)
+        for opening in data["openings"]:
+            if opening["id"] in self.apartment.shades:
+                opening["shade"] = self._window_shade(opening["id"], clock)
         data["room_sizes"] = ROOM_SIZES
         data["yard_only_furniture"] = sorted(YARD_ONLY)
         if self.apartment.yard is not None:

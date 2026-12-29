@@ -41,7 +41,7 @@ def parse_key(key: Any) -> tuple[str, str] | None:
     if not isinstance(key, str):
         return None
     target_type, _, target_id = key.partition(":")
-    if target_type in ("furniture", "opening", "light") and target_id:
+    if target_type in ("furniture", "opening", "light", "shade") and target_id:
         return target_type, target_id
     return None
 
@@ -75,6 +75,9 @@ def eligible_kinds(
     ):
         return ()
     if domain == "cover" and target_type == "opening" and object_kind != "window":
+        return ()
+    # A shade layer is a cover; the sheer lets the light in either way.
+    if target_type == "shade" and (domain != "cover" or key.endswith(":sheer")):
         return ()
     if domain == "light" and target_type == "opening":
         return ()

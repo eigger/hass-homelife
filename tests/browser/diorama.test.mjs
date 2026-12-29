@@ -2751,8 +2751,6 @@ poseTest("the panel and card place residents at their leisure objects and releas
       [
         ["drying_rack", [18, 10], "person_active", "rest", {household_step:"hang"}],
         ["wardrobe", [18, 12], "person_casual", "rest", {household_step:"store"}],
-        ["curtain", [20, 6], "person_relaxed", "rest", {household_step:"open_shade"}],
-        ["blinds", [20, 6], "person_active", "rest", {household_step:"close_shade"}],
       ],
       [
         ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
@@ -2800,8 +2798,7 @@ poseTest("the panel and card place residents at their leisure objects and releas
         for (const [index, [kind, size, species, activity, extra, partner]] of batch.entries()) {
           const x = index % 2 ? 73 : 25;
           const y = index < 2 ? 23 : 69;
-          world.furniture.push({ id: kind, room_id: "home", kind, x, y,
-            ...(kind === "curtain" || kind === "blinds" ? { shade_open: kind === "curtain" } : {}) });
+          world.furniture.push({ id: kind, room_id: "home", kind, x, y });
           world.furniture_sizes[kind] = size;
           world.rotations[kind] = index % 2 ? 90 : 0;
           world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
@@ -2823,13 +2820,9 @@ poseTest("the panel and card place residents at their leisure objects and releas
             && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
         });
       }
-      if (batch.some(([kind]) => kind === "curtain")) {
-        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
-          const model = (kind) => renderer.furnitureGroups.get(kind).group;
-          return model("curtain").children.some(child => child.scale.x === 0.24)
-            && !model("blinds").children.some(child => child.scale.y === 0.24)
-            && model("drying_rack").userData.towels.every(towel => towel.visible);
-        }));
+      if (batch.some(([kind]) => kind === "drying_rack")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+          renderer.furnitureGroups.get("drying_rack").group.userData.towels.every(towel => towel.visible)));
       }
       if (batch.some(([kind]) => kind === "vacuum_stand")) {
         const clean = await page.evaluate(() => {
@@ -7630,7 +7623,7 @@ poseTest("HA-05 welcome, HA-15 device transitions, pet poses and dancing on pane
       ["oven", "device_start", "device_start"], ["oven", "wait_cooking", "pet_breeze"],
       ["oven", "cooking_done", "pet_bask"], ["washer", "await_finish", "pet_watch_tv"],
       ["coffee_machine", "smell_coffee", "pet_groove"], ["humidifier", "enjoy_mist", "pet_breeze"],
-      ["curtain", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
+      ["air_purifier", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
       ["entry_door", "welcome_home", "pet_welcome"],
       ["turntable", "rest", "rest"],
     ]) {

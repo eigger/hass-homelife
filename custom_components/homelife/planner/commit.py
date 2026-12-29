@@ -163,7 +163,9 @@ def serving(cooking: dict, who: str, meal, *, dish, kimchi):
 
 def _furniture_marks(home, shades: dict, lids: dict) -> None:
     furniture = home.apartment.furniture
-    home._shades = {key: stamp for key, stamp in shades.items() if key in furniture}
+    home._shades = {
+        key: stamp for key, stamp in shades.items() if key in home.apartment.openings
+    }
     home._lids = {key: lid for key, lid in lids.items() if key in furniture}
 
 

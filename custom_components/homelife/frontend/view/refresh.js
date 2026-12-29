@@ -564,15 +564,36 @@ export class ViewRefreshMethods {
             Math.abs(d.y - this.doorSelection.y) < 0.05
         )
       : null;
-    const openingTarget = info?.targetType === "opening" && this.opening
+    const openingTarget = ["opening", "shade"].includes(info?.targetType) && this.opening
       ? this.opening
       : liveDoor
         ? { id: this.doorSelection.key, color: liveDoor.color ?? "default" }
         : null;
     openingForm.hidden = bindingOpen || !openingTarget;
+    this.refreshShadeForm(openingForm.hidden);
     if (!openingForm.hidden && openingTarget) {
       setup(openingForm, openingTarget, [["color", ["default", "white", "charcoal", "oak", "walnut", "sage", "navy"]]]);
     }
+  }
+
+  refreshShadeForm(hidden) {
+    const form = this.find(".window-shade-form");
+    const op = this.opening;
+    form.hidden = hidden || op?.kind !== "window";
+    if (form.hidden) return;
+    const { type, part } = form.elements;
+    const saved = op.shade?.type ?? "plain";
+    const sig = `${op.id}:${saved}`;
+    // A choice not yet applied survives a refresh.
+    options(type, ["plain", "none", "curtain", "blinds", "double"].map((value) => [value, this.copy[`shade_${value}`]]),
+      form.dataset.saved === sig ? type.value : saved);
+    form.dataset.saved = sig;
+    type.disabled = this.pending;
+    const layers = Object.keys(op.shade?.layers ?? {});
+    form.querySelector(".window-shade-part").hidden = !layers.length;
+    options(part, [["", this.copy.part_glass], ...layers.map((layer) => [layer, this.copy[`layer_${layer}`]])],
+      this.selectedShadeLayer() ?? "");
+    part.disabled = this.pending;
   }
 
   refreshRoomPlacement(selected) {

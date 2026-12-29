@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from ... import creativity, family, feelings, media
+from ... import creativity, family, feelings, media, shade
 from ... import device_reactions as devices
 from ...appliances import CLEANING, DONE, ERROR, FRIDGE_PEEK_WINDOW
 from ...const import PET_KINDS
@@ -284,9 +284,14 @@ def _resident_device_reaction(
     choices = []
     pet = member and member.kind in PET_KINDS
     human = not member or member.kind.startswith("person_")
-    for item in (*room_items, *room_windows):
-        window = item in room_windows
-        key = f"opening:{item.id}" if window else f"furniture:{item.id}"
+    keyed = [(item, False, f"furniture:{item.id}") for item in room_items]
+    for item in room_windows:
+        keyed.append((item, True, f"opening:{item.id}"))
+        keyed.extend(
+            (item, True, shade.key(item.id, layer))
+            for layer in shade.LAYERS["double"] + ("curtain", "blinds")
+        )
+    for item, window, key in keyed:
         signal = readings.signal(key, item, human, now)
         if signal is None:
             continue

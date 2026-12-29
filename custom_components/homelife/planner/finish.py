@@ -169,8 +169,8 @@ def _history(turn: Turn) -> None:
         else:
             turn.leisure_step = None
     elif turn.leisure_step in ("open_shade", "close_shade"):
-        if turn.target_item is turn.leisure_item:
-            batch.shades[turn.target_item.id] = (
+        if turn.target_item is None and turn.welcome_door is not None:
+            batch.shades[turn.welcome_door.id] = (
                 tick.local_day,
                 turn.hour,
                 tick.slot_base,
@@ -463,6 +463,8 @@ def _view(turn: Turn) -> None:
                 *hobbies.STEP_PLACES.get(turn.leisure_step, ()),
             )
             and turn.target_item.kind not in hobbies.EXERCISE_KINDS
+            or turn.opening_id
+            and turn.leisure_step in ("open_shade", "close_shade")
             else None,
             # Whose cloth or dustbin it is, when used at another piece.
             household_source_id=turn.leisure_source.id
