@@ -28,7 +28,6 @@ class BackendChangesTest(unittest.TestCase):
         git.return_value = (
             b"custom_components/homelife/frontend/scene/room.js\0"
             b"tests/frontend/room.test.mjs\0tests/browser/fixture.html\0"
-            b".github/scripts/frame_changes.py\0.github/scripts/test_frame_changes.py\0"
             b".github/scripts/frontend_merge.py\0.github/scripts/test_frontend_merge.py\0"
             b".github/workflows/frontend.yml\0scripts/capture-frames.mjs\0"
             b"package.json\0package-lock.json\0.npmrc\0.nvmrc\0"

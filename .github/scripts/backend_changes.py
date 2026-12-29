@@ -12,8 +12,6 @@ FRONTEND_DIRS = (
     "tests/browser/",
 )
 FRONTEND_FILES = {
-    ".github/scripts/frame_changes.py",
-    ".github/scripts/test_frame_changes.py",
     ".github/scripts/frontend_merge.py",
     ".github/scripts/test_frontend_merge.py",
     ".github/workflows/frontend.yml",
