@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
-from itertools import chain
+from itertools import chain, count
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
@@ -25,6 +25,7 @@ from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
 
 _LOGGER = logging.getLogger(__name__)
+_DOOR_IDS = count()
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
 
 
@@ -234,6 +235,16 @@ class Door:
     y: float
     axis: str
     color: str = "default"
+
+    def __post_init__(self) -> None:
+        # Which door this is, while HA runs. Not a field: it is neither saved nor
+        # compared, and a door moves by taking it along (see moved_from).
+        self.uid = next(_DOOR_IDS)
+
+    def moved_from(self, door: Door) -> Door:
+        """Say that this door is that one, standing somewhere else."""
+        self.uid = door.uid
+        return self
 
 
 @dataclass
@@ -955,7 +966,7 @@ class Apartment:
                 )
                 next_doors[idx] = Door(
                     door.rooms, wall_x, door_y, "vertical", door.color
-                )
+                ).moved_from(door)
             elif (
                 cand.y + cand.height == other.y or other.y + other.height == cand.y
             ) and (
@@ -972,7 +983,7 @@ class Apartment:
                 )
                 next_doors[idx] = Door(
                     door.rooms, door_x, wall_y, "horizontal", door.color
-                )
+                ).moved_from(door)
             else:
                 return None
         return next_doors
@@ -1122,6 +1133,7 @@ class Apartment:
         if space.kind == YARD:
             door = self._yard_door(placed, anchor, door)
         door.color = own[0].color
+        door.moved_from(own[0])
         next_doors = list(self.doors)
         next_doors[next_doors.index(own[0])] = door
         next_doors = [d for d in next_doors if d is door or d not in connections]
@@ -1883,7 +1895,9 @@ class Apartment:
             raise HomeAssistantError("opening_occupied")
         door_x = cell_along + 0.5 if cell_axis == "horizontal" else float(cell_fixed)
         door_y = float(cell_fixed) if cell_axis == "horizontal" else cell_along + 0.5
-        moved = Door(shared_rooms, door_x, door_y, cell_axis, target_door.color)
+        moved = Door(
+            shared_rooms, door_x, door_y, cell_axis, target_door.color
+        ).moved_from(target_door)
         candidate = list(self.doors)
         candidate[match_idx] = moved
         if not self._doors_connected(candidate):

@@ -508,6 +508,11 @@ DOOR_EDITS = {
         "resize_space",
         {"room_id": "home", "width": 3, "height": 5, "sides": ["north"]},
     ),
+    # So narrow that both doors end up in one spot.
+    "collapse": lambda doors: (
+        "resize_space",
+        {"room_id": "home", "width": 3, "height": 1, "sides": ["south"]},
+    ),
 }
 
 
@@ -518,6 +523,7 @@ async def test_doors_between_the_same_rooms_keep_their_own_color(
     client = await hass_ws_client()
     await _two_colored_doors(entry, client)
     apartment = entry.runtime_data.apartment
+    apartment.furniture.clear()
     command, data = DOOR_EDITS[edit](apartment.doors)
     before = _plan(entry)
     result = await _ok(client, command, **data)
@@ -608,6 +614,8 @@ DOOR_CASES = {
             lambda entry, made, edit=edit: edit(entry.runtime_data.apartment.doors),
         )
         for name, edit in DOOR_EDITS.items()
+        # Two doors in one spot cannot be painted apart; the test above covers it.
+        if name != "collapse"
     },
 }
 
@@ -659,3 +667,57 @@ async def test_paint_on_a_door_follows_that_door(
         await _history(client, history_id, "redo")
         assert _colors(entry) == {**after, new[color]: "white"}
         await _paint(client, new[color], color)
+
+
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+async def test_a_yard_door_landing_where_another_stood(
+    hass, entry, hass_ws_client, offset
+):
+    """Moving the yard drops one of its two doors; the other may take its spot."""
+    client = await hass_ws_client()
+    apartment = entry.runtime_data.apartment
+    apartment.furniture.clear()
+    await _ok(
+        client, "add_space", anchor="home", kind="yard", side="south", width=3, height=2
+    )
+    await _ok(client, "add_opening", room_id="hall", side="east", offset=0, kind="door")
+    for cell in range(3):
+        kitchen = apartment.doors[1]
+        response = await _command(
+            client,
+            "move_door",
+            **_spot(kitchen),
+            room_id="home",
+            side="south",
+            offset=cell,
+        )
+        if response["success"]:
+            break
+    yard = apartment.yard
+    twins = [door for door in apartment.doors if yard.id in door.rooms]
+    assert len(twins) == 2
+    for door, color in zip(twins, ("sage", "oak"), strict=True):
+        await _ok(client, "set_door_finish", **_spot(door), color=color)
+    placed, _door = apartment._placement(
+        yard, apartment.spaces["home"], "south", offset
+    )
+    before = _plan(entry)
+    result = await _ok(
+        client,
+        "move_space",
+        room_id=yard.id,
+        anchor="home",
+        side="south",
+        offset=offset,
+        expected_x=yard.x,
+        expected_y=yard.y,
+        target_x=placed.x,
+        target_y=placed.y,
+    )
+    if result is None:
+        return
+    after = _plan(entry)
+    await _history(client, result["history_id"], "undo")
+    assert _plan(entry) == before
+    await _history(client, result["history_id"], "redo")
+    assert _plan(entry) == after
