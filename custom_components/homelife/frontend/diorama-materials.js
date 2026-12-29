@@ -495,21 +495,34 @@ function makeSunbeamTexture() {
   return tex;
 }
 
-function makeCornerAOTexture() {
+// ``gaps`` names the parts of a side, as fractions of it, that have no wall to darken the floor.
+function makeCornerAOTexture(gaps = {}) {
   const canvas = makeCanvas(128, 128, (g) => {
     g.clearRect(0, 0, 128, 128);
-    const drawEdge = (x0, y0, x1, y1) => {
+    const drawEdge = (side, x0, y0, x1, y1) => {
+      g.save();
+      if (gaps[side]) {
+        const across = side === "north" || side === "south";
+        g.beginPath();
+        g.rect(0, 0, 128, 128);
+        for (const [from, to] of gaps[side]) {
+          if (across) g.rect(from * 128, 0, (to - from) * 128, 128);
+          else g.rect(0, from * 128, 128, (to - from) * 128);
+        }
+        g.clip("evenodd");
+      }
       const grad = g.createLinearGradient(x0, y0, x1, y1);
       grad.addColorStop(0, "rgba(38, 28, 20, 0.42)");
       grad.addColorStop(0.5, "rgba(38, 28, 20, 0.12)");
       grad.addColorStop(1, "rgba(38, 28, 20, 0)");
       g.fillStyle = grad;
       g.fillRect(0, 0, 128, 128);
+      g.restore();
     };
-    drawEdge(0, 0, 0, 18);
-    drawEdge(0, 128, 0, 110);
-    drawEdge(0, 0, 18, 0);
-    drawEdge(128, 0, 110, 0);
+    drawEdge("north", 0, 0, 0, 18);
+    drawEdge("south", 0, 128, 0, 110);
+    drawEdge("west", 0, 0, 18, 0);
+    drawEdge("east", 128, 0, 110, 0);
   });
   return new THREE.CanvasTexture(canvas);
 }
@@ -1475,6 +1488,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
     get texFootprints() { return sprite.footprints ?? fallbackFootprints; },
     get texSunbeam() { return sprite.sunbeam ?? fallbackSunbeam; },
     texCornerAO,
+    makeCornerAO: makeCornerAOTexture,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matCurtain, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,

@@ -242,6 +242,24 @@ export class SceneInteractionMethods {
     if (!preview || !this.spacesById.size) return;
 
     const { cx, cz } = this.worldOrigin;
+    if (preview.cells) {
+      // The wall cells chosen to be taken away or stood up, and the doors that would follow.
+      for (const [list, color, height] of [[preview.cells, "#a4eb82", 0.62], [preview.doors, "#ffe58f", 1.08]]) {
+        for (const item of list) {
+          const flat = item.axis === "horizontal";
+          const length = list === preview.cells ? 0.9 : 0.68;
+          const mark = new THREE.Mesh(
+            new THREE.BoxGeometry(flat ? length : 0.2, height, flat ? 0.2 : length),
+            new THREE.MeshBasicMaterial({ color: preview.occupied ? "#ff7668" : color, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false })
+          );
+          // Seen through the wall it stands for.
+          mark.renderOrder = 2;
+          mark.position.set(item.x - cx, height / 2, item.y - cz);
+          this.previewGroup.add(mark);
+        }
+      }
+      return;
+    }
     const color = preview.occupied ? "#ff7668" : "#a4eb82";
     const px = preview.x - cx + preview.width / 2;
     const pz = preview.y - cz + preview.height / 2;

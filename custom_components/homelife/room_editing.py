@@ -236,6 +236,39 @@ class EditingMixin:
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
+    def async_set_wall_open(
+        self, room_id: str, side: str, offsets: list[int], opened: bool
+    ) -> None:
+        """Take wall cells away between two rooms, or stand them up again."""
+        if self.apartment.set_wall_open(
+            room_id, side, offsets, opened, placed_lamp=self._placed_lamp()
+        ):
+            self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def preview_wall_open(
+        self, room_id: str, side: str, offsets: list[int], opened: bool
+    ) -> dict[str, Any]:
+        """What set_wall_open would do, without doing any of it."""
+        try:
+            plan = self.apartment.plan_wall_open(
+                room_id, side, offsets, opened, placed_lamp=self._placed_lamp()
+            )
+        except HomeAssistantError as err:
+            return {"error": str(err)}
+        return {
+            "error": None,
+            "added_doors": [
+                {"x": d.x, "y": d.y, "axis": d.axis} for d in plan.added_doors
+            ],
+            "removed_doors": [
+                {"x": d.x, "y": d.y, "axis": d.axis} for d in plan.removed_doors
+            ],
+            "removed_openings": list(plan.removed_openings),
+            "blocked": list(plan.blocked),
+        }
+
+    @callback
     def async_set_window_shade(self, opening_id: str, kind: str | None) -> None:
         """Choose a window's curtain or blind; no device is ever moved by this."""
         self.apartment.set_shade(opening_id, kind)

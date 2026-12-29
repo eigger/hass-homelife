@@ -250,7 +250,7 @@ SPACE-01~08을 마치면 다음을 사용자가 직접 할 수 있다.
 | SPACE-03 | 완료 | [#372](https://github.com/eigger/hass-homelife/pull/372) | 위치 계산은 `keep_place.py`의 순수 함수이며 네 벽 × 1·2·3·4·20칸 사이의 늘림·줄임 × 회전 0·90도 표 검사와 새 크기 변경 브라우저 검사(1440×900·390×844)를 통과했다. 방향을 고르면 서버가 저장하지 않고 먼저 계산해(`dry_run`) 걸린 가구와 없어지는 창문을 알려 준다. 스탠드와 천장등은 편집 범위(10~90%) 안으로 당긴다. 실제 HA와 휴대 기기에서는 확인하지 않았다 |
 | SPACE-04 | 완료 | [#373](https://github.com/eigger/hass-homelife/pull/373) | 구조 명령 14개(방 추가·이동·크기, 문·창문·커튼, 천장등·스탠드)마다 되돌리기 → 다시 실행의 저장 데이터와 스탠드 위치가 같은지 표 검사로 확인했고, HA 서비스 호출이 없다. 크기 변경 브라우저 검사에 되돌리기·다시 실행을 더해 1440×900·390×844에서 통과했다(서버는 픽스처 대역). 기록은 `layout_history.py`의 `LAYOUT_VALUES` 표를 따르며, 새 구조 명령은 `websocket.py`의 `_edit_layout`으로 보내면 된다. 기록한 뒤 가구를 지웠다가 되돌려 부탁 허용이나 흙 기준이 없어지면 앞의 구조 되돌리기는 거부된다. 실제 HA와 휴대 기기에서는 확인하지 않았다 |
 | SPACE-05a | 완료 | [#374](https://github.com/eigger/hass-homelife/pull/374) | 서버는 `connections.py`, 화면은 `scene/shared.js`의 `connections`이며 `tests/connection_cases.json` 한 표로 둘을 비교한다. 달라지는 것은 이웃 방 쪽에 저장한 벽 문을 물건·반려동물 자리와 러그가 이 방에서도 비우는 것뿐이다. 벽 칸의 점유 판정(`_door_on_cell`, `_full_wall`/`clearRuns`)과 방과 함께 옮기거나 없애는 구조 문 세기는 그대로다. 05b의 `open`은 두 `connections` 함수에 더하고, 연결로 셀지는 `via`를 거르는 곳(`_doors_connected`, `preservesConnections`)과 `door`가 있는 것만 쓰는 곳을 확인한다. 화면 비교와 실제 HA는 확인하지 않았다 |
-| SPACE-05b | 대기 | | |
+| SPACE-05b | 완료 | 이 PR | 저장은 `Opening`의 `kind: open` 칸, 명령은 `set_wall_open`(`dry_run` 지원)이다. 넓은 통로는 칸 가운데와 이웃한 두 칸의 경계에 지나갈 점을 둔다. `open`만으로 이어진 방도 옮기고 지우며, 옮기면 열린 칸은 따라가지 않고 가운데에 문이 생긴다. 두 방 이상과 이어진 방은 지금처럼 옮기거나 지울 수 없다. `open`은 색·커튼·기기·이름을 가질 수 없다. 예전 버전 확인: c356ef9의 `restore`에 3칸을 연 새 저장 데이터를 넣어 방 3개, 가구 9/9, 문 1개로 열렸고 `open` 칸만 벽으로 돌아갔다. 화면은 `?plan` 확인용 집에서 Chromium으로 봤고 실제 HA와 실기기 터치는 확인하지 않았다 |
 | SPACE-06 | 대기 | | |
 | SPACE-07 | 대기 | | |
 | SPACE-08a | 대기 | | |

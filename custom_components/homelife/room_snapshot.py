@@ -30,7 +30,7 @@ from . import (
 )
 from .apartment import (
     FURNITURE_SIZES,
-    OPENING_KINDS,
+    PLACED_OPENING_KINDS,
     PROP_SIZES,
     ROOM_SIZES,
 )
@@ -678,7 +678,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin, PhotosMixin, SnacksMix
         if self.apartment.yard is not None:
             data["yard_furniture"] = sorted(YARD_FURNITURE)
         data["furniture_sizes"] = {**FURNITURE_SIZES, **PROP_SIZES}
-        data["opening_kinds"] = list(OPENING_KINDS)
+        data["opening_kinds"] = list(PLACED_OPENING_KINDS)
         area_registry = (
             self._room_area_registry()
             if any(space.get("area_id") for space in data["spaces"])

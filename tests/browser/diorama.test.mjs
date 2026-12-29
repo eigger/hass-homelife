@@ -10183,3 +10183,106 @@ test("the resident card hands over a snack and shows the answer", async () => {
     await new Promise(done => server.close(done));
   }
 });
+
+test("a wall between two rooms is taken away and stood up again from the room tab", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      await page.evaluate(() => document.querySelector("homelife-card").remove());
+      const frames = () => page.evaluate(async () => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const step = async () => { d.wake(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+        await step();
+        for (let i = 0; i < 200 && d.renderer.isSettling(); i++) await step();
+        await step();
+      });
+      // How high the house stands on the line between the living room and the main room, per cell.
+      const heights = () => page.evaluate(async () => {
+        const { Raycaster, Vector3 } = await import("/vendor/three.module.min.js");
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        r.houseRoot.updateMatrixWorld(true);
+        const { cx, cz } = r.worldOrigin;
+        return [0, 1, 2, 3, 4].map((offset) => {
+          const ray = new Raycaster(new Vector3(5 - cx, 5, offset + 0.5 - cz), new Vector3(0, -1, 0));
+          const hit = ray.intersectObject(r.houseRoot, true).find(({ object }) => object.isMesh && object.visible
+            && !(object.material.transparent && object.material.opacity < 1) && object.material.colorWrite !== false);
+          return hit ? Math.round(hit.point.y * 100) / 100 : null;
+        });
+      });
+      const shoot = async (name) => {
+        if (!process.env.WALL_SHOTS) return;
+        await frames();
+        await page.screenshot({ path: `${process.env.WALL_SHOTS}/${name}-${viewport.width}.png` });
+      };
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.editTab = "rooms";
+        d.roomId = "home";
+        d.refresh();
+      });
+      const panel = page.locator("homelife-panel");
+      // A narrow screen keeps the editor folded away.
+      const narrow = viewport.width < 500;
+      const editor = () => narrow ? panel.locator(".mobile-editor-toggle").click() : null;
+      await editor();
+      await panel.locator(".wall-details > summary").click();
+      await panel.locator(".plan-wall select").selectOption("east:main");
+      assert.equal(await panel.locator(".wall-cells button").count(), 5);
+      const open = panel.locator(".wall-open"), close = panel.locator(".wall-close");
+      await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.find(".wall-open").disabled);
+      assert.equal(await close.isDisabled(), true);
+      assert.match(await panel.locator(".wall-status").innerText(), /문 1개가 함께 없어져요/);
+      for (const box of await panel.locator(".wall-cells button").evaluateAll((list) => list.map((el) => el.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(box));
+      }
+      await frames();
+      assert.ok((await heights()).every((height) => height > 0.3), JSON.stringify(await heights()));
+      await shoot("before");
+      await open.click();
+      await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.find(".wall-close").disabled);
+      await frames();
+      const sent = await page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/set_wall_open" && !call.dry_run));
+      assert.deepEqual(sent.map(({ side, offsets, open }) => [side, offsets, open]), [["east", [0, 1, 2, 3, 4], true]]);
+      await panel.locator(".wall-details > summary").click();
+      await frames();
+      assert.ok((await heights()).every((height) => height < 0.05), JSON.stringify(await heights()));
+      await shoot("open");
+      for (const view of ["plan", "focus"]) {
+        await page.evaluate((view) => {
+          const d = document.querySelector("homelife-panel").diorama;
+          d.setEditing(false);
+          if (view === "plan") d.find('[data-diorama-action="top-view"]').click();
+          else { d.find('[data-diorama-action="top-view"]').click(); d.focusRoomView("home"); }
+        }, view);
+        await shoot(`open-${view}`);
+      }
+      // Two of its cells stood up again: the others stay open, so no door is needed.
+      await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(true); d.editTab = "rooms"; d.roomId = "home"; d.refresh(); });
+      await panel.locator(".wall-details > summary").click();
+      for (const number of [1, 2, 3]) await panel.locator(".wall-cells button").nth(number - 1).click();
+      await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.find(".wall-close").disabled);
+      assert.equal(await open.isDisabled(), true);
+      assert.equal(await panel.locator(".wall-status").innerText(), "");
+      await close.click();
+      await panel.locator(".wall-details > summary").click();
+      await frames();
+      const after = await heights();
+      assert.deepEqual(after.map((height) => height > 0.3), [false, false, false, true, true], JSON.stringify(after));
+      await shoot("partial");
+      await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(false); d.find('[data-diorama-action="top-view"]').click(); });
+      await shoot("partial-plan");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

@@ -11,7 +11,7 @@ from uuid import uuid4
 from homeassistant.exceptions import HomeAssistantError
 
 from . import creativity, feelings, memory_rules, outings, safety, shade, sleep_dreams
-from .connections import connections
+from .connections import OPEN_WALL, connections
 from .const import (
     DOMAIN,
     MAX_RESIDENTS,
@@ -192,7 +192,10 @@ WALKABLE_FURNITURE = {"rug", "runner_rug"}
 # other blankets are in its way. Rugs likewise only meet rugs; everything else is a floor piece.
 BLANKET_KIND = "electric_blanket"
 FURNITURE_WALL_CLEARANCE = 0.10
-OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
+# What can be put on a wall by hand. OPENING_KINDS also has the cells without a
+# wall, which only set_wall_open makes and unmakes.
+PLACED_OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
+OPENING_KINDS = (*PLACED_OPENING_KINDS, OPEN_WALL)
 WALL_FINISHES = ("default", "cream", "sage", "blue", "blush", "lavender", "gold")
 FLOOR_FINISHES = ("default", "oak", "tile", "dark")
 FURNITURE_COLORS = ("default", "cream", "sage", "navy", "clay")
@@ -293,6 +296,18 @@ class ResizePlan:
     blocked: tuple[str, ...]
     lost_openings: tuple[str, ...]
     lamp: tuple[int, int] | None
+
+
+@dataclass
+class WallPlan:
+    """What opening or closing wall cells would leave, and what it takes along."""
+
+    home: Apartment
+    changed: bool
+    removed_doors: tuple[Door, ...]
+    removed_openings: tuple[str, ...]
+    added_doors: tuple[Door, ...]
+    blocked: tuple[str, ...]
 
 
 @dataclass
@@ -907,6 +922,7 @@ class Apartment:
             raise HomeAssistantError("invalid_room_size")
         if (space.width, space.height) == (width, height):
             return None
+        cut_off = None
         for cand in self._resize_candidates(space, width, height, sides):
             if any(
                 cand.overlaps(other)
@@ -918,7 +934,20 @@ class Apartment:
                 if sides is not None:
                     raise HomeAssistantError("door_disconnects")
                 continue
-            return self._resized(space, cand, next_doors, placed_lamp)
+            try:
+                return self._resized(space, cand, next_doors, placed_lamp)
+            except HomeAssistantError as err:
+                # Another place may keep the open wall this one would cut.
+                if (
+                    sides is None
+                    and str(err) == "door_disconnects"
+                    and any(op.kind == OPEN_WALL for op in self.openings.values())
+                ):
+                    cut_off = err
+                    continue
+                raise
+        if cut_off is not None:
+            raise cut_off
         raise HomeAssistantError("room_overlap")
 
     @staticmethod
@@ -1018,7 +1047,6 @@ class Apartment:
             rotations=dict(self.rotations),
         )
         preview._prune_invalid_openings()
-
         lamp = None
         if placed_lamp and placed_lamp.room_id == room_id:
             lamp = replace(placed_lamp)
@@ -1126,21 +1154,35 @@ class Apartment:
             raise HomeAssistantError("invalid_space")
         attached = [door for door in self.doors if room_id in door.rooms]
         own = self._own_doors(space)
-        if len(own) != 1 and not (space.kind == YARD and own):
+        if not (space.kind == YARD and own) and (
+            len(own) > 1 or len(self._joined_rooms(space)) != 1
+        ):
             raise HomeAssistantError("room_connects_spaces")
         placed, door = self._placement(space, anchor, side, offset)
         if (placed.x, placed.y) != destination:
             raise HomeAssistantError("room_moved")
         if space.kind == YARD:
             door = self._yard_door(placed, anchor, door)
-        door.color = own[0].color
-        door.moved_from(own[0])
         next_doors = list(self.doors)
-        next_doors[next_doors.index(own[0])] = door
+        if own:
+            door.color = own[0].color
+            door.moved_from(own[0])
+            next_doors[next_doors.index(own[0])] = door
+        else:
+            next_doors.append(door)
         next_doors = [d for d in next_doors if d is door or d not in attached]
-        self._validate_space_change({**self.spaces, room_id: placed}, next_doors)
+        # An open wall does not travel: the room is joined again by the new door.
+        next_openings = {
+            key: op
+            for key, op in self.openings.items()
+            if op.kind != OPEN_WALL or room_id not in self._open_pair(op)
+        }
+        self._validate_space_change(
+            {**self.spaces, room_id: placed}, next_doors, next_openings
+        )
         self.spaces[room_id] = placed
         self.doors = next_doors
+        self.openings = next_openings
         self._prune_invalid_openings()
 
     def _placement(
@@ -1217,11 +1259,17 @@ class Apartment:
 
     def set_opening_finish(self, opening_id: str, color: str) -> None:
         """Set validated frame or door color on a placed opening."""
-        if (opening := self.openings.get(opening_id)) is None:
-            raise HomeAssistantError("invalid_opening")
+        opening = self._placed_opening(opening_id)
         if color not in OPENING_COLORS:
             raise HomeAssistantError("invalid_finish")
         opening.color = color
+
+    def _placed_opening(self, opening_id: str) -> Opening:
+        """A window or door; an open cell has no color, device, name or place."""
+        opening = self.openings.get(opening_id)
+        if opening is None or opening.kind == OPEN_WALL:
+            raise HomeAssistantError("invalid_opening")
+        return opening
 
     def _door_index(self, x: float, y: float, axis: str) -> int:
         for index, door in enumerate(self.doors):
@@ -1241,7 +1289,9 @@ class Apartment:
             raise HomeAssistantError("invalid_space")
         space = self.spaces[room_id]
         # The yard may always go: nothing is reached through it.
-        if space.kind != YARD and len(self._own_doors(space)) > 1:
+        if space.kind != YARD and (
+            len(self._own_doors(space)) > 1 or len(self._joined_rooms(space)) > 1
+        ):
             raise HomeAssistantError("room_connects_spaces")
         remaining_spaces = {
             key: value for key, value in self.spaces.items() if key != room_id
@@ -1328,6 +1378,214 @@ class Apartment:
                     return Door(centered.rooms, x, y, centered.axis)
         raise HomeAssistantError("opening_occupied")
 
+    def _joined_rooms(self, space: Space) -> set[str]:
+        """The rooms this one hangs on: by the plan's own doors or an open wall."""
+        yard = self.yard
+        return {
+            other
+            for link in connections(self, space.id)
+            if (link.door is not None or link.via == OPEN_WALL)
+            and (space.kind == YARD or yard is None or yard.id not in link.rooms)
+            for other in link.rooms
+            if other != space.id
+        }
+
+    def _open_pair(self, op: Opening) -> frozenset[str]:
+        """The two rooms an open cell joins; empty when it joins none."""
+        if (space := self.spaces.get(op.room_id)) is None:
+            return frozenset()
+        try:
+            cell = self._wall_cell(space, op.side, op.offset)
+        except HomeAssistantError:
+            return frozenset()
+        return frozenset(self._shared_rooms_for_cell(*cell) or ())
+
+    def open_cells(self, room_id: str) -> list[tuple[Opening, str, int]]:
+        """This room's cells without a wall, told from its own side."""
+        if (space := self.spaces.get(room_id)) is None:
+            return []
+        sides = {
+            self._wall_cell(space, side, offset): (side, offset)
+            for side in SIDES
+            for offset in range(
+                space.height if side in ("east", "west") else space.width
+            )
+        }
+        return [
+            (op, *sides[cell])
+            for op in self.openings.values()
+            if op.kind == OPEN_WALL
+            and (owner := self.spaces.get(op.room_id)) is not None
+            and (cell := self._wall_cell(owner, op.side, op.offset)) in sides
+        ]
+
+    def set_wall_open(
+        self,
+        room_id: str,
+        side: str,
+        offsets: Iterable[int],
+        opened: bool,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> bool:
+        """Take wall cells away between two rooms, or stand them up again.
+
+        Returns whether anything changed.
+        """
+        plan = self.plan_wall_open(
+            room_id, side, offsets, opened, placed_lamp=placed_lamp
+        )
+        if plan.blocked:
+            raise HomeAssistantError(
+                "fixtures_block_wall",
+                translation_domain=DOMAIN,
+                translation_key="fixtures_block_wall",
+                translation_placeholders={"items": ",".join(plan.blocked)},
+            )
+        if not plan.changed:
+            return False
+        self.doors = plan.home.doors
+        self.openings = plan.home.openings
+        self.rotations = plan.home.rotations
+        for key, moved in plan.home.furniture.items():
+            self.furniture[key].x, self.furniture[key].y = moved.x, moved.y
+        self._prune_invalid_bindings()
+        return True
+
+    def plan_wall_open(
+        self,
+        room_id: str,
+        side: str,
+        offsets: Iterable[int],
+        opened: bool,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> WallPlan:
+        """Work set_wall_open out on a copy, changing nothing here."""
+        if (space := self.spaces.get(room_id)) is None or space.kind == YARD:
+            raise HomeAssistantError("invalid_space")
+        chosen = sorted(set(offsets))
+        cells = {self._wall_cell(space, side, offset): offset for offset in chosen}
+        if not cells:
+            raise HomeAssistantError("invalid_wall_open")
+        already = {
+            self._wall_cell(self.spaces[op.room_id], op.side, op.offset): key
+            for key, op in self.openings.items()
+            if op.kind == OPEN_WALL and op.room_id in self.spaces
+        }
+        doors = list(self.doors)
+        openings = dict(self.openings)
+        added: list[Door] = []
+        if opened:
+            if not all(self._is_shared_cell(*cell, indoor=True) for cell in cells):
+                raise HomeAssistantError("invalid_wall_open")
+            fresh = {c: o for c, o in cells.items() if c not in already}
+            doors = [
+                door
+                for door in doors
+                if not any(self._door_covers(door, cell) for cell in fresh)
+            ]
+            openings = {
+                key: op
+                for key, op in openings.items()
+                if op.kind != "door"
+                or op.room_id not in self.spaces
+                or self._wall_cell(self.spaces[op.room_id], op.side, op.offset)
+                not in fresh
+            }
+            for offset in fresh.values():
+                opening = Opening(uuid4().hex, room_id, side, offset, OPEN_WALL)
+                openings[opening.id] = opening
+            changed = bool(fresh)
+        else:
+            closed = sorted(already.keys() & cells.keys())
+            for cell in closed:
+                del openings[already[cell]]
+            changed = bool(closed)
+
+        preview = replace(
+            self,
+            doors=doors,
+            openings=openings,
+            furniture={key: replace(value) for key, value in self.furniture.items()},
+            rotations=dict(self.rotations),
+        )
+        preview._prune_invalid_openings()
+        if (
+            not opened
+            and changed
+            and self._doors_connected(self.doors)
+            and not preview._doors_connected(preview.doors)
+        ):
+            added = preview._doors_for_closed(closed)
+        self._validate_space_change(preview.spaces, preview.doors, preview.openings)
+
+        from .wall_mount import remount_fixtures
+
+        blocked: tuple[str, ...] = ()
+        if changed:
+            untouched = replace(
+                self,
+                furniture={key: replace(v) for key, v in self.furniture.items()},
+                rotations=dict(self.rotations),
+            )
+            # One that had no place before is not what stands in the way now.
+            before = set(remount_fixtures(untouched, placed_lamp))
+            blocked = tuple(
+                key
+                for key in remount_fixtures(preview, placed_lamp)
+                if key not in before
+            )
+        return WallPlan(
+            preview,
+            changed,
+            tuple(door for door in self.doors if door not in preview.doors),
+            tuple(
+                key
+                for key, op in self.openings.items()
+                if op.kind != OPEN_WALL and key not in preview.openings
+            ),
+            tuple(added),
+            blocked,
+        )
+
+    def _doors_for_closed(self, closed: list[tuple[str, int, int]]) -> list[Door]:
+        """Put in the fewest doors that join what the closed cells cut apart.
+
+        One stands in the middle cell of what was closed between two rooms.
+        """
+        walls: dict[tuple[str, str], list[tuple[str, int, int]]] = {}
+        for cell in closed:
+            if (pair := self._shared_rooms_for_cell(*cell)) is not None:
+                walls.setdefault(pair, []).append(cell)
+        made = []
+        for pair, cells in sorted(walls.items()):
+            axis, fixed, along = cells[(len(cells) - 1) // 2]
+            x, y = (
+                (along + 0.5, float(fixed))
+                if axis == "horizontal"
+                else (float(fixed), along + 0.5)
+            )
+            made.append(Door(pair, x, y, axis))
+        self.doors = [*self.doors, *made]
+        for door in reversed(list(made)):
+            rest = [other for other in self.doors if other is not door]
+            if self._doors_connected(rest):
+                self.doors = rest
+                made.remove(door)
+        return made
+
+    @staticmethod
+    def _door_covers(door: Door, cell: tuple[str, int, int]) -> bool:
+        """Whether one of the plan's own doors stands on this wall cell."""
+        axis, fixed, along = cell
+        horizontal = axis == "horizontal"
+        return (
+            door.axis == axis
+            and abs((door.y if horizontal else door.x) - fixed) < 0.05
+            and along - 0.01 < (door.x if horizontal else door.y) < along + 1.01
+        )
+
     @staticmethod
     def _forget_refuge(member: ResidentMember, room_id: str) -> None:
         """Drop a held refuge and a chosen coping that point at a removed room."""
@@ -1386,6 +1644,8 @@ class Apartment:
         """
         if space.kind == YARD:
             return False
+        if kind == OPEN_WALL:
+            return self._is_shared_cell(*cell, indoor=True)
         if kind == "door":
             return self._is_shared_cell(*cell)
         return not self._is_shared_cell(*cell, indoor=True)
@@ -1439,17 +1699,11 @@ class Apartment:
         The front door may be the way into the yard, so the two share a cell.
         """
         yard = self.yard if kind == "entry_door" else None
-        for door in self.doors:
-            if door.axis != axis or (yard is not None and yard.id in door.rooms):
-                continue
-            door_fixed = door.y if axis == "horizontal" else door.x
-            door_along = door.x if axis == "horizontal" else door.y
-            if (
-                abs(door_fixed - fixed) < 0.05
-                and along - 0.01 < door_along < along + 1.01
-            ):
-                return True
-        return False
+        return any(
+            self._door_covers(door, (axis, fixed, along))
+            for door in self.doors
+            if yard is None or yard.id not in door.rooms
+        )
 
     def _prune_invalid_openings(self) -> None:
         kept: dict[str, Opening] = {}
@@ -1594,8 +1848,7 @@ class Apartment:
         if target_type == "furniture":
             self.get_furniture(target_id)
         elif target_type == "opening":
-            if target_id not in self.openings:
-                raise HomeAssistantError("invalid_opening")
+            self._placed_opening(target_id)
         elif target_type == "shade":
             opening_id, layer = shade.split_target(target_id)
             if layer not in self.shade_layers(opening_id):
@@ -1647,8 +1900,7 @@ class Apartment:
         if target_type == "furniture":
             self.get_furniture(target_id)
         elif target_type == "opening":
-            if target_id not in self.openings:
-                raise HomeAssistantError("invalid_opening")
+            self._placed_opening(target_id)
         elif target_type == "fixture":
             self.get_light(target_id)
         else:
@@ -1737,7 +1989,7 @@ class Apartment:
         """Add a window or door opening to a valid wall cell."""
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
-        if kind not in OPENING_KINDS:
+        if kind not in PLACED_OPENING_KINDS:
             raise HomeAssistantError("invalid_opening")
         cell = self._wall_cell(space, side, offset)
         if not self._opening_fits(space, kind, cell):
@@ -1754,9 +2006,7 @@ class Apartment:
 
     def remove_opening(self, opening_id: str) -> None:
         """Remove a stored wall opening."""
-        if opening_id not in self.openings:
-            raise HomeAssistantError("invalid_opening")
-        opening = self.openings[opening_id]
+        opening = self._placed_opening(opening_id)
         if opening.kind == "door" and not self._doors_connected(
             self.doors, (op for op in self.openings.values() if op.id != opening_id)
         ):
@@ -1768,8 +2018,7 @@ class Apartment:
         self, opening_id: str, room_id: str, side: str, offset: int
     ) -> Opening:
         """Move an existing window or door opening to another valid wall cell."""
-        if (opening := self.openings.get(opening_id)) is None:
-            raise HomeAssistantError("invalid_opening")
+        opening = self._placed_opening(opening_id)
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
         cell = self._wall_cell(space, side, offset)

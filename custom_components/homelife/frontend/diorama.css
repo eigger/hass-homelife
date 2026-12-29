@@ -781,6 +781,42 @@
   padding-top: 12px;
   border-top: 1px solid var(--line, #505743);
 }
+.plan-wall {
+  display: grid;
+  gap: 10px;
+}
+.wall-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wall-cells button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.wall-cells button[aria-pressed="true"] {
+  background: var(--lime, #d3dfad);
+  color: var(--on-lime);
+  font-weight: 600;
+}
+.wall-cells button[data-open="true"] {
+  border-style: dashed;
+}
+.wall-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.wall-status {
+  margin: 0;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.wall-status:empty {
+  display: none;
+}
 .offset-buttons {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

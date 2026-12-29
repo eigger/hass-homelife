@@ -14,6 +14,7 @@ from .apartment import (
     FURNITURE_SIZES,
     MAX_ROOM_SIZE,
     MIN_ROOM_SIZE,
+    OPEN_WALL,
     OPENING_KINDS,
     PROP_SIZES,
     SIDES,
@@ -439,10 +440,15 @@ class PhotosMixin:
                     {**view, "photo_pose": poses.get(view["id"])} for view in views
                 ],
                 "furniture": pieces,
+                # A wall taken away from the other side is this room's too.
                 "openings": [
                     opening
                     for opening in world["openings"]
-                    if opening["room_id"] == room_id
+                    if opening["room_id"] == room_id and opening["kind"] != OPEN_WALL
+                ]
+                + [
+                    {"id": op.id, "kind": op.kind, "side": side, "offset": offset}
+                    for op, side, offset in self.apartment.open_cells(room_id)
                 ],
                 "lit": space["lit"],
             }

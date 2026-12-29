@@ -3,6 +3,7 @@
 import pytest
 from homeassistant.const import STATE_OFF
 
+from custom_components.homelife.apartment import Furniture
 from custom_components.homelife.layout_history import LIMIT
 
 from .helpers import LIGHT, _command, _room
@@ -172,6 +173,50 @@ async def test_undo_and_redo_restore_the_saved_plan(
     assert _plan(entry) == after
     await _history(client, history_id, "undo")
     assert _plan(entry) == before
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_opening_a_wall_undoes_the_door_color_and_the_wall_fixture(
+    hass, entry, hass_ws_client
+):
+    """The door that gave way keeps its color and the moved fixture goes back."""
+    client = await hass_ws_client()
+    _make_room(entry)
+    apartment = entry.runtime_data.apartment
+    door = next(d for d in apartment.doors if set(d.rooms) == {"home", "hall"})
+    apartment.set_door_finish(door.x, door.y, door.axis, "oak")
+    apartment.furniture["t"] = Furniture("t", "home", "thermostat", 97, 30)
+    apartment.rotations["t"] = 90
+    before = _plan(entry)
+
+    def doors():
+        return [d for d in apartment.doors if set(d.rooms) == {"home", "hall"}]
+
+    def fixture():
+        item = apartment.furniture["t"]
+        return (item.x, item.y, apartment.rotations.get("t", 0))
+
+    calls = []
+    hass.bus.async_listen("call_service", calls.append)
+    result = await _ok(
+        client,
+        "set_wall_open",
+        room_id="home",
+        side="east",
+        offsets=[0, 1, 2],
+        open=True,
+    )
+    after = _plan(entry)
+    assert doors() == []
+    assert fixture() != (97, 30, 90)
+
+    await _history(client, result["history_id"], "undo")
+    assert _plan(entry) == before
+    assert [d.color for d in doors()] == ["oak"]
+    assert fixture() == (97, 30, 90)
+    await _history(client, result["history_id"], "redo")
+    assert _plan(entry) == after
     await hass.async_block_till_done()
     assert calls == []
 

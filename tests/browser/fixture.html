@@ -197,6 +197,25 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return { history_id: "h1" };
     }
+    if (data.type === "homelife/set_wall_open") {
+      // Enough of the server's rule for the east wall of the check house's living room.
+      const world = state.apartment;
+      const space = world.spaces.find(({ id }) => id === data.room_id);
+      const covers = (door, offset) => door.axis === "vertical" && door.x === space.x + space.width
+        && door.y > space.y + offset - 0.01 && door.y < space.y + offset + 1.01;
+      const doors = data.open ? world.doors.filter((door) => data.offsets.some((offset) => covers(door, offset))) : [];
+      const stays = world.openings.some((op) => op.kind === "open" && !data.offsets.includes(op.offset));
+      const added = !data.open && !stays && !world.doors.some((door) => door.rooms.includes("home") && door.rooms.includes("main"))
+        ? [{ rooms: ["home", "main"], x: space.x + space.width, y: space.y + data.offsets[Math.floor((data.offsets.length - 1) / 2)] + 0.5, axis: "vertical" }] : [];
+      if (data.dry_run) return { error: null, blocked: [], removed_openings: [], removed_doors: doors, added_doors: added };
+      world.doors = [...world.doors.filter((door) => !doors.includes(door)), ...added];
+      world.openings = [
+        ...world.openings.filter((op) => !(op.kind === "open" && data.offsets.includes(op.offset))),
+        ...(data.open ? data.offsets.map((offset) => ({ id: `open-${offset}`, room_id: data.room_id, side: data.side, offset, kind: "open" })) : []),
+      ];
+      window.fixture.publish();
+      return { history_id: "walls" };
+    }
     if (data.type === "homelife/apply_layout_history") {
       Object.assign(resized.room, data.direction === "undo" ? resized.before : resized.after);
       window.fixture.publish();

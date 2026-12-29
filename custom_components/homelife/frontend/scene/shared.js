@@ -43,10 +43,14 @@ export function withEventProps(room) {
 // The yard is a space with no walls and no ceiling (see yard.py).
 export const isYard = (space) => space?.kind === "yard";
 
-// Every doorway of the home, or those of one room: the plan's own doors and the door openings
-// placed on a wall, so both rooms see them. A patio door is not walked through and is not one.
+// The kind of an opening that is one wall cell taken away between two rooms.
+export const OPEN_WALL = "open";
+
+// Every doorway of the home, or those of one room: the plan's own doors, the door openings placed
+// on a wall and the cells without a wall, so both rooms see them. A patio door is not walked
+// through and is not one.
 // Twin of connections() in connections.py; tests/connection_cases.json holds both to one list.
-//   via: "structural" (the plan's own, also in `door`), "door" or "entry_door"
+//   via: "structural" (the plan's own, also in `door`), "door", "entry_door" or "open"
 //   to: "room", "yard" (one side is the yard) or "outside" (no other side, `rooms` has one)
 export function connections(world, roomId) {
   const spaces = world.spaces ?? [];
@@ -56,7 +60,7 @@ export function connections(world, roomId) {
     x: door.x, y: door.y, axis: door.axis, rooms: door.rooms ?? [], via: "structural", to: to(door.rooms ?? []), door,
   }));
   for (const opening of world.openings ?? []) {
-    if (opening.kind !== "door" && opening.kind !== "entry_door") continue;
+    if (opening.kind !== "door" && opening.kind !== "entry_door" && opening.kind !== OPEN_WALL) continue;
     const home = spaces.find(({ id }) => id === opening.room_id);
     if (!home) continue;
     const cell = wallCellOf(home, opening.side, opening.offset);
@@ -69,6 +73,8 @@ export function connections(world, roomId) {
         ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
         : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
     const rooms = other ? [home.id, other.id] : [home.id];
+    // With no room behind it, a cell without a wall leads nowhere.
+    if (opening.kind === OPEN_WALL && (!other || rooms.includes(yard))) continue;
     found.push({ x, y, axis: cell.axis, rooms, via: opening.kind, to: to(rooms) });
   }
   return roomId === undefined ? found : found.filter((link) => link.rooms.includes(roomId));
@@ -81,6 +87,47 @@ export function ownDoors(world, roomId) {
   return connections(world, roomId)
     .filter((link) => link.door && (yardRoom || link.to !== "yard"))
     .map((link) => link.door);
+}
+
+// The rooms this one hangs on: by the plan's own doors or an open wall. Twin of
+// Apartment._joined_rooms; a room that hangs on one other may be moved.
+export function joinedRooms(world, roomId) {
+  const yard = world.spaces.find(isYard)?.id;
+  return new Set(connections(world, roomId)
+    .filter((link) => (link.door || link.via === OPEN_WALL) && (roomId === yard || !link.rooms.includes(yard)))
+    .flatMap((link) => link.rooms)
+    .filter((id) => id !== roomId));
+}
+
+// The walls this room shares with other rooms, one row per side and neighbour, with every cell of
+// it and whether that wall has been taken away (from either side).
+export function sharedWalls(world, roomId) {
+  const rooms = world.spaces.filter((space) => !isYard(space));
+  const space = rooms.find(({ id }) => id === roomId);
+  if (!space) return [];
+  const key = ({ axis, fixed, along }) => `${axis},${fixed},${along}`;
+  const open = new Set((world.openings ?? []).filter((opening) => opening.kind === OPEN_WALL).map((opening) => {
+    const owner = rooms.find(({ id }) => id === opening.room_id);
+    return owner ? key(wallCellOf(owner, opening.side, opening.offset)) : "";
+  }));
+  const walls = [];
+  for (const side of ["north", "east", "south", "west"]) {
+    const length = side === "east" || side === "west" ? space.height : space.width;
+    for (let offset = 0; offset < length; offset++) {
+      const cell = wallCellOf(space, side, offset);
+      const horizontal = cell.axis === "horizontal";
+      const x = horizontal ? cell.along + 0.5 : cell.fixed;
+      const y = horizontal ? cell.fixed : cell.along + 0.5;
+      const other = rooms.find((room) => room.id !== space.id && (horizontal
+        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
+        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
+      if (!other) continue;
+      let wall = walls.find((item) => item.side === side && item.neighbor === other.id);
+      if (!wall) walls.push(wall = { side, neighbor: other.id, cells: [] });
+      wall.cells.push({ offset, x, y, axis: cell.axis, open: open.has(key(cell)) });
+    }
+  }
+  return walls;
 }
 
 // Whether two spaces meet at a wall cell (two rooms only, without the yard among them).

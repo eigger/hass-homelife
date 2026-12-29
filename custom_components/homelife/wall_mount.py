@@ -67,11 +67,15 @@ def _runs(home: Apartment, room: Space, openings: set):
             yield index * 90, start, length
 
 
-def remount_fixtures(home: Apartment, lamp: Furniture | None) -> None:
-    """Use the editor's integer positions. Never discard an item if all walls are full."""
+def remount_fixtures(home: Apartment, lamp: Furniture | None) -> list[str]:
+    """Use the editor's integer positions. Never discard an item if all walls are full.
+
+    Returns the items no wall of their room has a place for; those stay as they are.
+    """
+    unplaced: list[str] = []
     fixtures = [item for item in home.furniture.values() if item.kind in WALL_FIXTURES]
     if not fixtures:
-        return
+        return unplaced
     openings = {
         home._wall_cell(home.spaces[op.room_id], op.side, op.offset)
         for op in home.openings.values()
@@ -112,3 +116,6 @@ def remount_fixtures(home: Apartment, lamp: Furniture | None) -> None:
             else:
                 home.rotations.pop(item.id, None)
             break
+        else:
+            unplaced.append(item.id)
+    return unplaced

@@ -96,6 +96,41 @@
         "side": "east",
         "offset": 1,
         "kind": "window"
+      },
+      {
+        "id": "gap_a",
+        "room_id": "home",
+        "side": "east",
+        "offset": 0,
+        "kind": "open"
+      },
+      {
+        "id": "gap_b",
+        "room_id": "home",
+        "side": "east",
+        "offset": 2,
+        "kind": "open"
+      },
+      {
+        "id": "gap_other",
+        "room_id": "south",
+        "side": "north",
+        "offset": 3,
+        "kind": "open"
+      },
+      {
+        "id": "gap_outer",
+        "room_id": "home",
+        "side": "west",
+        "offset": 3,
+        "kind": "open"
+      },
+      {
+        "id": "gap_yard",
+        "room_id": "home",
+        "side": "north",
+        "offset": 3,
+        "kind": "open"
       }
     ]
   },
@@ -165,6 +200,39 @@
         ],
         "via": "entry_door",
         "to": "yard"
+      },
+      {
+        "x": 4,
+        "y": 0.5,
+        "axis": "vertical",
+        "rooms": [
+          "east",
+          "home"
+        ],
+        "via": "open",
+        "to": "room"
+      },
+      {
+        "x": 4,
+        "y": 2.5,
+        "axis": "vertical",
+        "rooms": [
+          "east",
+          "home"
+        ],
+        "via": "open",
+        "to": "room"
+      },
+      {
+        "x": 3.5,
+        "y": 4,
+        "axis": "horizontal",
+        "rooms": [
+          "home",
+          "south"
+        ],
+        "via": "open",
+        "to": "room"
       }
     ],
     "east": [
@@ -189,6 +257,28 @@
         ],
         "via": "door",
         "to": "room"
+      },
+      {
+        "x": 4,
+        "y": 0.5,
+        "axis": "vertical",
+        "rooms": [
+          "east",
+          "home"
+        ],
+        "via": "open",
+        "to": "room"
+      },
+      {
+        "x": 4,
+        "y": 2.5,
+        "axis": "vertical",
+        "rooms": [
+          "east",
+          "home"
+        ],
+        "via": "open",
+        "to": "room"
       }
     ],
     "south": [
@@ -201,6 +291,17 @@
           "south"
         ],
         "via": "door",
+        "to": "room"
+      },
+      {
+        "x": 3.5,
+        "y": 4,
+        "axis": "horizontal",
+        "rooms": [
+          "home",
+          "south"
+        ],
+        "via": "open",
         "to": "room"
       }
     ],
