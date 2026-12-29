@@ -62,11 +62,13 @@ export class SceneCameraRenderMethods {
     this.defaultRadius = Math.max(10.8, distW, distH);
     const insets = this.viewInsets;
     if (insets && (insets.top || insets.bottom)) {
-      // Keep the home, tilted or seen from straight above, inside what the buttons leave free.
+      // Keep the rooms, tilted or seen from straight above, inside what the buttons leave free.
+      // The plinth around them may go under the buttons: framing it too would shrink the rooms.
+      const rooms = (this.houseHalfSize?.y ?? front) + 0.08;
       const free = Math.min(0.84, Math.max(0.3, (h - insets.top - insets.bottom) / h - 0.02));
       this.defaultRadius = Math.max(this.defaultRadius,
-        front * sin - 0.82 * cos + (front * cos + 0.82 * sin) / (tanHalf * free),
-        0.8 + front / (tanHalf * free));
+        rooms * sin - 0.82 * cos + (rooms * cos + 0.82 * sin) / (tanHalf * free),
+        0.8 + rooms / (tanHalf * free));
     }
     // A large home is seen whole from the farthest zoom.
     const far = Math.max(80, this.defaultRadius * ZOOM_OUT + Math.hypot(width, depth));

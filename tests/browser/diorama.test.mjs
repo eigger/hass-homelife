@@ -9329,13 +9329,11 @@ test("the floor plan names every room, fits any home, picks furniture and gives 
       });
       await frames();
       const editing = await labels();
-      const drawn = await page.evaluate(() => {
-        const d = document.querySelector("homelife-panel").diorama, r = d.renderer;
-        return JSON.stringify({ canvas: [r.canvas.clientWidth, r.canvas.clientHeight], insets: r.viewInsets, radius: r.radius,
-          fit: r.defaultRadius, home: r.projectRoomPlan("home").width, text: d.planLabels.get("home").widths,
-          weather: d.find(".diorama-weather").getBoundingClientRect().height });
-      });
-      assert.equal(editing.home.size, "5 × 8칸", `${viewport.width} ${drawn}`);
+      assert.equal(editing.home.size, "5 × 8칸");
+      if (narrow) {
+        const width = await page.evaluate(() => document.querySelector("homelife-panel").diorama.renderer.projectRoomPlan("home").width);
+        assert.ok(width > 78, `home is drawn ${width}px wide`);
+      }
       assert.equal(editing.yard.size, "11 × 4칸");
       // A narrow room loses the size before the name, and the selected room keeps its name.
       if (narrow) {
