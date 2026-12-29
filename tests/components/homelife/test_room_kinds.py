@@ -106,6 +106,26 @@ async def test_changing_a_kind_links_the_matching_area_until_undone(
     assert apartment.spaces["kitchen"].area_id == area.id
 
 
+async def test_changing_one_room_links_no_other_whose_number_moved_up(
+    hass, entry, hass_ws_client
+):
+    """The second unnamed bedroom becomes the first, and stays unlinked."""
+    client = await hass_ws_client()
+    apartment = entry.runtime_data.apartment
+    first, second = [
+        (await _ok(client, "add_space", anchor=anchor, kind="bedroom", side=side))[
+            "room_id"
+        ]
+        for anchor, side in (("hall", "north"), ("home", "west"))
+    ]
+    ar.async_get(hass).async_create("침실")
+    before = apartment.dump()
+    changed = await _ok(client, "set_space_kind", room_id=first, kind="study")
+    assert apartment.spaces[second].area_id is None
+    await _history(client, changed["history_id"], "undo")
+    assert apartment.dump() == before
+
+
 async def test_the_first_room_is_told_apart_when_it_is_made_a_bedroom(
     hass, entry, hass_ws_client
 ):

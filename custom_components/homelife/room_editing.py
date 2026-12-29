@@ -784,7 +784,9 @@ class EditingMixin:
             english, korean = ROOM_KINDS["bedroom"].names
             bedroom_name = korean if self.hass.config.language == "ko" else english
         self.apartment.set_space_kind(room_id, kind, bedroom_name)
-        if self._match_unlinked_room_areas():
+        # Only this room: a kind change shifts the numbers of others, and undo
+        # takes back no more than what happened to the room it changed.
+        if self._match_unlinked_room_areas(room_id):
             self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
@@ -803,7 +805,7 @@ class EditingMixin:
             return None
 
     @callback
-    def _match_unlinked_room_areas(self) -> bool:
+    def _match_unlinked_room_areas(self, only: str | None = None) -> bool:
         """Persist unambiguous name matches without touching existing area IDs."""
         registry = self._room_area_registry()
         if registry is None:
@@ -816,6 +818,8 @@ class EditingMixin:
         for space in self.apartment.indoor_spaces().values():
             kind = shown_kind(space.id, space.kind)
             counts[kind] += 1
+            if only not in (None, space.id):
+                continue
             if space.area_id is not None or space.area_unlinked:
                 continue
             index = counts[kind]
