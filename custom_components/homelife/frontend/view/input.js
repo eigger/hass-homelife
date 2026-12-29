@@ -98,6 +98,7 @@ export class ViewInputMethods {
     this.cancelLongPress = () => press.cancel();
     this.resetGesture = () => {
       this.cancelThrow?.();
+      this.cancelWallDrag?.();
       press.cancel(); pointers.clear(); pinchDist = 0; hadPinch = false;
       draggingDraft = false; dragCandidate = null; movedDist = 0;
       restoreRoomPlacement();

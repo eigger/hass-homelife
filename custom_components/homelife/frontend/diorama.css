@@ -223,6 +223,73 @@
 .diorama-plan-label strong { border-radius: 6px; }
 .diorama-plan-label small { border-radius: 0 0 6px 6px; font-weight: 500; }
 .diorama-plan-label [hidden] { display: none; }
+.wall-handles {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wall-handles[hidden], .wall-handle[hidden] { display: none; }
+.wall-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.wall-handle[data-side="north"], .wall-handle[data-side="south"] { cursor: ns-resize; }
+.wall-handle::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border: 3px solid #262c35;
+  border-radius: 50%;
+  background: #a4eb82;
+  box-shadow: 0 0 0 2px #fff6dc;
+}
+.wall-drag-box {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #262c35f2;
+  color: #fff6dc;
+  transform: translateX(-50%);
+}
+.wall-drag-box[hidden] { display: none; }
+.wall-drag-status {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  white-space: pre-line;
+}
+.wall-drag-box button {
+  min-width: 72px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #a4d17a;
+  border-radius: 8px;
+  background: #3a4450;
+  color: #fff6dc;
+  font: inherit;
+  cursor: pointer;
+}
+.wall-drag-box button[hidden] { display: none; }
 .diorama-sensor-layer {
   position: absolute;
   inset: 0;
@@ -818,6 +885,20 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
+}
+.plan-resize-room label.wall-neighbors {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.plan-resize-room label.wall-neighbors[hidden] { display: none; }
+.plan-resize-room .wall-neighbors input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: none;
 }
 .plan-split .split-open input {
   width: 20px;

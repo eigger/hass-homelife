@@ -1,5 +1,6 @@
 import { isWallMounted } from "../scene/wall-mount.js";
-import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, roomMoveStart, yardOnly } from "../scene/shared.js";
+import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, roomMoveStart, yardOnly, movedRooms, wallSegment } from "../scene/shared.js";
+import { wallMoveData } from "./wall-drag.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options, chosenKind, INDOOR_KINDS } from "./catalog.js";
 import { residentActivityText } from "../resident-thought.js";
@@ -242,11 +243,12 @@ export class ViewRefreshMethods {
         resizeForm.elements.sideX.value = "east";
         resizeForm.elements.sideY.value = "south";
       }
+      if (this.resizeRoomId !== selected.id) resizeForm.elements.neighbors.checked = false;
       this.resizeRoomId = selected.id;
       this.resizeDims = resizeDims;
     }
     const { width, height, sideX, sideY } = resizeForm.elements;
-    for (const input of [width, height, sideX, sideY]) input.disabled = this.pending;
+    for (const input of [width, height, sideX, sideY, resizeForm.elements.neighbors]) input.disabled = this.pending;
     const nameInput = this.find("[name=roomName]");
     // Compared as shown: an unnamed room is called by its kind, which can change.
     const shownName = this.roomName(selected);
@@ -433,7 +435,8 @@ export class ViewRefreshMethods {
     this.refreshResizePreview(selected, roomPlacement);
     this.refreshSplitPanel(selected, roomPlacement);
     this.refreshWallPanel(selected, roomPlacement);
-    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline ?? this.splitPreview ?? this.wallPreview;
+    this.refreshWallDrag();
+    const activePreview = this.roomDragInvalid ? null : this.wallDragPreview ?? this.preview ?? this.resizeOutline ?? this.splitPreview ?? this.wallPreview;
     const previewSig = activePreview ? JSON.stringify(activePreview) : "";
     if (previewSig !== this._lastPreviewSig) {
       this._lastPreviewSig = previewSig;
@@ -814,15 +817,44 @@ export class ViewRefreshMethods {
     return { room_id: selected.id, width: w, height: h, sides: [sideX.value, sideY.value] };
   }
 
+  /** Whether a room beside this one stands on a wall the form would move; shows the choice. */
+  refreshWallNeighbors(selected) {
+    const { sideX, sideY, neighbors } = this.find(".plan-resize-room").elements;
+    const shared = Boolean(this.previewWallMove) && [sideX.value, sideY.value]
+      .some((side) => Object.keys(wallSegment(this.world.spaces, selected.id, side)).length > 1);
+    neighbors.closest("label").hidden = !shared;
+  }
+
+  /** The resize form's command: this room alone, or its wall with the rooms beside it. */
+  resizeCommand(selected) {
+    const data = this.resizeRequest(selected);
+    const { neighbors } = this.find(".plan-resize-room").elements;
+    if (!data || !neighbors.checked || neighbors.closest("label").hidden) {
+      return data ? { command: "resize_space", data } : null;
+    }
+    const across = data.width !== selected.width;
+    // One wall a time, so that it is all done or not at all.
+    if (across && data.height !== selected.height) return { command: "move_wall", data, error: "wallMoveOneAxis" };
+    const side = data.sides[across ? 0 : 1];
+    const grown = across ? data.width - selected.width : data.height - selected.height;
+    const delta = side === "east" || side === "south" ? grown : -grown;
+    return {
+      command: "move_wall",
+      data: wallMoveData(this.world.spaces, selected.id, side, delta),
+      rooms: movedRooms(this.world.spaces, selected.id, side, delta).rooms,
+    };
+  }
+
   /** Ask the server what the new size would do, then outline it in the answer's colour. */
   refreshResizePreview(selected, roomPlacement) {
     const shown = this.editing && this.editTab === "rooms" && !roomPlacement && this.find(".room-details").open;
-    const data = shown ? this.resizeRequest(selected) : null;
+    if (selected) this.refreshWallNeighbors(selected);
+    const asked = shown ? this.resizeCommand(selected) : null;
     // The answer goes stale with anything it was worked out from.
-    const key = data ? JSON.stringify([data, this.world.spaces, this.world.furniture, this.world.openings, this.world.doors, this.room.lamp]) : "";
+    const key = asked ? JSON.stringify([asked, this.world.spaces, this.world.furniture, this.world.openings, this.world.doors, this.room.lamp]) : "";
     if (key !== this.resizeCheck.key) {
-      this.resizeCheck = { key, data, result: null };
-      if (data && this.previewResize) void this.checkResize(this.resizeCheck);
+      this.resizeCheck = { key, asked, result: asked?.error ? { error: asked.error } : null };
+      if (asked && !asked.error && this.previewResizeCommand(asked.command)) void this.checkResize(this.resizeCheck);
     }
     const { result } = this.resizeCheck;
     const blocked = result?.blocked ?? [];
@@ -832,15 +864,23 @@ export class ViewRefreshMethods {
     else if (blocked.length) status = this.copy.resizeBlocked.replace("{items}", blocked.map((id) => this.placedName(id)).join(", "));
     else if (lost.length) status = this.copy.resizeLoses.replace("{items}", lost.map((id) => this.placedOpeningName(id)).join(", "));
     else if (result) status = this.copy.resizeReady;
+    if (asked?.rooms) status = [this.roomSizes(asked.rooms), status].filter(Boolean).join("\n");
     const node = this.find(".resize-status");
     if (node.textContent !== status) node.textContent = status;
-    this.resizeOutline = data && result ? this.resizedRect(selected, data, Boolean(result.error) || blocked.length > 0) : null;
+    const occupied = Boolean(result?.error) || blocked.length > 0;
+    this.resizeOutline = !asked || !result ? null
+      : asked.command === "resize_space" ? this.resizedRect(selected, asked.data, occupied)
+      : asked.rooms ? { walls: asked.rooms, occupied } : null;
     this.syncResizeButton(selected);
+  }
+
+  previewResizeCommand(command) {
+    return command === "move_wall" ? this.previewWallMove : this.previewResize;
   }
 
   async checkResize(check) {
     try {
-      check.result = await this.previewResize(check.data);
+      check.result = await this.previewResizeCommand(check.asked.command)(check.asked.data);
     } catch (error) {
       check.result = { error: error?.message ?? "failed" };
     }
@@ -869,15 +909,16 @@ export class ViewRefreshMethods {
     const submit = this.find(".plan-resize-room").querySelector("[type=submit]");
     const { result } = this.resizeCheck;
     // Nothing is applied before the server has said what it would do.
-    const refused = this.previewResize && (!result || result.error || result.blocked.length > 0);
+    const refused = this.previewResize && (!result || result.error || result.blocked?.length > 0);
     submit.disabled = this.pending || !this.resizeRequest(selected) || Boolean(refused);
   }
 
   async resizeRoom(event) {
     event.preventDefault();
     if (this.pending) return;
-    const data = this.resizeRequest(this.world?.spaces.find(({ id }) => id === this.roomId));
-    if (data && await this.request("resize_space", data)) this.refresh();
+    const selected = this.world?.spaces.find(({ id }) => id === this.roomId);
+    const asked = selected && this.resizeCommand(selected);
+    if (asked && !asked.error && await this.request(asked.command, asked.data)) this.refresh();
   }
 
   refreshFurniturePicker(placing = false) {

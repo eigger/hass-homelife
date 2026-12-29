@@ -5,6 +5,7 @@ from homeassistant.const import STATE_OFF
 
 from custom_components.homelife.apartment import Furniture
 from custom_components.homelife.layout_history import LIMIT
+from custom_components.homelife.wall_move import wall_segment
 
 from .helpers import LIGHT, _command, _room
 
@@ -98,6 +99,20 @@ def _end_room(entry, made):
     }
 
 
+def _kitchen_wall(entry, made):
+    spaces = entry.runtime_data.apartment.spaces
+    return {
+        "room_id": "home",
+        "side": "east",
+        "delta": -1,
+        "expected": {
+            key: [room.x, room.y, room.width, room.height]
+            for key in wall_segment(spaces, "home", "east")
+            for room in (spaces[key],)
+        },
+    }
+
+
 def _wall_door(entry):
     door = entry.runtime_data.apartment.doors[0]
     return {"x": door.x, "y": door.y, "axis": door.axis}
@@ -116,6 +131,7 @@ COMMANDS = {
         "sides": ["west", "south"],
     },
     "move_space": _end_room,
+    "move_wall": _kitchen_wall,
     "add_opening": lambda entry, made: {
         "room_id": "home",
         "side": "south",

@@ -937,6 +937,32 @@ def websocket_resize_space(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/move_wall",
+        vol.Required("room_id"): str,
+        vol.Required("side"): vol.In(SIDES),
+        vol.Required("delta"): vol.All(
+            strict_int, vol.Range(min=1 - MAX_ROOM_SIZE, max=MAX_ROOM_SIZE - 1)
+        ),
+        # Every room that moves with the wall, as [x, y, width, height].
+        vol.Required("expected"): {
+            str: vol.All([strict_int], vol.Length(min=4, max=4))
+        },
+        vol.Optional("dry_run"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_move_wall(hass, connection, msg) -> None:
+    """Push a wall, or only say what pushing it would do."""
+    args = (msg["room_id"], msg["side"], msg["delta"], msg["expected"])
+    if msg.get("dry_run"):
+        connection.send_result(msg["id"], _runtime(hass).preview_move_wall(*args))
+        return
+    _edit_layout(hass, connection, msg, "async_move_wall", *args)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/split_space",
         vol.Required("room_id"): str,
         vol.Required("axis"): vol.In(("vertical", "horizontal")),
@@ -1510,6 +1536,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_remove_resident,
         websocket_add_space,
         websocket_resize_space,
+        websocket_move_wall,
         websocket_set_wall_open,
         websocket_split_space,
         websocket_set_space_kind,
