@@ -28,6 +28,8 @@ LAYOUT_VALUES: dict[str, tuple[str, ...] | None] = {
     "requestable": (),
     "soil_thresholds": (),
     "bowls": None,
+    # Event props come and go by themselves; see async_apply_layout_history.
+    "props": None,
     "lamp_room_id": (),
     "lamp_position": (),
     "lamp_hidden": (),

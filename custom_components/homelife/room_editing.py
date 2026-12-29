@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 from unicodedata import normalize
 
@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util
 
-from . import creativity, device_reactions, layout_history
+from . import creativity, device_reactions, layout_history, shade, snowman
 from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
@@ -27,7 +27,9 @@ from .const import (
     ROOM_ID,
     VALID_ROTATIONS,
 )
+from .keep_place import rect_of, relocate
 from .room_onboarding import OnboardingStep
+from .room_split import plan_split
 from .wall_mount import remount_fixtures
 
 DEFAULT_ROOM_NAMES = {
@@ -108,9 +110,11 @@ class EditingMixin:
         # What is here now holds the latest names and finishes for the way back.
         record[source] = current
 
+        values["props"] = self._restored_props(current, expected, record[target])
         for name in layout_history.LAYOUT_VALUES:
             if name not in self._lamp_values():
                 setattr(self.apartment, name, values[name])
+        self._sync_snowman()
         for room_id in removed:
             self.apartment.leave_room(room_id)
         self.lamp_room_id = values["lamp_room_id"]
@@ -122,6 +126,7 @@ class EditingMixin:
         self.onboarding.light_id = values["lamp_light_id"]
         self.onboarding.state = step
 
+        self._follow_rooms()
         if removed or added:
             self._match_unlinked_room_areas()
         self._watch_light()
@@ -133,6 +138,161 @@ class EditingMixin:
         record[target] = self._capture_layout()
         record["undone"] = undo
         self._changed(now)
+
+    def _restored_props(
+        self,
+        current: dict[str, Any],
+        expected: dict[str, Any],
+        target: dict[str, Any],
+    ) -> dict[str, Furniture]:
+        """Props keep their spot of the plan; one not moved since goes back exactly."""
+        before = {key: rect_of(s) for key, s in current["spaces"].items()}
+        after = {key: rect_of(s) for key, s in target["spaces"].items()}
+        props = {}
+        for key, prop in current["props"].items():
+            if prop == expected["props"].get(key) and key in target["props"]:
+                props[key] = replace(target["props"][key])
+                continue
+            spot = relocate(before, after, prop.room_id, prop.x, prop.y)
+            if spot:
+                props[key] = replace(prop, room_id=spot[0], x=spot[1], y=spot[2])
+        return props
+
+    def _sync_snowman(self) -> None:
+        """The saved figure stands where its prop does."""
+        figure = self._snow["figure"]
+        if figure and (prop := self.apartment.props.get(snowman.PROP)):
+            figure.update(room=prop.room_id, x=prop.x, y=prop.y)
+
+    def _room_of(self, key: str) -> str | None:
+        """The room of "furniture:<id>", "opening:<id>", "light:<id>" or "shade:<id>"."""
+        kind, _, item_id = key.partition(":")
+        if kind == "shade":
+            item_id = shade.split_target(item_id)[0]
+        item = {
+            "furniture": self.apartment.furniture,
+            "opening": self.apartment.openings,
+            "shade": self.apartment.openings,
+            "light": self.apartment.lights,
+        }.get(kind, {}).get(item_id)
+        return item.room_id if item else None
+
+    def _follow_rooms(self) -> None:
+        """Records that point at a thing take the room that thing is in now.
+
+        A record that points at a room itself keeps it; see SPACE-DESIGN's table.
+        """
+        home = self.apartment
+
+        def room_of_piece(item_id) -> str | None:
+            for prefix in ("furniture", "opening"):
+                if room := self._room_of(f"{prefix}:{item_id}"):
+                    return room
+            return None
+
+        for who, held in list(self._choices.items()):
+            if room := self._room_of(f"furniture:{held.furniture_id}"):
+                self._choices[who] = replace(held, room_id=room)
+        for member in home.residents.values():
+            reaction = member.reaction
+            if reaction and (
+                room := self._room_of(f"furniture:{reaction.get('furniture_id')}")
+            ):
+                member.reaction = {**reaction, "room_id": room}
+        for who, meal in list(self._cooking.items()):
+            for item_id in (meal.source, meal.table, *meal.prep):
+                if room := self._room_of(f"furniture:{item_id}"):
+                    self._cooking[who] = replace(meal, room=room)
+                    break
+        bound = {entity: key for key, entity in reversed(home.bindings.items())}
+        for entity_id, record in self.notice_state["hazards"].items():
+            if room := self._room_of(bound.get(entity_id, "")):
+                record["room_id"] = room
+        for request in self.requests:
+            key = request.get("object_key") or bound.get(request.get("entity_id"), "")
+            if room := self._room_of(key):
+                request["room_id"] = room
+        for scene in self.events.active:
+            if room := room_of_piece(scene.target):
+                scene.room = room
+        for trace in self.events.traces:
+            if room := room_of_piece(trace["target"]):
+                trace["room"] = room
+        # What was planned before the edit names rooms as they were.
+        self._plan = None
+        self._starts = {}
+        self._activity_before = {}
+        self._activity_input = (None, {}, None)
+
+    @callback
+    def async_split_space(
+        self,
+        room_id: str,
+        axis: str,
+        at: int,
+        new_side: str,
+        kind: str,
+        opened: bool,
+    ) -> str:
+        """Cut a room in two; no device is ever moved by this."""
+        lamp = self._placed_lamp()
+        new_id = self.apartment.split_space(
+            room_id, axis, at, new_side, kind, opened, placed_lamp=lamp
+        )
+        if lamp:
+            self.lamp_room_id = lamp.room_id
+            self.lamp_position = (lamp.x, lamp.y)
+        self._sync_snowman()
+        self._follow_rooms()
+        self._match_unlinked_room_areas()
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+        return new_id
+
+    @callback
+    def preview_split_space(
+        self,
+        room_id: str,
+        axis: str,
+        at: int,
+        new_side: str,
+        kind: str,
+        opened: bool,
+    ) -> dict[str, Any]:
+        """What split_space would do, without doing any of it."""
+        try:
+            plan = plan_split(
+                self.apartment,
+                room_id,
+                axis,
+                at,
+                new_side,
+                kind,
+                opened,
+                placed_lamp=self._placed_lamp(),
+            )
+        except HomeAssistantError as err:
+            return {
+                "error": str(err),
+                "blocked": [],
+                "pushed": [],
+                "lost_openings": [],
+                "rooms": [],
+            }
+        return {
+            "error": None,
+            "blocked": list(plan.blocked),
+            "pushed": list(plan.pushed),
+            "lost_openings": list(plan.lost_openings),
+            # The room that keeps the name, then the new one.
+            "rooms": [
+                {
+                    k: getattr(plan.home.spaces[key], k)
+                    for k in ("x", "y", "width", "height")
+                }
+                for key in (room_id, plan.room_id)
+            ],
+        }
 
     @callback
     def async_add_furniture(
@@ -534,6 +694,7 @@ class EditingMixin:
         )
         if lamp:
             self.lamp_position = (lamp.x, lamp.y)
+        self._sync_snowman()
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

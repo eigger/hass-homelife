@@ -414,6 +414,24 @@ export const dioramaLayout = `
             </form>
           </div>
         </details>
+        <details class="editor-details split-details" hidden>
+          <summary data-diorama-text="splitSection"></summary>
+          <div class="editor-detail-content">
+            <form class="plan-split">
+              <div class="room-size-inputs">
+                <label><span data-diorama-text="splitDirection"></span><select name="axis"><option value="vertical" data-diorama-text="splitLeftRight"></option><option value="horizontal" data-diorama-text="splitTopBottom"></option></select></label>
+                <label><span data-diorama-text="splitLine"></span><input type="number" name="at" min="1" step="1" inputmode="numeric" required></label>
+              </div>
+              <div class="room-size-inputs">
+                <label><span data-diorama-text="splitNewSide"></span><select name="newSide"></select></label>
+                <label><span data-diorama-text="splitNewKind"></span><select name="kind"></select></label>
+              </div>
+              <label class="split-open"><input type="checkbox" name="open"><span data-diorama-text="splitOpen"></span></label>
+              <p class="split-status" role="status"></p>
+              <button type="submit" data-diorama-text="splitRoom"></button>
+            </form>
+          </div>
+        </details>
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>

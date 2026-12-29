@@ -22,6 +22,7 @@ from .const import (
     VALID_ROTATIONS,
 )
 from .keep_place import Piece, keep_place, rect_of, shift_offset
+from .room_split import plan_split
 from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
 
@@ -896,6 +897,8 @@ class Apartment:
             self.furniture[key].x, self.furniture[key].y = moved.x, moved.y
         for key, moved in preview.lights.items():
             self.lights[key].x, self.lights[key].y = moved.x, moved.y
+        for key, moved in preview.props.items():
+            self.props[key].x, self.props[key].y = moved.x, moved.y
         if placed_lamp and plan.lamp:
             placed_lamp.x, placed_lamp.y = plan.lamp
         self._prune_invalid_bindings()
@@ -1044,6 +1047,7 @@ class Apartment:
             },
             furniture={key: replace(value) for key, value in self.furniture.items()},
             lights={key: replace(value) for key, value in self.lights.items()},
+            props={key: replace(value) for key, value in self.props.items()},
             rotations=dict(self.rotations),
         )
         preview._prune_invalid_openings()
@@ -1081,6 +1085,12 @@ class Apartment:
             for light in self.lights.values()
             if light.room_id == room_id
         )
+        # Props have a layer of their own and never stand in the way of a resize.
+        pieces.extend(
+            Piece(f"prop:{key}", prop.x, prop.y, prop.kind, 0, "prop", pull=True)
+            for key, prop in self.props.items()
+            if prop.room_id == room_id
+        )
         placement = keep_place(
             old,
             new,
@@ -1098,11 +1108,14 @@ class Apartment:
             elif key.startswith("light:"):
                 light = preview.lights[key.removeprefix("light:")]
                 light.x, light.y = x, y
+            elif key.startswith("prop:"):
+                prop = preview.props[key.removeprefix("prop:")]
+                prop.x, prop.y = x, y
             else:
                 preview.furniture[key].x, preview.furniture[key].y = x, y
         remount_fixtures(preview, lamp or placed_lamp)
 
-        blocked = list(placement.blocked)
+        blocked = [key for key in placement.blocked if not key.startswith("prop:")]
         for item in self.furniture.values():
             if item.room_id != room_id or item.kind not in WALL_FIXTURES:
                 continue
@@ -1133,6 +1146,54 @@ class Apartment:
             tuple(key for key in self.openings if key not in preview.openings),
             (lamp.x, lamp.y) if lamp else None,
         )
+
+    def split_space(
+        self,
+        room_id: str,
+        axis: str,
+        at: int,
+        new_side: str,
+        kind: str,
+        opened: bool = True,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> str:
+        """Cut a room in two and return the new one; the lamp is moved in place."""
+        plan = plan_split(
+            self,
+            room_id,
+            axis,
+            at,
+            new_side,
+            kind,
+            opened,
+            placed_lamp=placed_lamp,
+        )
+        if plan.blocked:
+            raise HomeAssistantError(
+                "furniture_blocks_split",
+                translation_domain=DOMAIN,
+                translation_key="furniture_blocks_split",
+                translation_placeholders={"items": ",".join(plan.blocked)},
+            )
+        preview = plan.home
+        self.spaces = preview.spaces
+        self.doors = preview.doors
+        self.openings = preview.openings
+        self.rotations = preview.rotations
+        for current, moved in (
+            (self.furniture, preview.furniture),
+            (self.lights, preview.lights),
+            (self.props, preview.props),
+        ):
+            for key, item in moved.items():
+                current[key].room_id = item.room_id
+                current[key].x, current[key].y = item.x, item.y
+        if placed_lamp and plan.lamp:
+            placed_lamp.room_id = plan.lamp.room_id
+            placed_lamp.x, placed_lamp.y = plan.lamp.x, plan.lamp.y
+        self._prune_invalid_bindings()
+        return plan.room_id
 
     def move_space(
         self,

@@ -10286,3 +10286,64 @@ test("a wall between two rooms is taken away and stood up again from the room ta
     await new Promise(done => server.close(done));
   }
 });
+
+test("a room is split in two from the room tab", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      await page.evaluate(() => document.querySelector("homelife-card").remove());
+      const shoot = async (name) => {
+        if (!process.env.SPLIT_SHOTS) return;
+        await page.evaluate(async () => {
+          const d = document.querySelector("homelife-panel").diorama;
+          const step = async () => { d.wake(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+          await step();
+          for (let i = 0; i < 200 && d.renderer.isSettling(); i++) await step();
+          await step();
+        });
+        await page.screenshot({ path: `${process.env.SPLIT_SHOTS}/${name}-${viewport.width}.png` });
+      };
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.editTab = "rooms";
+        d.roomId = "home";
+        d.refresh();
+        d.find('[data-diorama-action="top-view"]').click();
+      });
+      const panel = page.locator("homelife-panel");
+      // A narrow screen keeps the editor folded away.
+      if (viewport.width < 500) await panel.locator(".mobile-editor-toggle").click();
+      await panel.locator(".split-details > summary").click();
+      const submit = panel.locator(".plan-split [type=submit]");
+      await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.find(".plan-split [type=submit]").disabled);
+      // The 5 x 8 room is cut across its longer side into two equal halves.
+      assert.equal(await panel.locator(".plan-split [name=axis]").inputValue(), "horizontal");
+      assert.equal(await panel.locator(".plan-split [name=at]").inputValue(), "4");
+      assert.match(await panel.locator(".split-status").innerText(), /이 방 5×4, 새 방 5×4칸/);
+      for (const box of await panel.locator(".plan-split :is(select, input[type=number], button, .split-open)").evaluateAll((list) => list.map((el) => el.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.height >= 40, JSON.stringify(box));
+      }
+      await submit.scrollIntoViewIfNeeded();
+      await shoot("before");
+      await submit.click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.interactiveFloors.length === 10);
+      const sent = await page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/split_space" && !call.dry_run));
+      assert.deepEqual(sent.map(({ room_id, axis, at, new_side, kind, open }) => [room_id, axis, at, new_side, kind, open]),
+        [["home", "horizontal", 4, "south", "kitchen", true]]);
+      assert.equal(await panel.locator(".split-details").evaluate((node) => node.open), false);
+      await shoot("after");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

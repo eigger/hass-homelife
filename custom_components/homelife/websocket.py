@@ -937,6 +937,38 @@ def websocket_resize_space(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/split_space",
+        vol.Required("room_id"): str,
+        vol.Required("axis"): vol.In(("vertical", "horizontal")),
+        vol.Required("at"): vol.All(
+            strict_int, vol.Range(min=1, max=MAX_ROOM_SIZE - 1)
+        ),
+        vol.Required("new_side"): vol.In(SIDES),
+        vol.Required("kind"): vol.In(ROOM_SIZES),
+        vol.Optional("open", default=True): bool,
+        vol.Optional("dry_run"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_split_space(hass, connection, msg) -> None:
+    """Cut a room in two, or only say what cutting it would do."""
+    args = tuple(msg[k] for k in ("room_id", "axis", "at", "new_side", "kind", "open"))
+    if msg.get("dry_run"):
+        connection.send_result(msg["id"], _runtime(hass).preview_split_space(*args))
+        return
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_split_space",
+        *args,
+        answer=lambda room_id: {"room_id": room_id},
+    )
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/rename_space",
         vol.Required("room_id"): str,
         vol.Required("name"): str,
@@ -1454,6 +1486,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_add_space,
         websocket_resize_space,
         websocket_set_wall_open,
+        websocket_split_space,
         websocket_rename_space,
         websocket_move_space,
         websocket_add_fixture,
