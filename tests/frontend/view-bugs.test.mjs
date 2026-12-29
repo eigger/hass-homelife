@@ -199,7 +199,7 @@ test("draftTargetIsCurrent and refresh preserve ceiling light across cross-room 
     toggleAttribute() {},
     getRootNode: () => ({ activeElement: null }),
   };
-  const resizeForm = makeFormElements(["width", "height", "sideX", "sideY"]);
+  const resizeForm = makeFormElements(["width", "height", "sideX", "sideY", "neighbors"]);
   const renameForm = makeFormElements(["objectName"]);
   const placementForm = makeFormElements(["x", "y", "snap", "targetRoom"]);
   const map = new Map([
@@ -228,6 +228,7 @@ test("draftTargetIsCurrent and refresh preserve ceiling light across cross-room 
   ctx.refreshResizePreview = () => {};
   ctx.refreshSplitPanel = () => {};
   ctx.refreshWallPanel = () => {};
+  ctx.refreshWallDrag = () => {};
 
   assert.equal(ctx.draftTargetIsCurrent(), true);
   ctx.refresh();

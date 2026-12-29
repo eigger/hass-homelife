@@ -260,6 +260,15 @@ export class SceneInteractionMethods {
       }
       return;
     }
+    if (preview.walls) {
+      // Every room a pushed wall changes, as it would be.
+      for (const room of preview.walls) {
+        if (room.width < 1 || room.height < 1) continue;
+        // The new wall lines are seen through what still stands there.
+        this._addRoomOutline(room, preview.occupied ? "#ff7668" : "#a4eb82", true);
+      }
+      return;
+    }
     if (preview.split) {
       // The half that would be a new room, the wall line between, and the pieces concerned.
       const { room, line, marks, blocked } = preview.split;
@@ -278,30 +287,7 @@ export class SceneInteractionMethods {
       for (const mark of marks) add(new THREE.ConeGeometry(0.16, 0.36, 4).rotateX(Math.PI), blocked ? "#ff4d3d" : "#ffb020", 0.95, mark.x, 1.25, mark.y);
       return;
     }
-    const color = preview.occupied ? "#ff7668" : "#a4eb82";
-    const px = preview.x - cx + preview.width / 2;
-    const pz = preview.y - cz + preview.height / 2;
-    const h = 1.05;
-
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(preview.width, preview.height),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(px, 0.02, pz);
-    this.previewGroup.add(floor);
-
-    const wallMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(preview.width, h, preview.height), wallMat);
-    box.position.set(px, h / 2, pz);
-    this.previewGroup.add(box);
-
-    const wire = new THREE.LineSegments(
-      makeEdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
-      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 })
-    );
-    wire.position.set(px, h / 2, pz);
-    this.previewGroup.add(wire);
+    this._addRoomOutline(preview, preview.occupied ? "#ff7668" : "#a4eb82");
 
     // The doors and windows a move would take away, seen through what stands there.
     for (const item of preview.lost ?? []) {
@@ -327,6 +313,34 @@ export class SceneInteractionMethods {
       doorMarker.position.set(dx, 0.54, dz);
       this.previewGroup.add(doorMarker);
     }
+  }
+
+  _addRoomOutline(preview, color, seenThrough = false) {
+    const { cx, cz } = this.worldOrigin;
+    const px = preview.x - cx + preview.width / 2;
+    const pz = preview.y - cz + preview.height / 2;
+    const h = 1.05;
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(preview.width, preview.height),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(px, 0.02, pz);
+    this.previewGroup.add(floor);
+
+    const wallMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(preview.width, h, preview.height), wallMat);
+    box.position.set(px, h / 2, pz);
+    this.previewGroup.add(box);
+
+    const wire = new THREE.LineSegments(
+      makeEdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92, depthTest: !seenThrough })
+    );
+    if (seenThrough) wire.renderOrder = 2;
+    wire.position.set(px, h / 2, pz);
+    this.previewGroup.add(wire);
   }
 
   _setRay(clientX, clientY) {

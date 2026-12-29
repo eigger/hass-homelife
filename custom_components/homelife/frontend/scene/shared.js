@@ -166,6 +166,61 @@ export function joinedRooms(world, roomId) {
     .filter((id) => id !== roomId));
 }
 
+const FACING = { north: "south", south: "north", east: "west", west: "east" };
+
+// Where one wall of a room lies, and from where to where it runs.
+function wallEdge(space, side) {
+  const across = side === "east" || side === "west";
+  const line = across ? space.x + (side === "east" ? space.width : 0) : space.y + (side === "south" ? space.height : 0);
+  return across ? [line, space.y, space.y + space.height] : [line, space.x, space.x + space.width];
+}
+
+// The rooms whose walls move with this one, each with the wall that moves: the shortest stretch of
+// the line where the rooms on both sides end together. Twin of wall_segment() in wall_move.py.
+export function wallSegment(spaces, roomId, side) {
+  const first = spaces.find(({ id }) => id === roomId);
+  let [line, start, end] = wallEdge(first, side);
+  const moving = { [roomId]: side };
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const space of spaces) {
+      if (moving[space.id]) continue;
+      for (const wall of [side, FACING[side]]) {
+        const [at, low, high] = wallEdge(space, wall);
+        if (at === line && low < end && start < high) {
+          moving[space.id] = wall;
+          start = Math.min(start, low);
+          end = Math.max(end, high);
+          grown = true;
+          break;
+        }
+      }
+    }
+  }
+  return moving;
+}
+
+// The rooms as a pushed wall would leave them and why they may not be so (null when they may).
+// delta counts cells to the east or south. Twin of moved_rooms() in wall_move.py.
+export function movedRooms(spaces, roomId, side, delta) {
+  const rooms = Object.entries(wallSegment(spaces, roomId, side)).map(([id, wall]) => {
+    const { x, y, width, height, kind } = spaces.find((space) => space.id === id);
+    const room = { id, kind, x, y, width, height };
+    const [start, size] = wall === "east" || wall === "west" ? ["x", "width"] : ["y", "height"];
+    if (wall === "east" || wall === "south") room[size] += delta;
+    else { room[start] += delta; room[size] -= delta; }
+    return room;
+  });
+  if (rooms.some((room) => [room.width, room.height].some((length) => length < 1 || length > MAX_ROOM_SIZE))) {
+    return { rooms, error: "invalid_room_size" };
+  }
+  const after = spaces.map((space) => rooms.find(({ id }) => id === space.id) ?? space);
+  const overlaps = rooms.some((room) => after.some((other) => other.id !== room.id
+    && room.x < other.x + other.width && other.x < room.x + room.width
+    && room.y < other.y + other.height && other.y < room.y + room.height));
+  return { rooms, error: overlaps ? "room_overlap" : null };
+}
+
 // The walls this room shares with other rooms, one row per side and neighbour, with every cell of
 // it and whether that wall has been taken away (from either side).
 export function sharedWalls(world, roomId) {

@@ -21,11 +21,12 @@ from .const import (
     SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
-from .keep_place import Piece, keep_place, rect_of, shift_offset
+from .keep_place import Piece, keep_place, rect_of
 from .room_kinds import ROOM_KINDS
 from .room_move import plan_move
 from .room_split import plan_split
 from .routine import MAX_OFFLINE
+from .wall_move import plan_wall_move, shifted_openings
 from .yard import YARD, indoors_allows, yard_allows
 
 _LOGGER = logging.getLogger(__name__)
@@ -874,8 +875,27 @@ class Apartment:
         plan = self.plan_resize(
             room_id, width, height, sides=sides, placed_lamp=placed_lamp
         )
-        if plan is None:
-            return
+        if plan is not None:
+            self._apply_reshape(plan, placed_lamp)
+
+    def move_wall(
+        self,
+        room_id: str,
+        side: str,
+        delta: int,
+        expected: dict[str, tuple[int, int, int, int]],
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> None:
+        """Push a wall, with every room that has to end where it does."""
+        plan = plan_wall_move(
+            self, room_id, side, delta, expected, placed_lamp=placed_lamp
+        )
+        if plan is not None:
+            self._apply_reshape(plan, placed_lamp)
+
+    def _apply_reshape(self, plan: ResizePlan, placed_lamp: Furniture | None) -> None:
+        """Take over a planned change of room shapes, or say what is in the way."""
         if plan.blocked:
             raise HomeAssistantError(
                 "furniture_blocks_resize",
@@ -884,7 +904,7 @@ class Apartment:
                 translation_placeholders={"items": ",".join(plan.blocked)},
             )
         preview = plan.home
-        self.spaces[room_id] = preview.spaces[room_id]
+        self.spaces.update(preview.spaces)
         self.doors = preview.doors
         self.openings = preview.openings
         self.rotations = preview.rotations
@@ -933,7 +953,7 @@ class Apartment:
                     raise HomeAssistantError("door_disconnects")
                 continue
             try:
-                return self._resized(space, cand, next_doors, placed_lamp)
+                return self._reshaped({room_id: cand}, next_doors, placed_lamp)
             except HomeAssistantError as err:
                 # Another place may keep the open wall this one would cut.
                 if (
@@ -1022,30 +1042,25 @@ class Apartment:
             ).moved_from(door)
         return None
 
-    def _resized(
+    def _reshaped(
         self,
-        space: Space,
-        cand: Space,
+        moved: dict[str, Space],
         next_doors: list[Door],
         placed_lamp: Furniture | None,
+        openings: dict[str, Opening] | None = None,
     ) -> ResizePlan:
-        """The home as it would be with this room in its new place."""
+        """The home as it would be with these rooms in their new shapes."""
         # Remount on a copy before checking bounds. Shrinking a room
         # changes the percentage inset needed at its new wall.
         from .wall_mount import WALL_FIXTURES, remount_fixtures
 
-        room_id = space.id
-        old, new = rect_of(space), rect_of(cand)
         preview = replace(
             self,
-            spaces={**self.spaces, room_id: cand},
+            spaces={**self.spaces, **moved},
             doors=next_doors,
-            openings={
-                key: replace(op, offset=shift_offset(old, new, op.side, op.offset))
-                if op.room_id == room_id
-                else op
-                for key, op in self.openings.items()
-            },
+            openings=shifted_openings(
+                self, moved, self.openings if openings is None else openings
+            ),
             furniture={key: replace(value) for key, value in self.furniture.items()},
             lights={key: replace(value) for key, value in self.lights.items()},
             props={key: replace(value) for key, value in self.props.items()},
@@ -1053,79 +1068,95 @@ class Apartment:
         )
         preview._prune_invalid_openings()
         lamp = None
-        if placed_lamp and placed_lamp.room_id == room_id:
+        if placed_lamp and placed_lamp.room_id in moved:
             lamp = replace(placed_lamp)
-        pieces = [
-            Piece(
-                item.id,
-                item.x,
-                item.y,
-                item.kind,
-                self.rotations.get(item.id, 0),
-                None,
-                pull=True,
+        blocked: list[str] = []
+        for room_id, cand in moved.items():
+            old, new = rect_of(self.spaces[room_id]), rect_of(cand)
+            pieces = [
+                Piece(
+                    item.id,
+                    item.x,
+                    item.y,
+                    item.kind,
+                    self.rotations.get(item.id, 0),
+                    None,
+                    pull=True,
+                )
+                if item.kind in WALL_FIXTURES
+                else Piece(
+                    item.id,
+                    item.x,
+                    item.y,
+                    item.kind,
+                    self.rotations.get(item.id, 0),
+                    self._placement_layer(item.kind),
+                )
+                for item in self.furniture.values()
+                if item.room_id == room_id
+            ]
+            if lamp and lamp.room_id == room_id:
+                pieces.append(
+                    Piece(
+                        lamp.id,
+                        lamp.x,
+                        lamp.y,
+                        lamp.kind,
+                        0,
+                        "floor",
+                        10,
+                        90,
+                        pull=True,
+                    )
+                )
+            pieces.extend(
+                Piece(f"light:{light.id}", light.x, light.y, low=10, high=90, pull=True)
+                for light in self.lights.values()
+                if light.room_id == room_id
             )
-            if item.kind in WALL_FIXTURES
-            else Piece(
-                item.id,
-                item.x,
-                item.y,
-                item.kind,
-                self.rotations.get(item.id, 0),
-                self._placement_layer(item.kind),
+            # Props have a layer of their own and never stand in the way of a resize.
+            pieces.extend(
+                Piece(f"prop:{key}", prop.x, prop.y, prop.kind, 0, "prop", pull=True)
+                for key, prop in self.props.items()
+                if prop.room_id == room_id
             )
-            for item in self.furniture.values()
-            if item.room_id == room_id
-        ]
-        if lamp:
-            pieces.append(
-                Piece(lamp.id, lamp.x, lamp.y, lamp.kind, 0, "floor", 10, 90, pull=True)
+            placement = keep_place(
+                old,
+                new,
+                pieces,
+                lambda room, piece: (
+                    self._furniture_footprint(room, piece.kind, piece.rotation)
+                    if piece.kind
+                    else (0.0, 0.0)
+                ),
+                clearance=FURNITURE_WALL_CLEARANCE,
             )
-        pieces.extend(
-            Piece(f"light:{light.id}", light.x, light.y, low=10, high=90, pull=True)
-            for light in self.lights.values()
-            if light.room_id == room_id
-        )
-        # Props have a layer of their own and never stand in the way of a resize.
-        pieces.extend(
-            Piece(f"prop:{key}", prop.x, prop.y, prop.kind, 0, "prop", pull=True)
-            for key, prop in self.props.items()
-            if prop.room_id == room_id
-        )
-        placement = keep_place(
-            old,
-            new,
-            pieces,
-            lambda room, piece: (
-                self._furniture_footprint(room, piece.kind, piece.rotation)
-                if piece.kind
-                else (0.0, 0.0)
-            ),
-            clearance=FURNITURE_WALL_CLEARANCE,
-        )
-        for key, (x, y) in placement.positions.items():
-            if lamp and key == lamp.id:
-                lamp.x, lamp.y = x, y
-            elif key.startswith("light:"):
-                light = preview.lights[key.removeprefix("light:")]
-                light.x, light.y = x, y
-            elif key.startswith("prop:"):
-                prop = preview.props[key.removeprefix("prop:")]
-                prop.x, prop.y = x, y
-            else:
-                preview.furniture[key].x, preview.furniture[key].y = x, y
+            for key, (x, y) in placement.positions.items():
+                if lamp and key == lamp.id:
+                    lamp.x, lamp.y = x, y
+                elif key.startswith("light:"):
+                    light = preview.lights[key.removeprefix("light:")]
+                    light.x, light.y = x, y
+                elif key.startswith("prop:"):
+                    prop = preview.props[key.removeprefix("prop:")]
+                    prop.x, prop.y = x, y
+                else:
+                    preview.furniture[key].x, preview.furniture[key].y = x, y
+            blocked.extend(
+                key for key in placement.blocked if not key.startswith("prop:")
+            )
         remount_fixtures(preview, lamp or placed_lamp)
 
-        blocked = [key for key in placement.blocked if not key.startswith("prop:")]
         for item in self.furniture.values():
-            if item.room_id != room_id or item.kind not in WALL_FIXTURES:
+            if item.room_id not in moved or item.kind not in WALL_FIXTURES:
                 continue
-            moved = preview.furniture[item.id]
+            space, cand = self.spaces[item.room_id], moved[item.room_id]
+            fixture = preview.furniture[item.id]
             error = preview._furniture_position_error(
                 cand,
-                moved.kind,
-                moved.x,
-                moved.y,
+                fixture.kind,
+                fixture.x,
+                fixture.y,
                 preview.rotations.get(item.id, 0),
                 item.id,
                 lamp,

@@ -20,6 +20,7 @@ import { ViewRequestMethods } from "./view/requests.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { ViewSplitMethods } from "./view/split.js";
 import { ViewWallMethods } from "./view/walls.js";
+import { ViewWallDragMethods } from "./view/wall-drag.js";
 import { MemoryPlayer } from "./memory-player.js";
 import { installMixin } from "./class-mixin.js";
 import { ObjectControls } from "./view/controls.js";
@@ -35,7 +36,7 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, previewResize, previewMove, previewWall, previewSplit, openLampDialog, onHeadingChange, onLoadingState }) {
+  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, previewResize, previewMove, previewWall, previewWallMove, previewSplit, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
@@ -60,6 +61,7 @@ export class DioramaView {
     this.previewMove = previewMove;
     this.previewSplit = previewSplit;
     this.previewWall = previewWall;
+    this.previewWallMove = previewWallMove;
     this.areas = null;
     this.areaLoading = false;
     this.areaError = false;
@@ -82,7 +84,7 @@ export class DioramaView {
     this.addKind = null;
     this.resizeRoomId = null;
     this.resizeDims = "";
-    this.resizeCheck = { key: "", data: null, result: null };
+    this.resizeCheck = { key: "", asked: null, result: null };
     this.moveCheck = { key: "", data: null, result: null };
     this.resizeOutline = null;
     this.wallCheck = { key: "", results: {} };
@@ -247,6 +249,7 @@ export class DioramaView {
     this.find(".plan-resize-room").addEventListener("input", () => this.refresh());
     this.find(".room-details").addEventListener("toggle", () => this.refresh());
     this.bindWallPanel();
+    this.bindWallDrag();
     this.bindSplitPanel();
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -836,7 +839,7 @@ export class DioramaView {
       renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
       renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
       if (this.openingDraftKind) this.refreshOpeningPlacement();
-      renderer.setRoomPreview(this.roomDragInvalid ? null : this.preview ?? this.resizeOutline ?? this.splitPreview ?? this.wallPreview);
+      renderer.setRoomPreview(this.roomDragInvalid ? null : this.wallDragPreview ?? this.preview ?? this.resizeOutline ?? this.splitPreview ?? this.wallPreview);
       renderer.setWeather(this.weather);
       if (this._lastCelestialInput) {
         renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });
@@ -1099,6 +1102,7 @@ export class DioramaView {
     const cache = this.overlayCache;
     const obstacles = [...cache.obstacles];
     const plan = this.updatePlanLabels();
+    this.updateWallHandles();
     if (this.roomBadgeEl && this.renderer && this.selectedRoomLabel) {
       const pos = this.editing && !plan ? this.renderer.projectRoomLabel(this.roomId) : null;
       if (!this.editing || !pos?.visible) {
@@ -1260,3 +1264,4 @@ installMixin(DioramaView.prototype, ViewRequestMethods);
 installMixin(DioramaView.prototype, ViewActionMethods);
 installMixin(DioramaView.prototype, ViewSplitMethods);
 installMixin(DioramaView.prototype, ViewWallMethods);
+installMixin(DioramaView.prototype, ViewWallDragMethods);

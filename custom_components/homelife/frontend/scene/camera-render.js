@@ -307,6 +307,12 @@ export class SceneCameraRenderMethods {
     return { x, y, visible: x >= 12 && x <= w - 12 && y >= 24 && y <= h - 12 };
   }
 
+  // Where a spot of the plan is on screen, at floor height.
+  projectPlanPoint(x, y) {
+    if (!this.worldOrigin) return null;
+    return this._projectWorldPoint(this._scratchWorldVec.set(x - this.worldOrigin.cx, 0, y - this.worldOrigin.cz));
+  }
+
   projectRoomLabel(roomId) {
     const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
     if (!floor) return null;

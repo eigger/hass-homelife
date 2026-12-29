@@ -33,6 +33,7 @@ from .room_move import plan_move
 from .room_onboarding import OnboardingStep
 from .room_split import plan_split
 from .wall_mount import remount_fixtures
+from .wall_move import plan_wall_move
 
 
 def _room_name_key(name: str) -> str:
@@ -768,6 +769,50 @@ class EditingMixin:
         try:
             plan = self.apartment.plan_resize(
                 room_id, width, height, sides=sides, placed_lamp=self._placed_lamp()
+            )
+        except HomeAssistantError as err:
+            return {"error": str(err), "blocked": [], "lost_openings": []}
+        return {
+            "blocked": list(plan.blocked) if plan else [],
+            "lost_openings": list(plan.lost_openings) if plan else [],
+        }
+
+    @callback
+    def async_move_wall(
+        self,
+        room_id: str,
+        side: str,
+        delta: int,
+        expected: dict[str, list[int]],
+    ) -> None:
+        """Push a wall and publish every room it changed."""
+        lamp = self._placed_lamp()
+        self.apartment.move_wall(room_id, side, delta, expected, placed_lamp=lamp)
+        if lamp:
+            self.lamp_position = (lamp.x, lamp.y)
+        self._sync_snowman()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def preview_move_wall(
+        self,
+        room_id: str,
+        side: str,
+        delta: int,
+        expected: dict[str, list[int]],
+    ) -> dict[str, object]:
+        """What pushing a wall would be stopped by and what it would remove.
+
+        A refusal is an answer here, as with preview_resize_space.
+        """
+        try:
+            plan = plan_wall_move(
+                self.apartment,
+                room_id,
+                side,
+                delta,
+                expected,
+                placed_lamp=self._placed_lamp(),
             )
         except HomeAssistantError as err:
             return {"error": str(err), "blocked": [], "lost_openings": []}

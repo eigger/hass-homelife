@@ -116,6 +116,7 @@ class HomeLifePanel extends HTMLElement {
       previewMove: (data) => this._hass.callWS({ type: "homelife/move_space", ...data, dry_run: true }),
       previewSplit: (data) => this._hass.callWS({ type: "homelife/split_space", ...data, dry_run: true }),
       previewWall: (data) => this._hass.callWS({ type: "homelife/set_wall_open", ...data, dry_run: true }),
+      previewWallMove: (data) => this._hass.callWS({ type: "homelife/move_wall", ...data, dry_run: true }),
       listEntities: (domain) =>
         this._hass.callWS({
           type: "homelife/entities",

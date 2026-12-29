@@ -76,6 +76,12 @@ export const dioramaLayout = `
         </div>
         <span class="diorama-room-badge" hidden></span>
         <div class="diorama-plan-labels" hidden></div>
+        <div class="wall-handles" hidden aria-hidden="true">${["north", "east", "south", "west"].map((side) => `<div class="wall-handle" data-side="${side}"></div>`).join("")}</div>
+        <div class="wall-drag-box" hidden>
+          <p class="wall-drag-status" role="status"></p>
+          <button type="button" class="wall-drag-apply" data-diorama-text="apply" hidden></button>
+          <button type="button" class="wall-drag-cancel" data-diorama-text="cancel" hidden></button>
+        </div>
         <div class="diorama-book-reason" role="status" hidden></div>
         <div class="diorama-entity-badge" role="status" hidden></div>
         <div class="diorama-thought" aria-hidden="true" hidden></div>
@@ -367,6 +373,7 @@ export const dioramaLayout = `
                 <label><span data-diorama-text="resizeWallX"></span><select name="sideX"><option value="east" data-diorama-text="wallRight"></option><option value="west" data-diorama-text="wallLeft"></option></select></label>
                 <label><span data-diorama-text="resizeWallY"></span><select name="sideY"><option value="south" data-diorama-text="wallBottom"></option><option value="north" data-diorama-text="wallTop"></option></select></label>
               </div>
+              <label class="wall-neighbors" hidden><input type="checkbox" name="neighbors"><span data-diorama-text="wallMoveNeighbors"></span></label>
               <p class="resize-status" role="status"></p>
               <button type="submit" data-diorama-text="resizeRoom"></button>
             </form>

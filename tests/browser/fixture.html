@@ -241,6 +241,16 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return { history_id: "kind" };
     }
+    if (data.type === "homelife/move_wall") {
+      // The server judges the move; a test sets what its preview says through window.fixture.wallAnswer.
+      if (data.dry_run) return window.fixture.wallAnswer ?? { blocked: [], lost_openings: [] };
+      const { movedRooms } = await import("/scene/shared.js");
+      for (const room of movedRooms(state.apartment.spaces, data.room_id, data.side, data.delta).rooms) {
+        Object.assign(state.apartment.spaces.find(({ id }) => id === room.id), room);
+      }
+      window.fixture.publish();
+      return { history_id: "wall" };
+    }
     if (data.type === "homelife/set_wall_open") {
       // Enough of the server's rule for the east wall of the check house's living room.
       const world = state.apartment;

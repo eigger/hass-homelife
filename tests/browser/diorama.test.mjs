@@ -427,7 +427,8 @@ poseTest("a person refilling a pet bowl crouches, reaches toward it and holds th
       rig.prop.userData.start = rig.prop.userData.doneAt = undefined;
       const out = [];
       const start = performance.now();
-      while (performance.now() - start < 2500) {
+      // One whole cycle (6s), so the pour is in it wherever the shared clock happens to be.
+      while (performance.now() - start < 6500) {
         await frame();
         info.group.updateMatrixWorld(true);
         const shoulder = rig.arms[1].getWorldPosition(new THREE.Vector3());
@@ -10445,5 +10446,173 @@ test("a room is split in two from the room tab", async () => {
   } finally {
     await browser.close();
     await new Promise(done => server.close(done));
+  }
+});
+
+test("a wall is dragged on the floor plan with every room that ends there", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const touch = viewport.width < 500;
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce", hasTouch: touch });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      const frames = () => page.evaluate(async () => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const step = async () => { d.wake(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+        await step();
+        for (let i = 0; i < 200 && d.renderer.isSettling(); i++) await step();
+        await step();
+      });
+      await page.evaluate(() => {
+        document.querySelector("homelife-card").remove();
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.selectRoom("home");
+        d.find("#edit-tab-rooms").click();
+      });
+      const panel = page.locator("homelife-panel");
+      const handle = (side) => panel.locator(`.wall-handle[data-side="${side}"]`);
+      // Only on the floor plan.
+      assert.equal(await handle("east").isVisible(), false);
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.topView = true;
+        d.renderer.setTopView(true);
+        d.refresh();
+      });
+      await frames();
+      for (const side of ["north", "east", "south", "west"]) {
+        const box = await handle(side).boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44, `${side} ${JSON.stringify(box)}`);
+      }
+
+      const session = touch ? await page.context().newCDPSession(page) : null;
+      const finger = (type, ...points) => session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+      // Where the pointer goes to push a wall of the living room by whole cells.
+      const spots = async (side, cells) => {
+        const box = await handle(side).boundingBox();
+        const from = [box.x + box.width / 2, box.y + box.height / 2];
+        const cell = await page.evaluate((side) => {
+          const { renderer } = document.querySelector("homelife-panel").diorama;
+          const origin = renderer.projectPlanPoint(0, 0);
+          const next = renderer.projectPlanPoint(...(side === "east" || side === "west" ? [1, 0] : [0, 1]));
+          return [next.x - origin.x, next.y - origin.y];
+        }, side);
+        return [from, [from[0] + cell[0] * cells, from[1] + cell[1] * cells]];
+      };
+      const hold = async (side, cells) => {
+        const [from, to] = await spots(side, cells);
+        if (touch) {
+          await finger("touchStart", from);
+          await finger("touchMove", to);
+        } else {
+          await page.mouse.move(...from);
+          await page.mouse.down();
+          await page.mouse.move(...to, { steps: 4 });
+        }
+        return to;
+      };
+      const release = async () => touch ? finger("touchEnd") : page.mouse.up();
+      const sent = () => page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/move_wall" && !call.dry_run));
+      const status = panel.locator(".wall-drag-status");
+      const box = panel.locator(".wall-drag-box");
+      const outline = () => page.evaluate(() => {
+        const { activePreview } = document.querySelector("homelife-panel").diorama.renderer;
+        return activePreview?.walls && [activePreview.walls.length, activePreview.occupied];
+      });
+
+      // Every room the wall takes with it is told while it is held.
+      await hold("east", 1);
+      await status.filter({ hasText: "거실 겸 주방 6×8" }).waitFor();
+      assert.match(await status.innerText(), /안방 3×5/);
+      assert.match(await status.innerText(), /욕실 1×3/);
+      assert.deepEqual(await outline(), [3, false]);
+      if (process.env.WALL_SHOTS) await page.screenshot({ path: `${process.env.WALL_SHOTS}/drag-${viewport.width}.png` });
+
+      // Escape, leaving the window and a second finger send nothing.
+      await page.keyboard.press("Escape");
+      await box.waitFor({ state: "hidden" });
+      await release();
+      await frames();
+      await hold("east", 1);
+      await box.waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await box.waitFor({ state: "hidden" });
+      await release();
+      await frames();
+      const held = await hold("east", 1);
+      await box.waitFor();
+      if (touch) {
+        await finger("touchStart", held, [40, 400]);
+      } else {
+        await page.evaluate(() => document.querySelector("homelife-panel").diorama.canvas
+          .dispatchEvent(new PointerEvent("pointerdown", { pointerId: 99, button: 0, bubbles: true, composed: true })));
+      }
+      await box.waitFor({ state: "hidden" });
+      await release();
+      assert.deepEqual(await sent(), []);
+      assert.equal(await outline(), undefined);
+
+      // Too far: it says why and offers only to close.
+      await frames();
+      await hold("east", 3);
+      await status.filter({ hasText: "방 크기는" }).waitFor();
+      assert.equal((await outline())[1], true);
+      await release();
+      await panel.locator(".wall-drag-cancel").click();
+      await box.waitFor({ state: "hidden" });
+      assert.deepEqual(await sent(), []);
+
+      // A window that would go is named first, and applied only when asked.
+      await page.evaluate(() => { window.fixture.wallAnswer = { blocked: [], lost_openings: ["gone"] }; });
+      await frames();
+      await hold("east", -1);
+      await release();
+      await status.filter({ hasText: "적용하면 없어져요" }).waitFor();
+      assert.deepEqual(await sent(), []);
+      if (process.env.WALL_SHOTS) await page.screenshot({ path: `${process.env.WALL_SHOTS}/confirm-${viewport.width}.png` });
+      await panel.locator(".wall-drag-apply").click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width === 4);
+      assert.deepEqual((await sent()).map(({ room_id, side, delta, expected }) => ({ room_id, side, delta, expected })), [
+        { room_id: "home", side: "east", delta: -1, expected: { home: [0, 0, 5, 8], main: [5, 0, 4, 5], bath: [5, 5, 2, 3] } },
+      ]);
+
+      // Nothing to lose: letting go applies.
+      await page.evaluate(() => { window.fixture.wallAnswer = null; });
+      await frames();
+      await hold("east", 1);
+      await release();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width === 5);
+      await box.waitFor({ state: "hidden" });
+      assert.equal((await sent()).length, 2);
+
+      // The same without dragging, from the room details.
+      if (touch) await panel.locator(".mobile-editor-toggle").click();
+      await panel.locator(".room-details > summary").click();
+      const form = panel.locator(".plan-resize-room");
+      await form.locator("[name=neighbors]").check();
+      await form.locator("[name=width]").fill("6");
+      await form.locator(".resize-status").filter({ hasText: "안방 3×5" }).waitFor();
+      assert.deepEqual(await outline(), [3, false]);
+      await form.locator("[name=height]").fill("7");
+      await form.locator(".resize-status").filter({ hasText: "하나만" }).waitFor();
+      assert.equal(await form.locator("[type=submit]").isDisabled(), true);
+      await form.locator("[name=height]").fill("8");
+      await form.locator(".resize-status").filter({ hasText: "안방 3×5" }).waitFor();
+      if (process.env.WALL_SHOTS) await page.screenshot({ path: `${process.env.WALL_SHOTS}/form-${viewport.width}.png` });
+      await form.locator("[type=submit]").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width === 6);
+      assert.deepEqual((await sent()).map(({ delta }) => delta), [-1, 1, 1]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
   }
 });
