@@ -1,5 +1,5 @@
 import { isWallMounted } from "../scene/wall-mount.js";
-import { MAX_ROOM_SIZE, isYard, ownDoors, yardOnly } from "../scene/shared.js";
+import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, yardOnly } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
 import { residentActivityText } from "../resident-thought.js";
@@ -221,13 +221,13 @@ export class ViewRefreshMethods {
     const yard = world.spaces.find(isYard);
     const doorCount = ownDoors(world, selected.id).length;
     // The yard may always go: nothing is reached through it.
-    const held = !isYard(selected) && doorCount > 1;
+    const held = !isYard(selected) && (doorCount > 1 || joinedRooms(world, selected.id).size > 1);
     this.find(".remove-room-reason").textContent = protectedRoom
       ? copy.protectedRoom
       : held ? copy.room_connects_spaces : "";
     this.find(".remove-room").disabled = this.pending || protectedRoom || held;
     this.find("[data-diorama-action=move-space]").disabled = this.pending || protectedRoom
-      || (isYard(selected) ? !doorCount : doorCount !== 1);
+      || !this.movableRoomDoor(selected.id);
     const resizeForm = this.find(".plan-resize-room");
     const resizeDims = `${selected.width}x${selected.height}`;
     const activeEl = this.root.getRootNode().activeElement;
@@ -414,7 +414,8 @@ export class ViewRefreshMethods {
       this.find(selector).hidden = roomPlacement;
     }
     this.refreshResizePreview(selected, roomPlacement);
-    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline;
+    this.refreshWallPanel(selected, roomPlacement);
+    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline ?? this.wallPreview;
     const previewSig = activePreview ? JSON.stringify(activePreview) : "";
     if (previewSig !== this._lastPreviewSig) {
       this._lastPreviewSig = previewSig;
@@ -786,6 +787,7 @@ export class ViewRefreshMethods {
 
   placedOpeningName(id) {
     const opening = this.world.openings?.find((item) => item.id === id);
+    if (opening?.kind === OPEN_WALL) return this.copy.wallOpenName;
     return this.world.labels?.[`opening:${id}`] || (opening ? this.openingName(opening.kind) : id);
   }
 

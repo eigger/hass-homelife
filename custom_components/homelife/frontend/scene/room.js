@@ -7,7 +7,7 @@ import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, LIGHT_DISTANCE, isSharedCell, isYard, addInstances } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, LIGHT_DISTANCE, isSharedCell, isYard, addInstances, sharedWalls, OPEN_WALL } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -23,6 +23,8 @@ import { syncStrayCat } from "./stray-cat.js";
 import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
 
 const CURB_H = 0.14;
+// Where only one side of a removed wall is drawn.
+const SILL_H = 0.05;
 const MOUNT_HEIGHTS = {
   wall_air_conditioner: { center: 1.32, indicator: 1.525 },
   thermostat: { center: 1.04, indicator: 1.245 },
@@ -258,6 +260,17 @@ export class SceneRoomMethods {
       kitchen: this.kit.matKitchenFloor,
       bathroom: this.kit.matBathFloor,
     };
+    const floorMat = (space) => ({ oak: this.kit.matOakFloor, tile: this.kit.matKitchenFloor, dark: this.kit.matHallFloor })[space.floor]
+      ?? floorMatByKind[space.kind] ?? this.kit.matOakFloor;
+    // The cells without a wall: where two floors meet, and where no corner is darkened.
+    const openCells = spaces.filter((space) => !isYard(space)).flatMap((space) => sharedWalls(world, space.id)
+      .flatMap((wall) => wall.cells.filter((cell) => cell.open).map((cell) => ({ ...cell, space, side: wall.side, neighbor: byId.get(wall.neighbor) }))));
+    for (const { x, y, axis, side, space, neighbor } of openCells) {
+      // Each cell is seen from both rooms; one strip is enough, and none between like floors.
+      if ((side !== "east" && side !== "south") || floorMat(space) === floorMat(neighbor)) continue;
+      const flat = axis === "horizontal";
+      this._addBox(this.houseRoot, flat ? 1 : 0.09, 0.008, flat ? 0.09 : 1, x - cx, 0.008, y - cz, this.kit.matWoodMid, false, true);
+    }
     for (const s of spaces) {
       const rx = s.x - cx + s.width / 2;
       const rz = s.y - cz + s.height / 2;
@@ -268,8 +281,7 @@ export class SceneRoomMethods {
       this._addBox(this.houseRoot, s.width + 0.1, 0.16, s.height + 0.1, rx, -0.085, rz, this.kit.matSlab, true, true);
       const floor = new THREE.Mesh(
         new THREE.BoxGeometry(s.width, 0.02, s.height),
-        ({ oak: this.kit.matOakFloor, tile: this.kit.matKitchenFloor, dark: this.kit.matHallFloor })[s.floor]
-          ?? floorMatByKind[s.kind] ?? this.kit.matOakFloor
+        floorMat(s)
       );
       floor.position.set(rx, -0.005, rz);
       floor.receiveShadow = true;
@@ -278,10 +290,19 @@ export class SceneRoomMethods {
       this.interactiveFloors.push(floor);
 
       if (this.kit.texCornerAO) {
+        const gaps = {};
+        for (const { space, side, offset } of openCells) {
+          if (space !== s) continue;
+          const length = side === "east" || side === "west" ? s.height : s.width;
+          (gaps[side] ??= []).push([offset / length, (offset + 1) / length]);
+        }
+        const texture = Object.keys(gaps).length ? this.kit.makeCornerAO(gaps) : this.kit.texCornerAO;
         const ao = new THREE.Mesh(
           this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
-          new THREE.MeshBasicMaterial({ map: this.kit.texCornerAO, transparent: true, opacity: 0.92, depthWrite: false })
+          new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.92, depthWrite: false })
         );
+        // One made for this room goes with it.
+        if (texture !== this.kit.texCornerAO) ao.material.addEventListener("dispose", () => texture.dispose());
         ao.scale.set(s.width, s.height, 1);
         ao.rotation.x = -Math.PI / 2;
         ao.position.set(rx, 0.006, rz);
@@ -333,7 +354,9 @@ export class SceneRoomMethods {
     // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
     const wallCells = new Map();
     const decorationSites = [];
-    const edgeKeys = new Set(edges.map(e => `${e.axis},${e.fixed},${e.along}`));
+    // A wall taken away between two rooms leaves no edge, so the walls beside it get end caps.
+    const edgeKeys = new Set(edges.map(e => `${e.axis},${e.fixed},${e.along}`)
+      .filter((key, index) => !(edges[index].shared && openingsByCell.get(key)?.kind === OPEN_WALL)));
     const allDoors = world.doors ?? [];
     const doorSpans = new Map();
     for (const edge of edges) {
@@ -343,6 +366,15 @@ export class SceneRoomMethods {
       const fixedAxis = horizontal ? "y" : "x";
       const cellKey = `${axis},${fixed},${along}`;
       const opening = openingsByCell.get(cellKey);
+      if (opening?.kind === OPEN_WALL) {
+        // With only one of the two rooms in the picture, a low sill says where it goes on.
+        if (!shared) {
+          const at = along + 0.5;
+          this._addRoundedBox(this.houseRoot, horizontal ? 1 : WALL_T, SILL_H, horizontal ? WALL_T : 1,
+            (horizontal ? at : fixed) - cx, SILL_H / 2, (horizontal ? fixed : at) - cz, this.kit.matCurb, 0.012);
+        }
+        continue;
+      }
       const fallback = wallMaterials.get(sp.id) ?? this.kit.matPlaster;
       const wallMaterial = shared ? sharedWallMaterials(axis, fixed, along, spaces, wallMaterials, fallback) : fallback;
 

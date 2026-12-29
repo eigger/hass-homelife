@@ -43,6 +43,9 @@
   "exceptions": {
     "furniture_blocks_resize": {
       "message": "Move the furniture in the way first: {items}"
+    },
+    "fixtures_block_wall": {
+      "message": "No wall left for: {items}"
     }
   }
 }

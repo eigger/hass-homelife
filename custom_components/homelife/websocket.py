@@ -28,7 +28,7 @@ from .apartment import (
     MAX_ROOM_SIZE,
     MIN_ROOM_SIZE,
     OPENING_COLORS,
-    OPENING_KINDS,
+    PLACED_OPENING_KINDS,
     ROOM_SIZES,
     SIDES,
     WALL_FINISHES,
@@ -365,7 +365,7 @@ def websocket_move_furniture(hass, connection, msg) -> None:
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
         vol.Required("offset"): strict_int,
-        vol.Required("kind"): vol.In(OPENING_KINDS),
+        vol.Required("kind"): vol.In(PLACED_OPENING_KINDS),
     }
 )
 @websocket_api.require_admin
@@ -408,6 +408,29 @@ def websocket_move_opening(hass, connection, msg) -> None:
         msg["side"],
         msg["offset"],
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_wall_open",
+        vol.Required("room_id"): str,
+        vol.Required("side"): vol.In(SIDES),
+        vol.Required("offsets"): vol.All(
+            [strict_int], vol.Length(min=1, max=MAX_ROOM_SIZE)
+        ),
+        vol.Required("open"): bool,
+        vol.Optional("dry_run"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_wall_open(hass, connection, msg) -> None:
+    """Take wall cells away between two rooms or stand them up, or only say what would."""
+    args = (msg["room_id"], msg["side"], msg["offsets"], msg["open"])
+    if msg.get("dry_run"):
+        connection.send_result(msg["id"], _runtime(hass).preview_wall_open(*args))
+        return
+    _edit_layout(hass, connection, msg, "async_set_wall_open", *args)
 
 
 @websocket_api.websocket_command(
@@ -1430,6 +1453,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_remove_resident,
         websocket_add_space,
         websocket_resize_space,
+        websocket_set_wall_open,
         websocket_rename_space,
         websocket_move_space,
         websocket_add_fixture,

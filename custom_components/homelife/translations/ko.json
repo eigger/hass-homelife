@@ -43,6 +43,9 @@
   "exceptions": {
     "furniture_blocks_resize": {
       "message": "걸리는 가구를 먼저 옮겨 주세요: {items}"
+    },
+    "fixtures_block_wall": {
+      "message": "벽걸이를 옮길 자리가 없어요: {items}"
     }
   }
 }

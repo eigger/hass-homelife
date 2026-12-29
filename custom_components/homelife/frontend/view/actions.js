@@ -1,4 +1,4 @@
-import { isYard, ownDoors } from "../scene/shared.js";
+import { OPEN_WALL, connections, isYard, joinedRooms, ownDoors } from "../scene/shared.js";
 import { isWallMounted } from "../scene/wall-mount.js";
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
@@ -60,7 +60,10 @@ export class ViewActionMethods {
     if (!this.world) return null;
     const doors = ownDoors(this.world, roomId);
     const space = this.world.spaces.find(({ id }) => id === roomId);
-    return doors.length === 1 || (isYard(space) && doors.length) ? doors[0] : null;
+    if (isYard(space) && doors.length) return doors[0];
+    if (doors.length > 1 || joinedRooms(this.world, roomId).size !== 1) return null;
+    // A room joined only by an open wall moves too; where the wall was says which side it is on.
+    return doors[0] ?? connections(this.world, roomId).find((link) => link.via === OPEN_WALL) ?? null;
   }
 
   beginRoomMove() {

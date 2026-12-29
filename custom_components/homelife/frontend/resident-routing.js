@@ -1,4 +1,4 @@
-import { WALL_T, furnitureIncludingPlacedLamp, connections, furnitureRect, isFloorCovering } from "./scene/shared.js";
+import { WALL_T, furnitureIncludingPlacedLamp, connections, furnitureRect, isFloorCovering, OPEN_WALL } from "./scene/shared.js";
 
 // Plan units, shared with resident_spacing.py. Keep a small gap even when
 // both collision discs touch their nominal footprint.
@@ -189,8 +189,14 @@ const connect = (graph, point, ignoredId, preferred, strict = false) => {
 // Join the rooms of ``floor`` by their doors, for a walk that begins at ``start``.
 function linkDoors(world, rooms, start, radius) {
   const inset = WALL_T / 2 + radius + 0.02;
-  for (const door of connections(world)) {
-    if (door.rooms?.length !== 2 || radius + 0.02 >= DOOR_HALF_WIDTH) continue;
+  const links = connections(world);
+  // Cells without a wall side by side are one wide way through, with a place to cross at each.
+  const openKey = (door, along) => `${door.axis},${door.axis === "vertical" ? door.x : door.y},${along},${[...door.rooms].sort()}`;
+  const alongOf = (door) => (door.axis === "vertical" ? door.y : door.x);
+  const open = new Set(links.filter((link) => link.via === OPEN_WALL).map((link) => openKey(link, alongOf(link))));
+  for (const door of links) {
+    const wide = door.via === OPEN_WALL;
+    if (door.rooms?.length !== 2 || (!wide && radius + 0.02 >= DOOR_HALF_WIDTH)) continue;
     const a = rooms.get(door.rooms[0]);
     const b = rooms.get(door.rooms[1]);
     if (!a || !b) continue;
@@ -203,32 +209,44 @@ function linkDoors(world, rooms, start, radius) {
     const wallEnd = Math.min(a.room[along] + a.room[alongSize], b.room[along] + b.room[alongSize]);
     if (!(a.room[across] + a.room[acrossSize] === door[across] && b.room[across] === door[across])
         && !(b.room[across] + b.room[acrossSize] === door[across] && a.room[across] === door[across])) continue;
-    const openingStart = Math.max(wallStart, door[along] - DOOR_HALF_WIDTH);
-    const openingEnd = Math.min(wallEnd, door[along] + DOOR_HALF_WIDTH);
-    const clearance = radius + DOOR_JAMB + 0.02;
+    let first = door[along], last = door[along];
+    if (wide) {
+      while (open.has(openKey(door, first - 1))) first -= 1;
+      while (open.has(openKey(door, last + 1))) last += 1;
+    }
+    const half = wide ? 0.5 : DOOR_HALF_WIDTH;
+    const openingStart = Math.max(wallStart, first - half);
+    const openingEnd = Math.min(wallEnd, last + half);
+    // An open wall has no jambs to clear.
+    const clearance = radius + (wide ? 0 : DOOR_JAMB) + 0.02;
     const minAlong = Math.max(wallStart + inset, openingStart + clearance);
     const maxAlong = Math.min(wallEnd - inset, openingEnd - clearance);
     if (minAlong > maxAlong) continue;
-    const crossing = { x: door.x, y: door.y, [along]: Math.max(minAlong, Math.min(maxAlong, (openingStart + openingEnd) / 2)) };
-    const approach = ({ room }) => ({
-      ...crossing, roomId: room.id,
-      [across]: door[across] + (door[across] === room[across] ? inset : -inset),
-    });
-    const entry = approach(a);
-    const exit = approach(b);
-    if (Math.abs(entry[across] - exit[across]) < inset || !a.contains(entry) || !b.contains(exit)) continue;
-    if (!a.clear(entry, crossing) || !b.clear(exit, crossing)) continue;
-    const entryNode = connect(a, entry);
-    const exitNode = connect(b, exit);
-    if (!entryNode || !exitNode) continue;
-    entryNode.links.push({ node: exitNode, door: { ...crossing, roomId: exit.roomId } });
-    exitNode.links.push({ node: entryNode, door: { ...crossing, roomId: entry.roomId } });
-    // Also let an interrupted walk continue from inside this doorway.
-    const minAcross = Math.min(entry[across], exit[across]);
-    const maxAcross = Math.max(entry[across], exit[across]);
-    if (start[across] >= minAcross && start[across] <= maxAcross && Math.abs(start[along] - crossing[along]) < 1e-7) {
-      if (start.roomId === a.room.id) a.doorStart = entryNode;
-      if (start.roomId === b.room.id) b.doorStart = exitNode;
+    // In a wide way also between this cell and the next, so no lane is left without a place.
+    const aims = !wide ? [(openingStart + openingEnd) / 2]
+      : open.has(openKey(door, door[along] + 1)) ? [door[along], door[along] + 0.5] : [door[along]];
+    for (const aim of aims) {
+      const crossing = { x: door.x, y: door.y, [along]: Math.max(minAlong, Math.min(maxAlong, aim)) };
+      const approach = ({ room }) => ({
+        ...crossing, roomId: room.id,
+        [across]: door[across] + (door[across] === room[across] ? inset : -inset),
+      });
+      const entry = approach(a);
+      const exit = approach(b);
+      if (Math.abs(entry[across] - exit[across]) < inset || !a.contains(entry) || !b.contains(exit)) continue;
+      if (!a.clear(entry, crossing) || !b.clear(exit, crossing)) continue;
+      const entryNode = connect(a, entry);
+      const exitNode = connect(b, exit);
+      if (!entryNode || !exitNode) continue;
+      entryNode.links.push({ node: exitNode, door: { ...crossing, roomId: exit.roomId } });
+      exitNode.links.push({ node: entryNode, door: { ...crossing, roomId: entry.roomId } });
+      // Also let an interrupted walk continue from inside this doorway.
+      const minAcross = Math.min(entry[across], exit[across]);
+      const maxAcross = Math.max(entry[across], exit[across]);
+      if (start[across] >= minAcross && start[across] <= maxAcross && Math.abs(start[along] - crossing[along]) < 1e-7) {
+        if (start.roomId === a.room.id) a.doorStart = entryNode;
+        if (start.roomId === b.room.id) b.doorStart = exitNode;
+      }
     }
   }
 }

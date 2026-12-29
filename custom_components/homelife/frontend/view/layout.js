@@ -400,6 +400,20 @@ export const dioramaLayout = `
             </section>
           </div>
         </details>
+        <details class="editor-details wall-details" hidden>
+          <summary data-diorama-text="wallOpenSection"></summary>
+          <div class="editor-detail-content">
+            <form class="plan-wall">
+              <label><span data-diorama-text="wallNeighbor"></span><select name="wall"></select></label>
+              <div class="wall-cells" role="group" data-diorama-label="wallCells"></div>
+              <p class="wall-status" role="status"></p>
+              <div class="wall-actions">
+                <button type="button" class="wall-open" data-diorama-text="wallOpen"></button>
+                <button type="button" class="wall-close" data-diorama-text="wallClose"></button>
+              </div>
+            </form>
+          </div>
+        </details>
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>
