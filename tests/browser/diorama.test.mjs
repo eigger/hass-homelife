@@ -2556,12 +2556,41 @@ test("room dragging previews placement and applies or cancels it", async () => {
     await page.mouse.down();
     await page.mouse.move(move.to.x, move.to.y, { steps: 8 });
     await page.mouse.up();
-    assert.deepEqual(await windowCalls(page, "homelife/move_space"), []);
+    const moves = async () => (await windowCalls(page, "homelife/move_space")).filter((call) => !call.dry_run);
+    assert.deepEqual(await moves(), []);
     await apply.click();
-    assert.deepEqual(await windowCalls(page, "homelife/move_space"), [
+    assert.deepEqual(await moves(), [
       { type: "homelife/move_space", room_id: "kitchen", anchor: "home", side: "west", offset: 0,
         expected_x: 3, expected_y: 0, target_x: -2, target_y: 0 },
     ]);
+    await apply.waitFor({ state: "hidden" });
+    // The first room moves too; what the server says would go is told before it is applied.
+    await page.evaluate(() => {
+      window.fixture.moveAnswer = { cut_off: [], lost_openings: [], lost_doors: [{ x: 0, y: 1.5, axis: "vertical", rooms: ["home", "kitchen"] }] };
+    });
+    // The first room is between the other two here, so moving it would cut one off.
+    await panel.locator('#diorama-room').selectOption("home");
+    assert.equal(await panel.locator('[data-diorama-action="move-space"]').isDisabled(), true);
+    assert.match(await panel.locator(".move-room-reason").textContent(), /would cut off/);
+    await panel.locator('#diorama-room').selectOption("kitchen");
+    await panel.locator('[data-diorama-action="move-space"]').click();
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.preview?.lost?.length === 1);
+    assert.match(await panel.locator(".room-preview-status").textContent(), /Applying removes: the door between/);
+    await page.evaluate(() => { window.fixture.moveAnswer = { error: "room_move_cuts_off", cut_off: ["kitchen"], lost_doors: [], lost_openings: [] }; });
+    await panel.locator('[data-diorama-action="offset-up"]').evaluate((button) => button.click());
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.preview?.occupied);
+    assert.match(await panel.locator(".room-preview-status").textContent(), /would cut off/);
+    assert.equal(await apply.isDisabled(), true);
+    await page.keyboard.press("Escape");
+    await panel.locator('#diorama-room').selectOption("new-room");
+    assert.equal(await panel.locator(".move-room-reason").textContent(), "");
+    await page.evaluate(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      d.world.doors = d.world.doors.filter((door) => !door.rooms.includes("kitchen") || !door.rooms.includes("home"));
+      d.world.spaces = d.world.spaces.filter((space) => space.id !== "kitchen");
+      d.selectRoom("home");
+    });
+    assert.equal(await panel.locator('[data-diorama-action="move-space"]').isDisabled(), false);
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

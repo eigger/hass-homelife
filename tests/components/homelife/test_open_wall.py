@@ -201,7 +201,7 @@ def test_a_room_between_two_rooms_is_not_moved_or_removed() -> None:
     home.openings["p"] = Opening("p", "b", "east", 0, "open")
     with pytest.raises(HomeAssistantError, match="room_connects_spaces"):
         home.remove_space("b")
-    with pytest.raises(HomeAssistantError, match="room_connects_spaces"):
+    with pytest.raises(HomeAssistantError, match="room_move_cuts_off"):
         home.move_space("b", "home", "south", 0, (5, 0), (0, 5))
     home.remove_space("c")
 

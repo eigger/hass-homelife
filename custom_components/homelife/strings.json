@@ -41,6 +41,9 @@
     }
   },
   "exceptions": {
+    "room_move_cuts_off": {
+      "message": "These rooms would be cut off by the move: {rooms}"
+    },
     "furniture_blocks_resize": {
       "message": "Move the furniture in the way first: {items}"
     },

@@ -303,6 +303,18 @@ export class SceneInteractionMethods {
     wire.position.set(px, h / 2, pz);
     this.previewGroup.add(wire);
 
+    // The doors and windows a move would take away, seen through what stands there.
+    for (const item of preview.lost ?? []) {
+      const flat = item.axis === "horizontal";
+      const mark = new THREE.Mesh(
+        new THREE.BoxGeometry(flat ? 0.8 : 0.22, 1.2, flat ? 0.22 : 0.8),
+        new THREE.MeshBasicMaterial({ color: "#ff4d3d", transparent: true, opacity: 0.7, depthWrite: false, depthTest: false })
+      );
+      mark.renderOrder = 2;
+      mark.position.set(item.x - cx, 0.6, item.y - cz);
+      this.previewGroup.add(mark);
+    }
+
     if (preview.door) {
       const dx = preview.door.x - cx;
       const dz = preview.door.y - cz;

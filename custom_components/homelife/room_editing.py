@@ -29,6 +29,7 @@ from .const import (
 )
 from .keep_place import rect_of, relocate
 from .room_kinds import ROOM_KINDS, shown_kind
+from .room_move import plan_move
 from .room_onboarding import OnboardingStep
 from .room_split import plan_split
 from .wall_mount import remount_fixtures
@@ -887,6 +888,49 @@ class EditingMixin:
         """Apply a shared-wall door color and publish the updated home."""
         self.apartment.set_door_finish(x, y, axis, color)
         self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def preview_move_space(
+        self,
+        room_id: str,
+        anchor_id: str,
+        side: str,
+        offset: int,
+        expected: tuple[int, int],
+        destination: tuple[int, int],
+    ) -> dict[str, object]:
+        """What a move would be stopped by and which doors and windows it removes.
+
+        A refusal is an answer here, as with preview_resize_space.
+        """
+        answer = {"cut_off": [], "lost_doors": [], "lost_openings": []}
+        home = self.apartment
+        try:
+            plan = plan_move(
+                home, room_id, anchor_id, side, offset, expected, destination
+            )
+        except HomeAssistantError as err:
+            return {**answer, "error": str(err)}
+        if plan.cut_off:
+            return {
+                **answer,
+                "error": "room_move_cuts_off",
+                "cut_off": list(plan.cut_off),
+            }
+        answer["lost_doors"] = [
+            {"x": door.x, "y": door.y, "axis": door.axis, "rooms": list(door.rooms)}
+            for door in plan.lost_doors
+        ]
+        for key in plan.lost_openings:
+            op = home.openings[key]
+            axis, fixed, along = home._wall_cell(
+                home.spaces[op.room_id], op.side, op.offset
+            )
+            x, y = (
+                (along + 0.5, fixed) if axis == "horizontal" else (fixed, along + 0.5)
+            )
+            answer["lost_openings"].append({"id": key, "x": x, "y": y, "axis": axis})
+        return answer
 
     @callback
     def async_move_space(

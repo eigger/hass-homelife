@@ -41,6 +41,9 @@
     }
   },
   "exceptions": {
+    "room_move_cuts_off": {
+      "message": "이 방을 옮기면 끊기는 방이 있어요: {rooms}"
+    },
     "furniture_blocks_resize": {
       "message": "걸리는 가구를 먼저 옮겨 주세요: {items}"
     },

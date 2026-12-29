@@ -156,7 +156,7 @@ async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_c
         target_x=0,
         target_y=3,
     )
-    assert blocked["error"]["message"] == "room_connects_spaces"
+    assert blocked["error"]["message"] == "room_move_cuts_off"
     assert _layout((await _room(await hass_ws_client()))["apartment"]) == _layout(
         before
     )
@@ -1610,7 +1610,7 @@ def test_manual_door_preserves_connectivity_during_room_changes():
     apartment.remove_door(6, 1.5, "vertical")
     with pytest.raises(HomeAssistantError, match="door_disconnects"):
         apartment.remove_space("a")
-    with pytest.raises(HomeAssistantError, match="door_disconnects"):
+    with pytest.raises(HomeAssistantError, match="room_move_cuts_off"):
         apartment.move_space("a", "home", "north", 0, (3, 0), (0, -3))
     assert "a" in apartment.spaces and "manual" in apartment.openings
 

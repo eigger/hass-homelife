@@ -35,7 +35,7 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, previewResize, previewWall, previewSplit, openLampDialog, onHeadingChange, onLoadingState }) {
+  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, previewResize, previewMove, previewWall, previewSplit, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
@@ -57,6 +57,7 @@ export class DioramaView {
     this.listEntities = listEntities;
     this.listAreas = listAreas;
     this.previewResize = previewResize;
+    this.previewMove = previewMove;
     this.previewSplit = previewSplit;
     this.previewWall = previewWall;
     this.areas = null;
@@ -82,6 +83,7 @@ export class DioramaView {
     this.resizeRoomId = null;
     this.resizeDims = "";
     this.resizeCheck = { key: "", data: null, result: null };
+    this.moveCheck = { key: "", data: null, result: null };
     this.resizeOutline = null;
     this.wallCheck = { key: "", results: {} };
     this.wallChoice = { key: "", offsets: new Set() };

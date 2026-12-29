@@ -113,6 +113,7 @@ class HomeLifePanel extends HTMLElement {
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
       listAreas: () => this._hass.callWS({ type: "homelife/areas" }),
       previewResize: (data) => this._hass.callWS({ type: "homelife/resize_space", ...data, dry_run: true }),
+      previewMove: (data) => this._hass.callWS({ type: "homelife/move_space", ...data, dry_run: true }),
       previewSplit: (data) => this._hass.callWS({ type: "homelife/split_space", ...data, dry_run: true }),
       previewWall: (data) => this._hass.callWS({ type: "homelife/set_wall_open", ...data, dry_run: true }),
       listEntities: (domain) =>

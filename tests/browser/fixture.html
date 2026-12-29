@@ -150,6 +150,10 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    // The server owns the rule; a test sets what it would say through window.fixture.moveAnswer.
+    if (data.type === "homelife/move_space" && data.dry_run) {
+      return window.fixture.moveAnswer ?? { cut_off: [], lost_doors: [], lost_openings: [] };
+    }
     if (data.type === "homelife/add_space" || data.type === "homelife/move_space") {
       const anchor = state.apartment.spaces.find(({ id }) => id === data.anchor);
       const moving = data.type === "homelife/move_space";

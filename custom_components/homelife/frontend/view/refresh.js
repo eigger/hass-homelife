@@ -1,5 +1,5 @@
 import { isWallMounted } from "../scene/wall-mount.js";
-import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, yardOnly } from "../scene/shared.js";
+import { MAX_ROOM_SIZE, OPEN_WALL, joinedRooms, isYard, ownDoors, roomMoveStart, yardOnly } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options, chosenKind, INDOOR_KINDS } from "./catalog.js";
 import { residentActivityText } from "../resident-thought.js";
@@ -226,8 +226,12 @@ export class ViewRefreshMethods {
       ? copy.protectedRoom
       : held ? copy.room_connects_spaces : "";
     this.find(".remove-room").disabled = this.pending || protectedRoom || held;
-    this.find("[data-diorama-action=move-space]").disabled = this.pending || protectedRoom
-      || !this.movableRoomDoor(selected.id);
+    // The first room may move like any other; only removing it is barred.
+    const cut = roomMoveStart(world, selected.id)?.cutOff ?? [];
+    this.find(".move-room-reason").textContent = cut.length
+      ? copy.moveCutsOff.replace("{rooms}", this.roomNames(cut))
+      : "";
+    this.find("[data-diorama-action=move-space]").disabled = this.pending || !this.movableRoom(selected.id);
     const resizeForm = this.find(".plan-resize-room");
     const resizeDims = `${selected.width}x${selected.height}`;
     const activeEl = this.root.getRootNode().activeElement;
@@ -423,7 +427,7 @@ export class ViewRefreshMethods {
       this.preview = null;
     }
     this.find(".plan-navigation").hidden = roomPlacement;
-    for (const selector of [".remove-room", ".remove-room-reason"]) {
+    for (const selector of [".remove-room", ".remove-room-reason", ".move-room-reason"]) {
       this.find(selector).hidden = roomPlacement;
     }
     this.refreshResizePreview(selected, roomPlacement);
@@ -684,11 +688,67 @@ export class ViewRefreshMethods {
       this.find("[data-offset='-1']").disabled = this.pending || offset.valueAsNumber <= min;
       this.find("[data-offset='1']").disabled = this.pending || offset.valueAsNumber >= max;
     }
-    this.find(".room-preview-status").textContent = this.copy[
-      this.roomDragInvalid ? "dragRoomToWall" : this.preview?.occupied ? "room_overlap" : "dragRoomPreview"
-    ];
+    const checked = this.checkMovePreview(moving ? selected : null, anchor.value, side.value, offset.valueAsNumber);
+    const error = checked?.result?.error;
+    const lost = [...(checked?.result?.lost_openings ?? []), ...(checked?.result?.lost_doors ?? [])];
+    if (checked && this.preview) {
+      this.preview.occupied ||= Boolean(error);
+      this.preview.lost = lost;
+    }
+    let status = this.copy[this.preview?.occupied ? "room_overlap" : "dragRoomPreview"];
+    if (this.roomDragInvalid) status = this.copy.dragRoomToWall;
+    else if (checked?.result?.cut_off?.length) status = this.copy.moveCutsOff.replace("{rooms}", this.roomNames(checked.result.cut_off));
+    else if (error) status = this.copy[error] ?? this.copy.failed;
+    else if (lost.length) status = this.copy.resizeLoses.replace("{items}", this.lostNames(checked.result));
+    const node = this.find(".room-preview-status");
+    if (node.textContent !== status) node.textContent = status;
     const submit = form.querySelector("[type=submit]");
-    submit.disabled = this.pending || this.roomDragInvalid || !this.preview || this.preview.occupied;
+    // Nothing is moved before the server has said what it would take away.
+    const unanswered = checked && this.previewMove && !checked.result;
+    submit.disabled = this.pending || this.roomDragInvalid || !this.preview || this.preview.occupied || Boolean(unanswered);
+  }
+
+  roomNames(ids) {
+    return ids.map((id) => {
+      const space = this.world.spaces.find((room) => room.id === id);
+      return space ? this.roomName(space) : id;
+    }).join(", ");
+  }
+
+  lostNames({ lost_openings: openings = [], lost_doors: doors = [] }) {
+    const names = openings.map(({ id }) => this.placedOpeningName(id));
+    for (const { rooms } of doors) names.push(this.copy.moveLostDoor.replace("{rooms}", this.roomNames(rooms)));
+    return [...new Set(names)].join(", ");
+  }
+
+  /** The move the form asks for and what the server says of it; null while not moving. */
+  checkMovePreview(selected, anchor, side, offset) {
+    const data = selected && this.preview && !this.roomDragInvalid && !this.preview.occupied ? {
+      room_id: selected.id,
+      anchor,
+      side,
+      offset,
+      expected_x: this.moveOrigin.x,
+      expected_y: this.moveOrigin.y,
+      target_x: this.preview.x,
+      target_y: this.preview.y,
+    } : null;
+    // The answer goes stale with anything it was worked out from.
+    const key = data ? JSON.stringify([data, this.world.spaces, this.world.openings, this.world.doors]) : "";
+    if (key !== this.moveCheck.key) {
+      this.moveCheck = { key, data, result: null };
+      if (data && this.previewMove) void this.askMove(this.moveCheck);
+    }
+    return data ? this.moveCheck : null;
+  }
+
+  async askMove(check) {
+    try {
+      check.result = await this.previewMove(check.data);
+    } catch (error) {
+      check.result = { error: error?.message ?? "failed" };
+    }
+    if (check === this.moveCheck) this.refresh();
   }
 
   roomPreview(anchor, side, offset, width, height, kind, roomId) {

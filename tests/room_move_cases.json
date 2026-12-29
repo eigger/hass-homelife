@@ -1,0 +1,433 @@
+{
+ "row": {
+  "spaces": [
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "b",
+    "kind": "bedroom",
+    "x": 6,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [
+   {
+    "rooms": [
+     "home",
+     "a"
+    ],
+    "x": 3,
+    "y": 1.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "a",
+     "b"
+    ],
+    "x": 6,
+    "y": 1.5,
+    "axis": "vertical"
+   }
+  ],
+  "openings": [],
+  "expected": [
+   [
+    "a",
+    "home",
+    [
+     "b"
+    ]
+   ],
+   [
+    "home",
+    "a",
+    []
+   ],
+   [
+    "b",
+    "home",
+    []
+   ]
+  ]
+ },
+ "first_room_in_the_middle": {
+  "spaces": [
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": -3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "b",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [
+   {
+    "rooms": [
+     "a",
+     "home"
+    ],
+    "x": 0,
+    "y": 1.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "home",
+     "b"
+    ],
+    "x": 3,
+    "y": 1.5,
+    "axis": "vertical"
+   }
+  ],
+  "openings": [],
+  "expected": [
+   [
+    "home",
+    "a",
+    [
+     "b"
+    ]
+   ],
+   [
+    "a",
+    "home",
+    []
+   ]
+  ]
+ },
+ "loop": {
+  "spaces": [
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "b",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 3,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "c",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 3,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [
+   {
+    "rooms": [
+     "home",
+     "a"
+    ],
+    "x": 3,
+    "y": 1.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "a",
+     "b"
+    ],
+    "x": 4.5,
+    "y": 3,
+    "axis": "horizontal"
+   },
+   {
+    "rooms": [
+     "c",
+     "b"
+    ],
+    "x": 3,
+    "y": 4.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "home",
+     "c"
+    ],
+    "x": 1.5,
+    "y": 3,
+    "axis": "horizontal"
+   }
+  ],
+  "openings": [],
+  "expected": [
+   [
+    "home",
+    "a",
+    []
+   ],
+   [
+    "a",
+    "home",
+    []
+   ],
+   [
+    "b",
+    "home",
+    []
+   ],
+   [
+    "c",
+    "home",
+    []
+   ]
+  ]
+ },
+ "open_wall_and_door_opening": {
+  "spaces": [
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "b",
+    "kind": "bedroom",
+    "x": 6,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [],
+  "openings": [
+   {
+    "id": "o",
+    "room_id": "home",
+    "side": "east",
+    "offset": 1,
+    "kind": "open"
+   },
+   {
+    "id": "d",
+    "room_id": "b",
+    "side": "west",
+    "offset": 1,
+    "kind": "door"
+   }
+  ],
+  "expected": [
+   [
+    "a",
+    "home",
+    [
+     "b"
+    ]
+   ],
+   [
+    "home",
+    "a",
+    []
+   ],
+   [
+    "b",
+    "home",
+    []
+   ]
+  ]
+ },
+ "yard_is_judged_on_the_finished_plan": {
+  "spaces": [
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "out",
+    "kind": "yard",
+    "x": 6,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [
+   {
+    "rooms": [
+     "home",
+     "a"
+    ],
+    "x": 3,
+    "y": 1.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "a",
+     "out"
+    ],
+    "x": 6,
+    "y": 1.5,
+    "axis": "vertical"
+   }
+  ],
+  "openings": [],
+  "expected": [
+   [
+    "a",
+    "home",
+    []
+   ],
+   [
+    "out",
+    "home",
+    []
+   ]
+  ]
+ },
+ "yard_is_no_way_through": {
+  "spaces": [
+   {
+    "id": "home",
+    "kind": "bedroom",
+    "x": 0,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "a",
+    "kind": "bedroom",
+    "x": 3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   },
+   {
+    "id": "out",
+    "kind": "yard",
+    "x": 0,
+    "y": 3,
+    "width": 6,
+    "height": 3
+   },
+   {
+    "id": "b",
+    "kind": "bedroom",
+    "x": -3,
+    "y": 0,
+    "width": 3,
+    "height": 3
+   }
+  ],
+  "doors": [
+   {
+    "rooms": [
+     "home",
+     "a"
+    ],
+    "x": 3,
+    "y": 1.5,
+    "axis": "vertical"
+   },
+   {
+    "rooms": [
+     "home",
+     "out"
+    ],
+    "x": 1.5,
+    "y": 3,
+    "axis": "horizontal"
+   },
+   {
+    "rooms": [
+     "a",
+     "out"
+    ],
+    "x": 4.5,
+    "y": 3,
+    "axis": "horizontal"
+   }
+  ],
+  "openings": [],
+  "expected": [
+   [
+    "home",
+    "a",
+    []
+   ],
+   [
+    "a",
+    "home",
+    []
+   ]
+  ]
+ }
+}

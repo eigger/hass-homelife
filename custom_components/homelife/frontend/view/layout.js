@@ -436,6 +436,7 @@ export const dioramaLayout = `
             </form>
           </div>
         </details>
+        <p class="move-room-reason" role="status"></p>
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>
