@@ -963,6 +963,22 @@ def websocket_move_wall(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/merge_spaces",
+        vol.Required("room_id"): str,
+        vol.Required("other_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_merge_spaces(hass, connection, msg) -> None:
+    """Join two rooms under the first room's identity."""
+    _edit_layout(
+        hass, connection, msg, "async_merge_spaces", msg["room_id"], msg["other_id"]
+    )
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/split_space",
         vol.Required("room_id"): str,
         vol.Required("axis"): vol.In(("vertical", "horizontal")),
@@ -1538,6 +1554,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_resize_space,
         websocket_move_wall,
         websocket_set_wall_open,
+        websocket_merge_spaces,
         websocket_split_space,
         websocket_set_space_kind,
         websocket_rename_space,

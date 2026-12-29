@@ -1,4 +1,4 @@
-import { isYard } from "../scene/shared.js";
+import { isYard, MAX_ROOM_SIZE } from "../scene/shared.js";
 import { options, INDOOR_KINDS } from "./catalog.js";
 
 // The halves of a cut, the one that usually keeps the room first.
@@ -7,6 +7,7 @@ const SIDES = { vertical: [["west", "wallLeft"], ["east", "wallRight"]], horizon
 // Cutting a room into two, in the room structure tab.
 export class ViewSplitMethods {
   bindSplitPanel() {
+    this.find(".plan-merge").addEventListener("submit", (event) => void this.mergeRooms(event));
     const form = this.find(".plan-split");
     this.find(".split-details").addEventListener("toggle", () => this.refresh());
     form.addEventListener("input", () => this.refresh());
@@ -48,7 +49,42 @@ export class ViewSplitMethods {
     for (const field of [axis, at, newSide, kind, open]) field.disabled = this.pending;
   }
 
+  async mergeRooms(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const room_id = this.roomId;
+    const other_id = form.elements.other.value;
+    if (this.pending || !other_id) return;
+    const keep = this.world.spaces.find((room) => room.id === room_id);
+    const message = this.copy.mergeConfirm.replace("{keep}", this.roomName(keep))
+      .replace("{other}", form.elements.other.selectedOptions[0].textContent);
+    if (!(await this.confirmAction(message, this.copy.mergeRooms))) return;
+    if (this.roomId !== room_id || form.elements.other.value !== other_id) return;
+    if (await this.request("merge_spaces", { room_id, other_id })) {
+      this.find(".merge-details").open = false;
+      this.refresh();
+    }
+  }
+
+  refreshMergePanel(room, roomPlacement) {
+    const choices = this.world.spaces.filter((other) => {
+      if (other.id === "home" || other.id === room.id || isYard(other)) return false;
+      const across = room.y === other.y && room.height === other.height && room.width + other.width <= MAX_ROOM_SIZE
+        && (room.x + room.width === other.x || other.x + other.width === room.x);
+      const down = room.x === other.x && room.width === other.width && room.height + other.height <= MAX_ROOM_SIZE
+        && (room.y + room.height === other.y || other.y + other.height === room.y);
+      return across || down;
+    });
+    const details = this.find(".merge-details");
+    details.hidden = roomPlacement || isYard(room) || !choices.length;
+    if (details.hidden) return;
+    const form = this.find(".plan-merge");
+    options(form.elements.other, choices.map((other) => [other.id, this.roomName(other)]));
+    for (const field of form.elements) field.disabled = this.pending;
+  }
+
   refreshSplitPanel(selected, roomPlacement) {
+    this.refreshMergePanel(selected, roomPlacement);
     const details = this.find(".split-details");
     details.hidden = roomPlacement || isYard(selected) || (selected.width < 2 && selected.height < 2);
     if (!details.hidden) this.fillSplitForm(selected);

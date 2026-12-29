@@ -201,6 +201,21 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return { history_id: "h1" };
     }
+    if (data.type === "homelife/merge_spaces") {
+      const world = state.apartment;
+      const keep = world.spaces.find(({ id }) => id === data.room_id);
+      const other = world.spaces.find(({ id }) => id === data.other_id);
+      // This fixture rejoins a horizontal split with the top room retained.
+      keep.height += other.height;
+      for (const piece of world.furniture.filter((item) => [keep.id, other.id].includes(item.room_id))) {
+        piece.y = Math.round(piece.y / 2) + (piece.room_id === other.id ? 50 : 0);
+        piece.room_id = keep.id;
+      }
+      world.spaces = world.spaces.filter(({ id }) => id !== other.id);
+      world.openings = world.openings.filter(({ id }) => !id.startsWith("split-open-"));
+      window.fixture.publish();
+      return { history_id: "merge" };
+    }
     if (data.type === "homelife/split_space") {
       // Stands in for the server: the halves, and pieces within half a cell of the line.
       const world = state.apartment;

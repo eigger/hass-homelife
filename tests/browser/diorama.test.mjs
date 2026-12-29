@@ -10440,6 +10440,14 @@ test("a room is split in two from the room tab", async () => {
       });
       assert.deepEqual(joined, { open: [0, 1, 2, 3, 4].map((offset) => ["home", "south", offset]), doors: 0 });
       await shoot("after");
+      await panel.locator(".merge-details > summary").click();
+      await panel.locator(".plan-merge select").selectOption("split");
+      await panel.locator(".plan-merge button").click();
+      await panel.locator(".confirm-dialog-ok").click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").height === 8);
+      const merge = await page.evaluate(() => window.fixture.calls.find((call) => call.type === "homelife/merge_spaces"));
+      assert.equal(merge.room_id, "home");
+      assert.equal(merge.other_id, "split");
       assert.deepEqual(errors, []);
       await page.close();
     }

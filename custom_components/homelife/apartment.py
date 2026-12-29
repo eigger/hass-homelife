@@ -1208,7 +1208,11 @@ class Apartment:
                 translation_key="furniture_blocks_split",
                 translation_placeholders={"items": ",".join(plan.blocked)},
             )
-        preview = plan.home
+        self.apply_partition(plan.home, placed_lamp, plan.lamp)
+        return plan.room_id
+
+    def apply_partition(self, preview, placed_lamp, lamp) -> None:
+        """Commit a validated split or merge while keeping live object references."""
         self.spaces = preview.spaces
         self.doors = preview.doors
         self.openings = preview.openings
@@ -1221,11 +1225,10 @@ class Apartment:
             for key, item in moved.items():
                 current[key].room_id = item.room_id
                 current[key].x, current[key].y = item.x, item.y
-        if placed_lamp and plan.lamp:
-            placed_lamp.room_id = plan.lamp.room_id
-            placed_lamp.x, placed_lamp.y = plan.lamp.x, plan.lamp.y
+        if placed_lamp and lamp:
+            placed_lamp.room_id = lamp.room_id
+            placed_lamp.x, placed_lamp.y = lamp.x, lamp.y
         self._prune_invalid_bindings()
-        return plan.room_id
 
     def move_space(
         self,
