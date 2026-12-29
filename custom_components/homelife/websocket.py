@@ -59,6 +59,16 @@ def _runtime(hass: HomeAssistant) -> RoomRuntime:
     return runtime
 
 
+def _edit_layout(hass, connection, msg, command: str, *args, answer=None) -> None:
+    """Run a structure command, adding the record to undo it by to its answer."""
+    runtime = _runtime(hass)
+    result, history_id = runtime.async_record_layout(getattr(runtime, command), *args)
+    payload = answer(result) if answer else None
+    if history_id:
+        payload = {**(payload or {}), "history_id": history_id}
+    connection.send_result(msg["id"], payload)
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
 @websocket_api.require_admin
 @callback
@@ -310,6 +320,21 @@ def websocket_apply_furniture_history(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/apply_layout_history",
+        vol.Required("history_id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("direction"): vol.In(("undo", "redo")),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_apply_layout_history(hass, connection, msg) -> None:
+    """Compare and atomically undo or redo one floor plan edit."""
+    _runtime(hass).async_apply_layout_history(msg["history_id"], msg["direction"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/move_furniture",
         vol.Required("item_id"): str,
         **_FURNITURE_POSITION,
@@ -347,10 +372,17 @@ def websocket_move_furniture(hass, connection, msg) -> None:
 @callback
 def websocket_add_opening(hass, connection, msg) -> None:
     """Place a window or door opening on a wall segment."""
-    opening_id = _runtime(hass).async_add_opening(
-        msg["room_id"], msg["side"], msg["offset"], msg["kind"]
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_add_opening",
+        msg["room_id"],
+        msg["side"],
+        msg["offset"],
+        msg["kind"],
+        answer=lambda opening_id: {"opening_id": opening_id},
     )
-    connection.send_result(msg["id"], {"opening_id": opening_id})
 
 
 @websocket_api.websocket_command(
@@ -366,10 +398,16 @@ def websocket_add_opening(hass, connection, msg) -> None:
 @callback
 def websocket_move_opening(hass, connection, msg) -> None:
     """Move an existing window or door opening to another wall segment."""
-    _runtime(hass).async_move_opening(
-        msg["opening_id"], msg["room_id"], msg["side"], msg["offset"]
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_move_opening",
+        msg["opening_id"],
+        msg["room_id"],
+        msg["side"],
+        msg["offset"],
     )
-    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -383,8 +421,14 @@ def websocket_move_opening(hass, connection, msg) -> None:
 @callback
 def websocket_set_window_shade(hass, connection, msg) -> None:
     """Choose the curtain or blind of a window."""
-    _runtime(hass).async_set_window_shade(msg["opening_id"], msg["shade"])
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_set_window_shade",
+        msg["opening_id"],
+        msg["shade"],
+    )
 
 
 @websocket_api.websocket_command(
@@ -394,8 +438,13 @@ def websocket_set_window_shade(hass, connection, msg) -> None:
 @callback
 def websocket_remove_opening(hass, connection, msg) -> None:
     """Remove a placed window or door opening."""
-    _runtime(hass).async_remove_opening(msg["opening_id"])
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_remove_opening",
+        msg["opening_id"],
+    )
 
 
 @websocket_api.websocket_command(
@@ -413,15 +462,19 @@ def websocket_remove_opening(hass, connection, msg) -> None:
 @callback
 def websocket_move_door(hass, connection, msg) -> None:
     """Move a structural shared-wall door opening."""
-    door = _runtime(hass).async_move_door(
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_move_door",
         msg["x"],
         msg["y"],
         msg["axis"],
         msg["room_id"],
         msg["side"],
         msg["offset"],
+        answer=lambda door: door,
     )
-    connection.send_result(msg["id"], door)
 
 
 @websocket_api.websocket_command(
@@ -436,8 +489,15 @@ def websocket_move_door(hass, connection, msg) -> None:
 @callback
 def websocket_remove_door(hass, connection, msg) -> None:
     """Remove a structural shared-wall door opening."""
-    _runtime(hass).async_remove_door(msg["x"], msg["y"], msg["axis"])
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_remove_door",
+        msg["x"],
+        msg["y"],
+        msg["axis"],
+    )
 
 
 @websocket_api.websocket_command(
@@ -451,8 +511,15 @@ def websocket_remove_door(hass, connection, msg) -> None:
 @callback
 def websocket_move_lamp(hass, connection, msg) -> None:
     """Move the bedroom desk lamp to a custom floor position or room."""
-    _runtime(hass).async_move_lamp(msg["room_id"], msg["x"], msg["y"])
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_move_lamp",
+        msg["room_id"],
+        msg["x"],
+        msg["y"],
+    )
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/remove_lamp"})
@@ -460,8 +527,12 @@ def websocket_move_lamp(hass, connection, msg) -> None:
 @callback
 def websocket_remove_lamp(hass, connection, msg) -> None:
     """Remove/hide the bedroom desk lamp."""
-    _runtime(hass).async_remove_lamp()
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_remove_lamp",
+    )
 
 
 @websocket_api.websocket_command(
@@ -805,15 +876,19 @@ _ROOM_DIM = vol.All(strict_int, vol.Range(min=MIN_ROOM_SIZE, max=MAX_ROOM_SIZE))
 @callback
 def websocket_add_space(hass, connection, msg) -> None:
     """Attach a room to a wall of an existing room."""
-    room_id = _runtime(hass).async_add_space(
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_add_space",
         msg["anchor"],
         msg["kind"],
         msg["side"],
         msg.get("width"),
         msg.get("height"),
         msg["offset"],
+        answer=lambda room_id: {"room_id": room_id},
     )
-    connection.send_result(msg["id"], {"room_id": room_id})
 
 
 @websocket_api.websocket_command(
@@ -830,13 +905,11 @@ def websocket_add_space(hass, connection, msg) -> None:
 @callback
 def websocket_resize_space(hass, connection, msg) -> None:
     """Resize an existing room, or only say what resizing it would do."""
-    runtime = _runtime(hass)
     args = (msg["room_id"], msg["width"], msg["height"], msg.get("sides"))
     if msg.get("dry_run"):
-        connection.send_result(msg["id"], runtime.preview_resize_space(*args))
+        connection.send_result(msg["id"], _runtime(hass).preview_resize_space(*args))
         return
-    runtime.async_resize_space(*args)
-    connection.send_result(msg["id"])
+    _edit_layout(hass, connection, msg, "async_resize_space", *args)
 
 
 @websocket_api.websocket_command(
@@ -939,7 +1012,11 @@ def websocket_set_door_finish(hass, connection, msg) -> None:
 @callback
 def websocket_move_space(hass, connection, msg) -> None:
     """Reattach an end room through a new shared doorway."""
-    _runtime(hass).async_move_space(
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_move_space",
         msg["room_id"],
         msg["anchor"],
         msg["side"],
@@ -947,7 +1024,6 @@ def websocket_move_space(hass, connection, msg) -> None:
         (msg["expected_x"], msg["expected_y"]),
         (msg["target_x"], msg["target_y"]),
     )
-    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -962,10 +1038,17 @@ def websocket_move_space(hass, connection, msg) -> None:
 @callback
 def websocket_add_fixture(hass, connection, msg) -> None:
     """Place a new ceiling light."""
-    light_id = _runtime(hass).async_add_fixture(
-        msg["room_id"], msg["x"], msg["y"], msg.get("entity_id")
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_add_fixture",
+        msg["room_id"],
+        msg["x"],
+        msg["y"],
+        msg.get("entity_id"),
+        answer=lambda light_id: {"light_id": light_id},
     )
-    connection.send_result(msg["id"], {"light_id": light_id})
 
 
 @websocket_api.websocket_command(
@@ -986,8 +1069,13 @@ def websocket_remove_space(hass, connection, msg) -> None:
 @callback
 def websocket_remove_fixture(hass, connection, msg) -> None:
     """Remove a ceiling fixture from the plan."""
-    _runtime(hass).async_remove_fixture(msg["light_id"])
-    connection.send_result(msg["id"])
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_remove_fixture",
+        msg["light_id"],
+    )
 
 
 @websocket_api.websocket_command(
@@ -1009,10 +1097,17 @@ def websocket_remove_fixture(hass, connection, msg) -> None:
 def websocket_move_fixture(hass, connection, msg) -> None:
     """Move a ceiling light to a new position within or across rooms."""
     expected = (msg["expected_x"], msg["expected_y"]) if "expected_x" in msg else None
-    _runtime(hass).async_move_fixture(
-        msg["light_id"], msg["x"], msg["y"], expected, msg.get("room_id")
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_move_fixture",
+        msg["light_id"],
+        msg["x"],
+        msg["y"],
+        expected,
+        msg.get("room_id"),
     )
-    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -1302,6 +1397,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_add_furniture,
         websocket_move_furniture,
         websocket_apply_furniture_history,
+        websocket_apply_layout_history,
         websocket_remove_furniture,
         websocket_place_work,
         websocket_set_auto_display,

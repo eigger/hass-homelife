@@ -1,6 +1,7 @@
 """Furniture, opening, space and fixture editing commands."""
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 from unicodedata import normalize
@@ -12,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util
 
-from . import creativity, device_reactions
+from . import creativity, device_reactions, layout_history
 from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
@@ -49,6 +50,89 @@ class EditingMixin:
         if not self.lamp_hidden and self.lamp_position and self.lamp_room_id:
             return Furniture("lamp", self.lamp_room_id, "lamp", *self.lamp_position)
         return None
+
+    def _lamp_values(self) -> dict[str, Any]:
+        """The lamp's part of a floor plan record; it is not in the apartment."""
+        return {
+            "lamp_room_id": self.lamp_room_id,
+            "lamp_position": self.lamp_position,
+            "lamp_hidden": self.lamp_hidden,
+            "lamp_light_id": self.onboarding.light_id,
+            "onboarding_state": self.onboarding.state,
+        }
+
+    def _capture_layout(self) -> dict[str, Any]:
+        return layout_history.capture(self.apartment, self._lamp_values())
+
+    @callback
+    def async_record_layout[T](
+        self, command: Callable[..., T], *args: Any
+    ) -> tuple[T, str | None]:
+        """Run one structure command and keep the plan from before and after it.
+
+        The history ID is None when the command changed nothing.
+        """
+        before = self._capture_layout()
+        result = command(*args)
+        after = self._capture_layout()
+        if layout_history.comparable(before) == layout_history.comparable(after):
+            return result, None
+        return result, self.layout_history.add(before, after)
+
+    @callback
+    def async_apply_layout_history(self, history_id: str, direction: str) -> None:
+        """Undo or redo one recorded structure command, without device calls.
+
+        Every check comes before the first change, so a refusal changes nothing.
+        """
+        if (record := self.layout_history.get(history_id)) is None:
+            raise HomeAssistantError("layout_history_gone")
+        undo = direction == "undo"
+        source, target = ("after", "before") if undo else ("before", "after")
+        current = self._capture_layout()
+        expected = record[source]
+        if layout_history.comparable(current) != layout_history.comparable(expected):
+            raise HomeAssistantError("layout_changed")
+        values = layout_history.restored(current, record[target])
+        if self._command_running and any(
+            current[key] != values[key]
+            for key in ("lights", "lamp_hidden", "lamp_light_id")
+        ):
+            raise HomeAssistantError("light_busy")
+        # The light check goes back only over a step this command itself made.
+        step = current["onboarding_state"]
+        if step == expected["onboarding_state"] != record[target]["onboarding_state"]:
+            step = record[target]["onboarding_state"]
+        removed = current["spaces"].keys() - values["spaces"].keys()
+        added = values["spaces"].keys() - current["spaces"].keys()
+        # What is here now holds the latest names and finishes for the way back.
+        record[source] = current
+
+        for name in layout_history.LAYOUT_VALUES:
+            if name not in self._lamp_values():
+                setattr(self.apartment, name, values[name])
+        for room_id in removed:
+            self.apartment.leave_room(room_id)
+        self.lamp_room_id = values["lamp_room_id"]
+        self.lamp_position = values["lamp_position"]
+        self.lamp_hidden = values["lamp_hidden"]
+        if values["lamp_light_id"] != current["lamp_light_id"]:
+            self._confirm_until = 0
+            self._confirm_context = None
+        self.onboarding.light_id = values["lamp_light_id"]
+        self.onboarding.state = step
+
+        if removed or added:
+            self._match_unlinked_room_areas()
+        self._watch_light()
+        now = dt_util.utcnow().timestamp()
+        if removed:
+            self._prune_traces(now)
+            self._update_requests(now, create=False)
+        # As applied: a consent the policy dropped on the way must not block the next.
+        record[target] = self._capture_layout()
+        record["undone"] = undo
+        self._changed(now)
 
     @callback
     def async_add_furniture(
@@ -576,6 +660,8 @@ class EditingMixin:
         if self._command_running:
             raise HomeAssistantError("light_busy")
         self.apartment.remove_space(room_id)
+        # What went with the room cannot come back, so no earlier record applies.
+        self.layout_history.clear()
         if self.lamp_room_id == room_id:
             self.lamp_room_id = None
             self.lamp_position = None

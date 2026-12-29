@@ -1,0 +1,466 @@
+"""Undo and redo floor plan edits (SPACE-04)."""
+
+import pytest
+from homeassistant.const import STATE_OFF
+
+from custom_components.homelife.layout_history import LIMIT
+
+from .helpers import LIGHT, _command, _room
+
+
+def _plan(entry):
+    """What is saved of the plan. The lamp stands outside the apartment's dump."""
+    runtime = entry.runtime_data
+    return (
+        runtime.apartment.dump(),
+        runtime.lamp_room_id,
+        runtime.lamp_position,
+        runtime.lamp_hidden,
+        runtime.onboarding.light_id,
+        runtime.onboarding.state,
+    )
+
+
+async def _ok(client, action, **data):
+    response = await _command(client, action, **data)
+    assert response["success"], (action, response)
+    return response["result"]
+
+
+async def _error(client, action, **data):
+    response = await _command(client, action, **data)
+    assert not response["success"], (action, response)
+    return response["error"]["message"]
+
+
+async def _history(client, history_id, direction):
+    await _ok(
+        client, "apply_layout_history", history_id=history_id, direction=direction
+    )
+
+
+def _make_room(entry):
+    """The starter bed and desk stand where these edits want to put things."""
+    for item_id in ("starter_bed", "starter_desk"):
+        del entry.runtime_data.apartment.furniture[item_id]
+
+
+async def _prepare(hass, entry, client):
+    """A home with something of every recorded kind for the commands to touch."""
+    _make_room(entry)
+    hass.states.async_set("switch.sofa", STATE_OFF)
+    window = (
+        await _ok(
+            client,
+            "add_opening",
+            room_id="home",
+            side="west",
+            offset=1,
+            kind="window",
+        )
+    )["opening_id"]
+    await _ok(client, "set_window_shade", opening_id=window, shade="curtain")
+    sofa = (
+        await _ok(
+            client, "add_furniture", room_id="home", kind="side_table", x=20, y=20
+        )
+    )["item_id"]
+    apartment = entry.runtime_data.apartment
+    apartment.set_binding("opening", window, "cover.window")
+    apartment.set_binding("shade", f"{window}:curtain", "cover.curtain")
+    apartment.set_binding("furniture", sofa, "switch.sofa")
+    apartment.requestable[f"opening:{window}"] = ["open"]
+    apartment.labels[f"opening:{window}"] = "Sunny"
+    light = (
+        await _ok(client, "add_fixture", room_id="home", x=35, y=40, entity_id=LIGHT)
+    )["light_id"]
+    apartment.labels[f"fixture:{light}"] = "Ceiling"
+    await _ok(client, "move_lamp", room_id="home", x=70, y=30)
+    end = (await _ok(client, "add_space", anchor="hall", kind="living", side="north"))[
+        "room_id"
+    ]
+    return {"window": window, "light": light, "end": end}
+
+
+def _end_room(entry, made):
+    spaces = entry.runtime_data.apartment.spaces
+    space, kitchen = spaces[made["end"]], spaces["kitchen"]
+    return {
+        "room_id": made["end"],
+        "anchor": "kitchen",
+        "side": "east",
+        "offset": 0,
+        "expected_x": space.x,
+        "expected_y": space.y,
+        "target_x": kitchen.x + kitchen.width,
+        "target_y": kitchen.y,
+    }
+
+
+def _wall_door(entry):
+    door = entry.runtime_data.apartment.doors[0]
+    return {"x": door.x, "y": door.y, "axis": door.axis}
+
+
+COMMANDS = {
+    "add_space": lambda entry, made: {
+        "anchor": "home",
+        "kind": "bathroom",
+        "side": "south",
+    },
+    "resize_space": lambda entry, made: {
+        "room_id": "home",
+        "width": 5,
+        "height": 4,
+        "sides": ["west", "south"],
+    },
+    "move_space": _end_room,
+    "add_opening": lambda entry, made: {
+        "room_id": "home",
+        "side": "south",
+        "offset": 1,
+        "kind": "window",
+    },
+    "move_opening": lambda entry, made: {
+        "opening_id": made["window"],
+        "room_id": "home",
+        "side": "south",
+        "offset": 0,
+    },
+    "remove_opening": lambda entry, made: {"opening_id": made["window"]},
+    "set_window_shade": lambda entry, made: {
+        "opening_id": made["window"],
+        "shade": None,
+    },
+    "move_door": lambda entry, made: {
+        **_wall_door(entry),
+        "room_id": "home",
+        "side": "east",
+        "offset": 0,
+    },
+    "add_fixture": lambda entry, made: {"room_id": "kitchen", "x": 50, "y": 50},
+    "move_fixture": lambda entry, made: {
+        "light_id": made["light"],
+        "room_id": "kitchen",
+        "x": 60,
+        "y": 70,
+    },
+    "remove_fixture": lambda entry, made: {"light_id": made["light"]},
+    "move_lamp": lambda entry, made: {"room_id": "home", "x": 60, "y": 80},
+    "remove_lamp": lambda entry, made: {},
+}
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+async def test_undo_and_redo_restore_the_saved_plan(
+    hass, entry, hass_ws_client, command
+):
+    """Every recorded command, there and back and there again."""
+    client = await hass_ws_client()
+    made = await _prepare(hass, entry, client)
+    before = _plan(entry)
+    result = await _ok(client, command, **COMMANDS[command](entry, made))
+    after = _plan(entry)
+    assert after != before
+    history_id = result["history_id"]
+
+    calls = []
+    hass.bus.async_listen("call_service", calls.append)
+    await _history(client, history_id, "undo")
+    assert _plan(entry) == before
+    await _history(client, history_id, "redo")
+    assert _plan(entry) == after
+    await _history(client, history_id, "undo")
+    assert _plan(entry) == before
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_remove_door_undo_and_redo(hass, entry, hass_ws_client):
+    """A doorway can only go where another way remains."""
+    client = await hass_ws_client()
+    await _ok(client, "add_space", anchor="home", kind="living", side="north")
+    living = list(entry.runtime_data.apartment.spaces)[-1]
+    await _ok(client, "add_space", anchor=living, kind="bathroom", side="east")
+    apartment = entry.runtime_data.apartment
+    apartment.add_opening("home", "north", 0, "door")
+    await hass.async_block_till_done()
+    door = next(d for d in apartment.doors if set(d.rooms) == {"home", living})
+    before = _plan(entry)
+    result = await _ok(client, "remove_door", x=door.x, y=door.y, axis=door.axis)
+    after = _plan(entry)
+    await _history(client, result["history_id"], "undo")
+    assert _plan(entry) == before
+    await _history(client, result["history_id"], "redo")
+    assert _plan(entry) == after
+
+
+async def test_resize_brings_the_lamp_and_ceiling_light_back(
+    hass, entry, hass_ws_client
+):
+    """The lamp is not in the apartment, yet moves with a resize and with its undo."""
+    client = await hass_ws_client()
+    _make_room(entry)
+    light = (await _ok(client, "add_fixture", room_id="home", x=80, y=80))["light_id"]
+    await _ok(client, "move_lamp", room_id="home", x=80, y=60)
+    runtime = entry.runtime_data
+    result = await _ok(
+        client,
+        "resize_space",
+        room_id="home",
+        width=5,
+        height=3,
+        sides=["west", "south"],
+    )
+    moved = runtime.lamp_position
+    assert moved != (80, 60)
+    assert (runtime.apartment.lights[light].x,) != (80,)
+    await _history(client, result["history_id"], "undo")
+    assert runtime.lamp_position == (80, 60)
+    assert (runtime.apartment.lights[light].x, runtime.apartment.lights[light].y) == (
+        80,
+        80,
+    )
+    await _history(client, result["history_id"], "redo")
+    assert runtime.lamp_position == moved
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda runtime: setattr(runtime, "lamp_position", (30, 30)),
+        lambda runtime: setattr(runtime.apartment.furniture["starter_chair"], "x", 33),
+        lambda runtime: runtime.apartment.labels.update(
+            {"furniture:starter_chair": "Mine"}
+        ),
+    ],
+    ids=["lamp", "furniture", "name"],
+)
+async def test_a_change_from_another_screen_refuses_and_changes_nothing(
+    hass, entry, hass_ws_client, change
+):
+    client = await hass_ws_client()
+    _make_room(entry)
+    await _ok(client, "move_lamp", room_id="home", x=70, y=30)
+    result = await _ok(
+        client, "resize_space", room_id="home", width=4, height=3, sides=["west"]
+    )
+    change(entry.runtime_data)
+    before = _plan(entry)
+    for direction in ("undo", "redo"):
+        assert (
+            await _error(
+                client,
+                "apply_layout_history",
+                history_id=result["history_id"],
+                direction=direction,
+            )
+            == "layout_changed"
+        )
+        assert _plan(entry) == before
+
+
+async def test_names_finishes_and_self_changing_values_are_kept(
+    hass, entry, hass_ws_client
+):
+    """What is not recorded neither blocks an undo nor is taken back by it."""
+    client = await hass_ws_client()
+    light = (await _ok(client, "add_fixture", room_id="home", x=35, y=40))["light_id"]
+    added = await _ok(client, "add_space", anchor="hall", kind="living", side="north")
+    room_id = added["room_id"]
+    runtime = entry.runtime_data
+    apartment = runtime.apartment
+    result = await _ok(
+        client, "resize_space", room_id="home", width=4, height=3, sides=["west"]
+    )
+    apartment.rename_space("home", "Den")
+    apartment.set_room_finishes("home", "sage", "oak")
+    apartment.set_furniture_finish("starter_chair", "navy", "satin")
+    apartment.lights[light].on = True
+    apartment.bowls["starter_chair"] = 10
+    await _history(client, result["history_id"], "undo")
+    home = apartment.spaces["home"]
+    assert (home.width, home.name, home.wallpaper) == (3, "Den", "sage")
+    assert apartment.furniture["starter_chair"].color == "navy"
+    assert apartment.lights[light].on is True
+    assert apartment.bowls["starter_chair"] == 10
+
+    # A room recreated by redo has the name it had when the undo took it away.
+    apartment.rename_space(room_id, "Studio")
+    await _history(client, added["history_id"], "undo")
+    assert room_id not in apartment.spaces
+    await _history(client, added["history_id"], "redo")
+    assert apartment.spaces[room_id].name == "Studio"
+
+
+async def test_undoing_a_new_room_sends_its_resident_home(hass, entry, hass_ws_client):
+    client = await hass_ws_client()
+    result = await _ok(client, "add_space", anchor="hall", kind="living", side="north")
+    apartment = entry.runtime_data.apartment
+    member = apartment.residents["mori"]
+    member.room_id = result["room_id"]
+    member.refuge = None
+    await _history(client, result["history_id"], "undo")
+    assert member.room_id == "home"
+    assert result["room_id"] not in apartment.spaces
+
+
+async def test_undoing_a_new_room_with_furniture_is_refused(
+    hass, entry, hass_ws_client
+):
+    client = await hass_ws_client()
+    result = await _ok(client, "add_space", anchor="hall", kind="living", side="north")
+    await _ok(
+        client,
+        "add_furniture",
+        room_id=result["room_id"],
+        kind="side_table",
+        x=50,
+        y=50,
+    )
+    before = _plan(entry)
+    assert (
+        await _error(
+            client,
+            "apply_layout_history",
+            history_id=result["history_id"],
+            direction="undo",
+        )
+        == "layout_changed"
+    )
+    assert _plan(entry) == before
+
+
+async def test_furniture_edits_and_layout_edits_undo_in_turn(
+    hass, entry, hass_ws_client
+):
+    client = await hass_ws_client()
+    start = _plan(entry)
+    resized = await _ok(
+        client, "resize_space", room_id="home", width=4, height=3, sides=["west"]
+    )
+    room = await _room(await hass_ws_client())
+    item = next(
+        piece
+        for piece in room["apartment"]["furniture"]
+        if piece["id"] == "starter_chair"
+    )
+    before = {
+        "color": "default",
+        "material": "default",
+        **item,
+        "rotation": 0,
+        "label": "",
+        "entity_id": None,
+    }
+    for desired in ({**before, "x": before["x"] - 10}, None):
+        current = before if desired else {**before, "x": before["x"] - 10}
+        await _ok(
+            client,
+            "apply_furniture_history",
+            item_id=item["id"],
+            expected=current,
+            desired=desired,
+        )
+    moved = {**before, "x": before["x"] - 10}
+    for expected, desired in ((None, moved), (moved, before)):
+        await _ok(
+            client,
+            "apply_furniture_history",
+            item_id=item["id"],
+            expected=expected,
+            desired=desired,
+        )
+    await _history(client, resized["history_id"], "undo")
+    assert _plan(entry) == start
+
+
+async def test_a_removed_link_returns_even_if_its_entity_is_gone(
+    hass, entry, hass_ws_client
+):
+    """As with deleted furniture, a recreated link does not need the entity."""
+    client = await hass_ws_client()
+    hass.states.async_set("switch.lamp", STATE_OFF)
+    made = await _prepare(hass, entry, client)
+    apartment = entry.runtime_data.apartment
+    result = await _ok(client, "remove_opening", opening_id=made["window"])
+    hass.states.async_remove("cover.window")
+    await _history(client, result["history_id"], "undo")
+    assert apartment.bindings[f"opening:{made['window']}"] == "cover.window"
+    await _history(client, result["history_id"], "redo")
+    assert f"opening:{made['window']}" not in apartment.bindings
+
+
+async def test_a_refused_or_idle_command_leaves_no_record(hass, entry, hass_ws_client):
+    client = await hass_ws_client()
+    home = entry.runtime_data.apartment.spaces["home"]
+    before = _plan(entry)
+    assert (
+        await _ok(
+            client, "resize_space", room_id="home", width=home.width, height=home.height
+        )
+        is None
+    )
+    assert (
+        await _error(client, "add_space", anchor="home", kind="living", side="east")
+        == "room_overlap"
+    )
+    assert _plan(entry) == before
+
+
+async def test_a_busy_light_refuses_undoing_a_light(hass, entry, hass_ws_client):
+    client = await hass_ws_client()
+    result = await _ok(client, "add_fixture", room_id="home", x=35, y=40)
+    before = _plan(entry)
+    entry.runtime_data._command_running = True
+    assert (
+        await _error(
+            client,
+            "apply_layout_history",
+            history_id=result["history_id"],
+            direction="undo",
+        )
+        == "light_busy"
+    )
+    assert _plan(entry) == before
+
+
+async def test_records_are_capped_cleared_and_not_saved(hass, entry, hass_ws_client):
+    client = await hass_ws_client()
+    _make_room(entry)
+    ids = [
+        (await _ok(client, "move_lamp", room_id="home", x=20 + step, y=30))[
+            "history_id"
+        ]
+        for step in range(LIMIT + 1)
+    ]
+    assert (
+        await _error(
+            client, "apply_layout_history", history_id=ids[0], direction="undo"
+        )
+        == "layout_history_gone"
+    )
+    await _history(client, ids[-1], "undo")
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client()
+    assert (
+        await _error(
+            client, "apply_layout_history", history_id=ids[-2], direction="undo"
+        )
+        == "layout_history_gone"
+    )
+
+    kept = await _ok(client, "add_fixture", room_id="home", x=35, y=40)
+    room = await _ok(client, "add_space", anchor="hall", kind="living", side="north")
+    await _ok(client, "remove_space", room_id=room["room_id"])
+    assert (
+        await _error(
+            client,
+            "apply_layout_history",
+            history_id=kept["history_id"],
+            direction="undo",
+        )
+        == "layout_history_gone"
+    )

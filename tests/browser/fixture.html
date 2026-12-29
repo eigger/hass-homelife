@@ -116,6 +116,7 @@ connection.subscribeMessage = async (fn, message) => {
   return async () => callbacks.delete(fn);
 };
 const starterState = structuredClone(state);
+let resized;
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
 const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {time_zone:"UTC",unit_system:{temperature:"°C"}}, connection,
   async callWS(data) {
@@ -189,10 +190,17 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       const blocked = data.width < 3 ? ["sofa"] : [];
       if (data.dry_run) return { blocked, lost_openings: [] };
       const room = state.apartment.spaces.find(({ id }) => id === data.room_id);
+      const before = { x: room.x, width: room.width, height: room.height };
       if (data.sides.includes("west")) room.x += room.width - data.width;
       Object.assign(room, { width: data.width, height: data.height });
+      resized = { room, before, after: { x: room.x, width: room.width, height: room.height } };
       window.fixture.publish();
-      return true;
+      return { history_id: "h1" };
+    }
+    if (data.type === "homelife/apply_layout_history") {
+      Object.assign(resized.room, data.direction === "undo" ? resized.before : resized.after);
+      window.fixture.publish();
+      return null;
     }
     if (data.type === "homelife/remove_resident") {
       state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);

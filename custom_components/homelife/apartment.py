@@ -1248,13 +1248,17 @@ class Apartment:
             for item_id, item in self.furniture.items()
             if item.room_id != room_id
         }
+        self.leave_room(room_id)
+        self._prune_invalid_openings()
+        self._prune_invalid_bindings()
+
+    def leave_room(self, room_id: str) -> None:
+        """What outlasts a room that is gone: its people move home, its props go."""
         self.props = {k: v for k, v in self.props.items() if v.room_id != room_id}
         for member in self.residents.values():
             if member.room_id == room_id:
                 member.room_id = ROOM_ID
             self._forget_refuge(member, room_id)
-        self._prune_invalid_openings()
-        self._prune_invalid_bindings()
 
     def _indoor_connections(self, space: Space, doors: list[Door]) -> list[Door]:
         """This room's doors to other rooms; a door to the yard holds nothing up."""

@@ -397,9 +397,13 @@ export class ViewRefreshMethods {
     this.refreshPhotoShutter();
     this.syncStageButtons();
     if (this.editing || this.rendererFailed) {
-      this.find(".object-history").hidden = !showObjectEdit || (!this.undoMoves.length && !this.redoMoves.length);
-      this.find('[data-diorama-action="undo-move"]').disabled = this.pending || Boolean(this.draft) || !this.undoMoves.length;
-      this.find('[data-diorama-action="redo-move"]').disabled = this.pending || Boolean(this.draft) || !this.redoMoves.length;
+      this.find(".object-history").hidden = !showObjectEdit || !["objects", "rooms"].includes(this.editTab)
+        || (!this.undoMoves.length && !this.redoMoves.length);
+      // Not while something is being placed: the plan under it would change.
+      const placing = this.pending || Boolean(this.draft || this.openingDraftKind || this.movingOpening)
+        || ["create-room", "move-space"].includes(this.mode);
+      this.find('[data-diorama-action="undo-move"]').disabled = placing || !this.undoMoves.length;
+      this.find('[data-diorama-action="redo-move"]').disabled = placing || !this.redoMoves.length;
       this.refreshResidentsPanel();
       this.refreshRoomPlacement(selected);
     } else {

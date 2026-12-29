@@ -25,6 +25,7 @@ from .const import (
 from .conversations import Conversations
 from .family import clean_links
 from .household import clean_household
+from .layout_history import LayoutHistory
 from .memory_book import MemoryBook
 from .newsletter import Newsletters
 from .outings import FAMILY_PLANS
@@ -104,6 +105,7 @@ class StorageMixin:
         minimal = preset == WorldPreset.MINIMAL
         self.world_id: str | None = uuid4().hex
         self.apartment = Apartment.starter(minimal=minimal)
+        self.layout_history = LayoutHistory()
         self._prop_days: dict[str, str] = {}
         self.onboarding = Onboarding(
             OnboardingStep.DONE if minimal else OnboardingStep.CONNECT

@@ -181,13 +181,13 @@ export const dioramaLayout = `
         <button id="edit-tab-residents" type="button" role="tab" aria-controls="edit-panel-residents" data-diorama-action="edit-tab" data-edit-tab="residents" data-diorama-text="editTabResidents" aria-selected="false"></button>
         <button id="edit-tab-settings" type="button" role="tab" aria-controls="edit-panel-settings" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
       </div>
+      <div class="object-history" hidden>
+        <button type="button" data-diorama-action="undo-move" data-diorama-text="undoMove"></button>
+        <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
+      </div>
       <div id="edit-panel-objects" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-objects" data-edit-panel="objects">
         <button type="button" class="object-add-entry" data-diorama-action="open-object-add" data-diorama-text="addFurniture"></button>
         <button type="button" class="object-add-back" data-diorama-action="close-object-add" data-diorama-text="cancel" hidden></button>
-        <div class="object-history">
-          <button type="button" data-diorama-action="undo-move" data-diorama-text="undoMove"></button>
-          <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
-        </div>
         <form class="plan-placement" hidden>
           <p class="placement-hint" role="status"></p>
           <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
