@@ -333,6 +333,27 @@ def project_places(home, rooms, room_id, room_items, member):
     return desks + others
 
 
+def coding(tick, who, seats, item, sightings, windows):
+    if not item or item.kind != "computer" or seats.full(item, who.member.id):
+        return None
+    goal = creativity.computer_goal(
+        who.member,
+        tick.now,
+        who.slot // 2,
+        sightings,
+        tick.weather if windows else None,
+    )
+    if goal:
+        return Proposal(
+            "creative_project",
+            "create",
+            item.room_id,
+            item.id,
+            record=Work(goal, False, None, False),
+        )
+    return None
+
+
 def creative_turn(who, activity, target_item, leisure_pick, event_start, leisure_step):
     return (
         leisure_pick
@@ -340,7 +361,8 @@ def creative_turn(who, activity, target_item, leisure_pick, event_start, leisure
         and not who.urgent_fun
         and leisure_step is None
         and (
-            activity in ("read", "rest", "window", "sit")
+            activity == "computer"
+            or activity in ("read", "rest", "window", "sit")
             or (activity == "play" and target_item is None)
         )
     )
@@ -392,6 +414,8 @@ def project(
     member, current_room_id = who.member, who.room_id
     now, slot, slot_base = tick.now, who.slot, tick.slot_base
     goal = member.creative.goal
+    if goal and goal.field == "coding":
+        return None
     pause = drawn = None
     start_outdoors = False
     if completed == slot // 2 or not creativity.work_turn(

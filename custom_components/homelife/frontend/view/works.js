@@ -45,7 +45,8 @@ export function refreshWorks(view) {
     w.coauthor && fill(copy.worksCredits, { writer: name(w), friend: person(w.coauthor, w.coauthor_name) }),
     w.given && fill(copy.worksGiven, { from: person(w.given.from, w.given.from_name), to: person(w.given.to, w.given.to_name) }),
   ].filter(Boolean);
-  const title = w => name(w) + " · " + copy["project_" + w.kind] + " 〈"
+  const workName = w => (w.kind === "mini_game" && ({ bird: copy.gameBird, snow: copy.gameSnow })[w.topic]) || copy["project_" + w.kind];
+  const title = w => name(w) + " · " + workName(w) + " 〈"
     + (w.result === "score" ? songTitle(copy, w.seed) : copy["project_" + w.topic]) + "〉";
   const select = document.createElement("select");
   select.setAttribute("aria-label", copy.worksTitle);

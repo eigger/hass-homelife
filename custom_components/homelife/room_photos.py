@@ -34,6 +34,7 @@ _ACTOR_TEXT = (
     "activity",
     "comfort",
     "computer_mode",
+    "game_screen",
     "coffee_stage",
     "mirror_step",
     "wash_step",

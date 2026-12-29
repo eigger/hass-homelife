@@ -33,3 +33,15 @@ treat_battery/robot
 treat_mori/mori
 treat_pet/cat
 treat_pet/dog
+
+# PLAY-19. Programming and the first playtest.
+computer_design/person_casual
+computer_design/mori
+computer_coding/person_casual
+computer_coding/mori
+computer_debug/person_casual
+computer_debug/mori
+computer_launch/person_casual
+computer_launch/mori
+computer_trial/person_casual
+computer_trial/mori

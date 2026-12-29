@@ -143,3 +143,53 @@ test("leaving a computer first steps out on the stool side", () => {
   const out = residentRoute(world, start, goal, { departure: { x: 1.5, y: 1.4 } });
   assert.ok(out.length > 1 && out[0].y > 1.2, JSON.stringify(out));
 });
+
+test("coding stages use the computer seat and real controls for people and Mori", async () => {
+  const { createStage } = await import("./motion-audit/stage.mjs");
+  const { scenes } = await import("./motion-audit/scenes.mjs");
+  for (const kind of ["person_casual", "mori"]) {
+    const stage = createStage(scenes.find(scene => scene.id === "computer_type"), kind);
+    const pc = [...stage.ctx.furnitureGroups.values()][0].group;
+    for (const mode of ["design", "coding", "debug", "launch", "trial"]) {
+      stage.plan(true, { computer_mode: mode });
+      assert.deepEqual(visibleLayers(pc), ["screen_" + (mode === "trial" ? "game" : mode)]);
+      const [keys, mouse] = ["keys", "mouse"].map(key => new THREE.Vector3(...pc.userData.contacts[key]));
+      keys.x += 0.085;
+      let keyboardGap = Infinity, mouseGap = Infinity, raised = false;
+      for (let frame = 0; frame < 390; frame++) {
+        stage.step();
+        const info = stage.infos()[0], rig = info.group.userData.rig;
+        assert.ok(info.sitting && !rig.stool);
+        if (mode === "trial") continue;
+        const hands = rig.nubs?.map(hand => hand.children[0]) ?? rig.hands;
+        const [a, b] = hands.map(hand => pc.worldToLocal(hand.getWorldPosition(new THREE.Vector3())));
+        keyboardGap = Math.min(keyboardGap, a.distanceTo(keys));
+        mouseGap = Math.min(mouseGap, b.distanceTo(mouse));
+        if (Math.min(a.y, b.y) > keys.y + 0.08) raised = true;
+      }
+      if (mode === "coding" || mode === "debug") assert.ok(keyboardGap < 0.03 && mouseGap < 0.03);
+      if (mode === "launch") assert.ok(raised);
+      for (const copy of [messages.en, messages.ko]) {
+        const key = residentActivityKey({ activity: "computer", computer_mode: mode });
+        assert.ok(copy[key] && copy["thought_computer_" + mode] && copy["emotion_computer_" + mode]);
+      }
+    }
+    stage.dispose();
+  }
+});
+
+test("software cards show different pixel art for the author's actual subject", async () => {
+  const { workArt } = await import("../../custom_components/homelife/frontend/work-art.js");
+  const draw = topic => {
+    const pixels = [];
+    globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect(...args) { pixels.push([this.fillStyle, ...args]); } }) }) };
+    try {
+      workArt({ kind: "mini_game", result: "software", topic, seed: 1, version: 1 });
+      return pixels;
+    } finally {
+      delete globalThis.document;
+    }
+  };
+  assert.notDeepEqual(draw("bird"), draw("snow"));
+  assert.deepEqual(draw("bird"), draw("bird"));
+});

@@ -291,22 +291,37 @@ def _projects(turn: Turn) -> None:
                 artist.member,
             )
 
-        art = hobbies.recital(
-            tick, artist, batch.seats, places, usable
-        ) or hobbies.project(
-            tick,
-            artist,
-            batch.seats,
-            places=places,
-            left_desks=home._left_desks(member.id, turn.current_room_id),
-            usable=usable,
-            garden_open=home._yard_garden_open(member, now),
-            season=home._season(now)[0],
-            windows=turn.room_windows,
-            completed=home._completed_turns.get(member.id),
-            activity=turn.activity,
-            target_item=turn.target_item,
-        )
+        if turn.activity == "computer":
+            art = None
+            if home._completed_turns.get(member.id) != turn.slot // 2:
+                art = hobbies.coding(
+                    tick,
+                    artist,
+                    batch.seats,
+                    turn.target_item,
+                    home.events.sightings(),
+                    turn.room_windows,
+                )
+        else:
+            if creativity.put_aside(member):
+                turn.goal = None
+                home._world_dirty = True
+            art = hobbies.recital(
+                tick, artist, batch.seats, places, usable
+            ) or hobbies.project(
+                tick,
+                artist,
+                batch.seats,
+                places=places,
+                left_desks=home._left_desks(member.id, turn.current_room_id),
+                usable=usable,
+                garden_open=home._yard_garden_open(member, now),
+                season=home._season(now)[0],
+                windows=turn.room_windows,
+                completed=home._completed_turns.get(member.id),
+                activity=turn.activity,
+                target_item=turn.target_item,
+            )
         if art:
             if art.rule == "recital":
                 turn.recital = art.record

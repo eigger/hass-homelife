@@ -140,6 +140,25 @@ export function workArt(work) {
   }
   let state = work.seed % 2147483647;
   const random = () => (state = state * 16807 % 2147483647) / 2147483647;
+  if (work.result === "software") {
+    // Tiny pixel-art preview. No executable content is stored in a work.
+    rect("#32324e", 24, 24, 272, 192);
+    rect("#89d6cb", 36, 36, 248, 18);
+    for (let i = 0; i < 3; i++) rect("#32324e", 246 + i * 12, 42, 6, 6);
+    const snow = work.topic === "snow";
+    const glyph = snow ? ["0022200", "0222220", "0212120", "0222320", "0333330", "2221222", "2221222"]
+      : work.topic === "bird" ? ["0002200", "0022120", "0022233", "2222220", "0333200", "0030300"]
+      : work.kind === "app" ? ["2222222", "2000002", "2000202", "2022002", "2000002", "2222222"]
+      : ["2222222", "2122212", "2222222", "2221222", "2222222", "2122212", "2222222"];
+    const colors = [null, "#202438", snow ? "#f6fcff" : "#ffe082", "#ff8364"];
+    for (let i = 0; i < 18; i++) rect("#77779b", 42 + Math.floor(random() * 39) * 6, 64 + Math.floor(random() * 20) * 6, 4, 4);
+    glyph.forEach((row, y) => [...row].forEach((pixel, x) => {
+      if (colors[pixel]) rect(colors[pixel], 118 + x * 12, 78 + y * 12, 12, 12);
+    }));
+    rect("#89d6cb", 88, 184, 144, 6);
+    rect("#ff8364", 88, 184, 36 + Math.floor(random() * 90), 6);
+    return canvas;
+  }
   if (work.result === "score") {
     scoreArt(ctx, work.kind, random);
     return canvas;

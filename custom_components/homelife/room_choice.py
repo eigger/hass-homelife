@@ -330,6 +330,39 @@ class ChoiceMixin:
                 and at - held.seen < 2 * MOVEMENT_SECONDS
             ):
                 kept[who] = (held.furniture_id, 0)
+        # At the end of a computer session, a housemate left without a
+        # pastime gets first choice. Otherwise the same lower ID can renew
+        # the only computer forever. This hold lasts just this planning pass.
+        for owner, old in self._choices.items():
+            if (
+                old.activity != "computer"
+                or not old.furniture_id
+                or owner not in present
+                or not old.ends <= at < old.ends + MOVEMENT_SECONDS
+                or at - old.seen > MOVEMENT_SECONDS
+                or any(fid == old.furniture_id for fid, _ in kept.values())
+            ):
+                continue
+            waiting = [
+                who
+                for who, pick in self._choices.items()
+                if who in present
+                and who not in kept
+                and pick.fallback
+                and pick.room_id == old.room_id
+                and pick.activity == "play"
+                and present[who].planned_activity == "play"
+                and (
+                    present[who].kind == "mori"
+                    or present[who].kind.startswith("person_")
+                )
+            ]
+            if waiting:
+                first = min(
+                    waiting,
+                    key=lambda who: (self._done.get(who, {}).get("computer", 0), who),
+                )
+                kept[first] = (old.furniture_id, 0)
         return kept
 
     def _home_seen(self, member, start, rooms, seats, *, lit_rooms, lux, picks, **more):
@@ -403,6 +436,7 @@ class ChoiceMixin:
                 pick.choice.activity
                 if pick
                 and pick.choice.activity in choice.IDLE
+                and not view.get("game_screen")
                 and view["activity"] == "rest"
                 and view["current_room_id"] == pick.choice.room_id
                 and not any(view.get(key) for key in NOT_IDLE)

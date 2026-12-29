@@ -52,7 +52,7 @@ def _computer_times(runtime, who="a", count=3):
     found = []
     for step in range(400):
         now = DAY + 55 * step
-        if _evaluate(runtime, now)[who]["activity"] == "computer":
+        if _evaluate(runtime, now)[who]["computer_mode"] in ("type", "video", "game"):
             found.append(now)
         if len(found) == count:
             break
