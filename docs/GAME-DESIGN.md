@@ -327,7 +327,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 18 | 하루 리듬 바로잡기 | 네 단계를 PR 하나씩 순서대로 진행한다. ① 잠자리 유지, 낮잠이 다른 방의 침대 잠으로 바뀌지 않기, MCP `get_memories`의 `start`·`end` **완료** → ② 아침까지 이어지는 밤잠 **완료** → ③ 끝없이 반복되던 집안일(식기세척기 채우기 등)을 할 때가 됐을 때만 하기 **완료** → ④ 한 시간 동안 조리와 식사를 번갈아 하던 식사를 몇 분짜리 한 끼로 바꾸기 **완료**. **18번을 모두 마쳤다** |
 | 19 | [주민과의 소통·놀이와 새 이벤트 PLAY-00~21](RESIDENT-PLAY-DESIGN.md) | 진행 중. PLAY-00~02 → [CHOICE-00~05](RESIDENT-CHOICE-DESIGN.md) → v0.1.8-beta.1 배포 → PLAY-03 눈사람 → 20번 PLAN → PLAY-04 사진 찍기 → PLAY-05 간식 건네기(사용자 결정으로 앞당김)까지 완료. [마당 청소·비 산책·눈싸움과 MCP 방문 기록](#yard-objects)도 완료했다. [PLAY-19 컴퓨터 창작](RESIDENT-PLAY-DESIGN.md#play-19) 구현 완료. **다음은 [PLAY-20 디지털 창작](RESIDENT-PLAY-DESIGN.md#play-20)**. [구현 지시서](RESIDENT-PLAY-AGENT.md)에 따라 PR 하나씩 진행한다. |
 | 20 | [주민 행동 결정 구조 개선 PLAN-00~10](RESIDENT-PLANNER-DESIGN.md) | PLAN-CI 포함 완료. `_evaluate_all` 삭제, 최장 함수 148줄, 스냅샷 852줄. [새 행동 연결 검사](RESIDENT-PLANNER-DESIGN.md#activity-links)를 적용하고 19번의 PLAY-20을 이어 간다. |
-| 21 | [SHADE-01 창문별 커튼·블라인드·이중 커튼](HA-INTEGRATION-DESIGN.md#shade-01) | **완료**(사용자 요청으로 남은 PLAY 작업보다 먼저 진행). 실제 기기 확인은 남음 |
+| 21 | [SHADE-01 창문별 커튼·블라인드·이중 커튼](HA-INTEGRATION-DESIGN.md#shade-01) | **완료**(사용자 요청으로 남은 PLAY 작업보다 먼저 진행). 마당 활동·PLAY-19와 묶어 `v0.1.9-beta.2`로 배포한다. 실제 기기 확인은 남음 |
 
 **19번 남은 순서** — PLAY-20~21 → PLAY-06~18. [PLAY 순서표](RESIDENT-PLAY-DESIGN.md#2-구현-순서)에서 [진행 상황](RESIDENT-PLAY-DESIGN.md#7-진행-상황)이 미완료인 첫 항목을 고른다.
 
