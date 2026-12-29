@@ -10338,6 +10338,15 @@ test("a room is split in two from the room tab", async () => {
       assert.deepEqual(sent.map(({ room_id, axis, at, new_side, kind, open }) => [room_id, axis, at, new_side, kind, open]),
         [["home", "horizontal", 4, "south", "kitchen", true]]);
       assert.equal(await panel.locator(".split-details").evaluate((node) => node.open), false);
+      // Split without a wall: every shared cell is open, and no door stands in for it.
+      const joined = await page.evaluate(() => {
+        const world = document.querySelector("homelife-panel").diorama.world;
+        return {
+          open: world.openings.filter((op) => op.kind === "open").map(({ room_id, side, offset }) => [room_id, side, offset]),
+          doors: world.doors.filter((door) => door.rooms.includes("split")).length,
+        };
+      });
+      assert.deepEqual(joined, { open: [0, 1, 2, 3, 4].map((offset) => ["home", "south", offset]), doors: 0 });
       await shoot("after");
       assert.deepEqual(errors, []);
       await page.close();

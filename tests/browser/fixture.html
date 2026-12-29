@@ -217,6 +217,16 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       }
       Object.assign(space, kept);
       world.spaces.push({ id: "split", kind: data.kind, name: "", lit: false, ...added });
+      // The halves are joined on the kept room's wall: open cells, or a door in the middle.
+      const cells = vertical ? space.height : space.width;
+      const side = kept === low ? (vertical ? "east" : "south") : (vertical ? "west" : "north");
+      if (data.open ?? true) {
+        world.openings.push(...Array.from({ length: cells }, (_, offset) => ({ id: `split-open-${offset}`, room_id: space.id, side, offset, kind: "open" })));
+      } else {
+        const cut = (vertical ? low.x + low.width : low.y + low.height);
+        const middle = Math.floor((cells - 1) / 2) + 0.5;
+        world.doors.push({ rooms: [space.id, "split"], axis: data.axis, x: vertical ? cut : space.x + middle, y: vertical ? space.y + middle : cut });
+      }
       window.fixture.publish();
       return { room_id: "split", history_id: "split" };
     }
