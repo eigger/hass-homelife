@@ -1613,10 +1613,11 @@ test("camera directions and resident thought markers stay separate on mobile", a
     assert.equal(marker.pointer, "none");
     await panel.getByRole("button", { name: "Close resident details" }).click();
     const pad = panel.getByRole("group", { name: "Move and rotate the camera" });
+    await panel.getByRole("button", { name: "Direction buttons" }).click();
     assert.equal(await pad.getByRole("button").count(), 6);
     assert.equal(await panel.locator(".camera-menu .camera-direction-pad").count(), 0);
     const [padBox, toggleBox] = await Promise.all([pad.boundingBox(), panel.locator(".viewing-toggle").boundingBox()]);
-    assert.ok(padBox.y >= toggleBox.y + toggleBox.height, "pad sits below the viewing toggle");
+    assert.ok(padBox.y >= toggleBox.y + toggleBox.height, "pad stays clear of the viewing toggle");
     for (const box of await pad.getByRole("button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()))) {
       assert.ok(box.width >= 40 && box.height >= 40);
     }
@@ -9391,6 +9392,126 @@ test("the floor plan names every room, fits any home, picks furniture and gives 
         await frames();
         assert.deepEqual(await clipped(), [], `${viewport.width} ${spaces.length} ${spaces[0].width}`);
       }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+});
+
+test("the folded direction buttons and the edit hint leave every room in sight", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+      const narrow = viewport.width < 768;
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce", hasTouch: narrow });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      const panel = page.locator("homelife-panel");
+      const toggle = panel.locator(".camera-pad-toggle");
+      const pad = panel.locator(".camera-direction-pad");
+      // The card on the same page keeps its whole canvas.
+      await page.waitForFunction(() => document.querySelector("homelife-card")?.renderer);
+      assert.deepEqual(await page.evaluate(() => {
+        const r = document.querySelector("homelife-card").renderer;
+        return [r.viewInsets ?? null, r.camera.view?.enabled ?? false];
+      }), [null, false]);
+      await page.evaluate(() => document.querySelector("homelife-card").remove());
+      const frames = () => page.evaluate(async () => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const step = async () => { d.wake(); for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+        await step();
+        for (let i = 0; i < 200 && d.renderer.isSettling(); i++) await step();
+        await step();
+      });
+      // Where the home is drawn: the eight corners of every room, and the names on the floor plan.
+      const covered = () => page.evaluate(async () => {
+        const { Vector3 } = await import("/vendor/three.module.min.js");
+        const d = document.querySelector("homelife-panel").diorama, r = d.renderer;
+        const canvas = r.canvas.getBoundingClientRect();
+        const shown = (selector) => [...d.root.querySelectorAll(selector)]
+          .filter((el) => el.getClientRects().length).map((el) => [selector, el.getBoundingClientRect()]);
+        const folded = shown(".camera-pad-toggle").length > 0;
+        const buttons = [...shown(".diorama-hint"), ...(folded ? [".diorama-camera-bar", ".viewing-toggle", ".diorama-weather"].flatMap(shown) : [])];
+        const rooms = r.interactiveFloors.map(({ position, userData: { space } }) => {
+          const points = [-1, 1].flatMap((h) => [-1, 1].flatMap((v) => [0, 1.6].map((y) => {
+            const at = new Vector3(position.x + h * space.width / 2, y, position.z + v * space.height / 2).project(r.camera);
+            return [canvas.x + (at.x + 1) / 2 * canvas.width, canvas.y + (1 - at.y) / 2 * canvas.height];
+          })));
+          const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
+          return [space.id, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }];
+        });
+        const labels = [...d.planLabelsEl.querySelectorAll("strong, small")].filter((el) => el.getClientRects().length)
+          .map((el) => [`label ${el.textContent}`, el.getBoundingClientRect()]);
+        const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return [
+          ...[...rooms, ...labels].flatMap(([id, box]) => buttons.filter(([, other]) => hit(box, other)).map(([name]) => `${id} under ${name}`)),
+          ...rooms.filter(([, box]) => box.left < canvas.left || box.right > canvas.right || box.top < canvas.top || box.bottom > canvas.bottom)
+            .map(([id]) => `${id} outside`),
+        ];
+      });
+      const home = () => page.evaluate(() => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        r.camera.updateMatrixWorld();
+        return [r.radius, r.lookTarget.toArray(), r.camera.projectionMatrix.toArray()];
+      });
+      for (const editing of [false, true]) {
+        await page.evaluate((editing) => {
+          const d = document.querySelector("homelife-panel").diorama;
+          d.setEditing(editing);
+          d.showWholeHomeView();
+        }, editing);
+        await frames();
+        const where = `${viewport.width} ${editing ? "edit" : "live"}`;
+        assert.equal(await toggle.isVisible(), editing || narrow, where);
+        assert.equal(await pad.isVisible(), !editing && !narrow, where);
+        const hint = panel.locator(".diorama-hint");
+        assert.equal(await hint.isVisible(), editing, where);
+        if (editing) {
+          const [text, stage] = await Promise.all([hint.boundingBox(), panel.locator(".diorama-stage").boundingBox()]);
+          assert.ok(text.y >= stage.y + stage.height, `${where} hint is on the canvas`);
+        }
+        const topView = () => panel.locator('[data-diorama-action="top-view"]').evaluate((button) => button.click());
+        assert.deepEqual(await covered(), [], where);
+        await topView();
+        await frames();
+        assert.deepEqual(await covered(), [], `${where} plan`);
+        await topView();
+        await frames();
+        if (!editing && !narrow) continue;
+        const box = await toggle.boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44, where);
+        const before = await home();
+        // Mouse or touch opens it, the keyboard closes it and opens it again; the home stays put.
+        await (narrow ? toggle.tap() : toggle.click());
+        await frames();
+        assert.deepEqual([await pad.isVisible(), await toggle.getAttribute("aria-expanded")], [true, "true"], where);
+        assert.deepEqual(await home(), before, where);
+        await toggle.press("Enter");
+        assert.deepEqual([await pad.isVisible(), await toggle.getAttribute("aria-expanded")], [false, "false"], where);
+        await toggle.press("Space");
+        await frames();
+        assert.equal(await pad.isVisible(), true, where);
+        await page.keyboard.press("Tab");
+        assert.equal(await panel.evaluate((el) => el.shadowRoot.activeElement?.dataset.direction), "rotateLeft", where);
+        assert.deepEqual(await home(), before, where);
+        await toggle.press("Enter");
+      }
+      // A deep home fills the height first: it is framed between the buttons, still editing.
+      await page.evaluate(() => {
+        const [home] = window.fixture.state.apartment.spaces;
+        Object.assign(window.fixture.state.apartment, { spaces: [{ ...home, width: 6, height: 20 }], doors: [], furniture: [] });
+        window.fixture.publish();
+      });
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.interactiveFloors.length === 1);
+      await page.evaluate(() => document.querySelector("homelife-panel").diorama.showWholeHomeView());
+      await frames();
+      assert.deepEqual(await covered(), [], `${viewport.width} deep`);
+      await panel.locator('[data-diorama-action="top-view"]').evaluate((button) => button.click());
+      await frames();
+      assert.deepEqual(await covered(), [], `${viewport.width} deep plan`);
       assert.deepEqual(errors, []);
       await page.close();
     }

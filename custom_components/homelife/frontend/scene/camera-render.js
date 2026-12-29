@@ -60,6 +60,14 @@ export class SceneCameraRenderMethods {
     const distW = near + (width + 0.12) / (2 * aspect * tanHalf * 0.94);
     const distH = front * sin - 0.82 * cos + (front * cos + 0.82 * sin) / (tanHalf * 0.84);
     this.defaultRadius = Math.max(10.8, distW, distH);
+    const insets = this.viewInsets;
+    if (insets && (insets.top || insets.bottom)) {
+      // Keep the home, tilted or seen from straight above, inside what the buttons leave free.
+      const free = Math.min(0.84, Math.max(0.3, (h - insets.top - insets.bottom) / h - 0.02));
+      this.defaultRadius = Math.max(this.defaultRadius,
+        front * sin - 0.82 * cos + (front * cos + 0.82 * sin) / (tanHalf * free),
+        0.8 + front / (tanHalf * free));
+    }
     // A large home is seen whole from the farthest zoom.
     const far = Math.max(80, this.defaultRadius * ZOOM_OUT + Math.hypot(width, depth));
     this.viewFar = far;
@@ -73,6 +81,24 @@ export class SceneCameraRenderMethods {
       }
       this.hasFramed = true;
     }
+  }
+
+  // Pixels of the canvas covered at the top and bottom: the picture is centred in the rest.
+  setViewInsets(top, bottom) {
+    const current = this.viewInsets ?? { top: 0, bottom: 0 };
+    if (current.top === top && current.bottom === bottom) return;
+    const atDefault = Math.abs(this.targetRadius - this.defaultRadius) < 0.001;
+    this.viewInsets = { top, bottom };
+    this._applyViewOffset();
+    this._updateDefaultFraming(atDefault);
+  }
+
+  _applyViewOffset() {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const shift = ((this.viewInsets?.bottom ?? 0) - (this.viewInsets?.top ?? 0)) / 2;
+    if (shift && w && h) this.camera.setViewOffset(w, h, 0, shift, w, h);
+    else if (this.camera.view?.enabled) this.camera.clearViewOffset();
   }
 
   // The field of view, and with it the depth range. Both clip planes move back as far as the camera
@@ -99,6 +125,7 @@ export class SceneCameraRenderMethods {
     this._lastCanvasH = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this._applyViewOffset();
     this.camera.updateProjectionMatrix();
     this._updateDefaultFraming(Math.abs(this.targetRadius - this.defaultRadius) < 0.001);
   }

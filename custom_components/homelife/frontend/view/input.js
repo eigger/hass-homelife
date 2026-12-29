@@ -74,7 +74,6 @@ export class ViewInputMethods {
     let dragCandidate = null;
     let movedDist = 0;
     let pressedEvent = null;
-    let hintFaded = false;
     const press = createLongPress(({ hit, entityId }) => {
       if (!this.editing && !this.viewingMode && !this.pending && this.live
           && linkedEntityForHit(hit, this.room, this.world) === entityId) {
@@ -109,13 +108,6 @@ export class ViewInputMethods {
     const pointerDistance = () => {
       const [a, b] = [...pointers.values()];
       return a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
-    };
-
-    const fadeHint = () => {
-      if (!hintFaded) {
-        hintFaded = true;
-        this.hintEl?.classList.add("is-faded");
-      }
     };
 
     const hover = hit => {
@@ -272,14 +264,12 @@ export class ViewInputMethods {
         this.renderer.orbit(dx, dy);
         this.syncCameraFlags();
         this.wake();
-        if (movedDist > 12) fadeHint();
       } else if (pointers.size >= 2) {
         draggingDraft = false;
         const nextDist = pointerDistance();
         if (pinchDist > 0 && nextDist > 0) {
           this.renderer.pinch(pinchDist, nextDist);
           this.wake();
-          fadeHint();
         }
         pinchDist = nextDist;
         hadPinch = true;
