@@ -103,6 +103,7 @@ def keep_place(
     *,
     moved: frozenset[str] | None = None,
     clearance: float = 0.0,
+    origins: dict[str, Rect] | None = None,
 ) -> Placement:
     """Where each piece goes so that it stays on the same spot of the plan.
 
@@ -114,7 +115,11 @@ def keep_place(
         moved = moved_walls(old, new)
     exact: dict[str, tuple[float, float]] = {}
     positions: dict[str, tuple[int, int]] = {}
-    size_old = {piece.id: footprint(old, piece) for piece in pieces}
+    # In a merge each piece starts in one of two separate rectangles.
+    source = (
+        origins if origins is not None else dict.fromkeys((p.id for p in pieces), old)
+    )
+    size_old = {piece.id: footprint(source[piece.id], piece) for piece in pieces}
     size_new = {piece.id: footprint(new, piece) for piece in pieces}
 
     def intrusion(room: Rect, piece: Piece, size, x: float, y: float) -> float:
@@ -143,13 +148,21 @@ def keep_place(
         frozenset((first.id, second.id))
         for index, first in enumerate(pieces)
         for second in pieces[index + 1 :]
-        if overlap(
-            old, size_old, first, (first.x, first.y), second, (second.x, second.y)
+        if source[first.id] == source[second.id]
+        and overlap(
+            source[first.id],
+            size_old,
+            first,
+            (first.x, first.y),
+            second,
+            (second.x, second.y),
         )
     }
     # How far each piece already reached past the walls.
     allowed = {
-        piece.id: intrusion(old, piece, size_old[piece.id], piece.x, piece.y)
+        piece.id: intrusion(
+            source[piece.id], piece, size_old[piece.id], piece.x, piece.y
+        )
         for piece in pieces
     }
 
@@ -171,11 +184,12 @@ def keep_place(
         ]
 
     for piece in pieces:
+        origin = source[piece.id]
         axes = []
         for axis, (percent, old_start, old_length, new_start, new_length) in enumerate(
             (
-                (piece.x, old.x, old.width, new.x, new.width),
-                (piece.y, old.y, old.height, new.y, new.height),
+                (piece.x, origin.x, origin.width, new.x, new.width),
+                (piece.y, origin.y, origin.height, new.y, new.height),
             )
         ):
             walls = ("west", "east") if axis == 0 else ("north", "south")

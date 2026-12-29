@@ -29,6 +29,7 @@ from .const import (
 )
 from .keep_place import rect_of, relocate
 from .room_kinds import ROOM_KINDS, shown_kind
+from .room_merge import merge_spaces
 from .room_move import plan_move
 from .room_onboarding import OnboardingStep
 from .room_split import plan_split
@@ -274,6 +275,30 @@ class EditingMixin:
             ),
             None,
         )
+
+    @callback
+    def async_merge_spaces(self, room_id: str, other_id: str) -> None:
+        """Keep the first room, including its finishes and area."""
+        lamp_room = self.lamp_room_id or ROOM_ID
+        lamp = self._split_lamp(lamp_room) if lamp_room in (room_id, other_id) else None
+        merge_spaces(self.apartment, room_id, other_id, lamp)
+        if lamp:
+            self.lamp_room_id = room_id
+            self.lamp_position = (lamp.x, lamp.y)
+        elif lamp_room == other_id:
+            self.lamp_room_id = room_id
+        for member in self.apartment.residents.values():
+            if member.room_id == other_id:
+                member.room_id = room_id
+        self.apartment.leave_room(other_id)
+        self._sync_snowman()
+        self._follow_rooms()
+        self._match_unlinked_room_areas()
+        self._watch_light()
+        now = dt_util.utcnow().timestamp()
+        self._prune_traces(now)
+        self._update_requests(now, create=False)
+        self._changed(now)
 
     @callback
     def async_split_space(

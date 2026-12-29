@@ -14,12 +14,14 @@ from custom_components.homelife import activity, choice, creativity, meals, snow
 from custom_components.homelife.apartment import (
     ROOM_SIZES,
     Apartment,
+    CeilingLight,
     Door,
     Furniture,
     Opening,
 )
 from custom_components.homelife.connections import connections
 from custom_components.homelife.conversations import Fact, Talk
+from custom_components.homelife.room_merge import merge_spaces
 from custom_components.homelife.room_split import plan_split
 from custom_components.homelife.world_events import Scene
 
@@ -598,3 +600,84 @@ async def test_a_lamp_nobody_placed_stays_where_it_is_drawn(
         direction="undo",
     )
     assert _saved(runtime) == before
+
+
+@pytest.mark.parametrize("opened", [False, True])
+async def test_merge_rooms(hass, entry, hass_ws_client, service_calls, opened):
+    """The shared wall goes, external links and all live contents survive."""
+    client = await hass_ws_client(hass)
+    runtime = await _running(hass, entry, client)
+    home = runtime.apartment
+    calls = len(service_calls)
+    other = (await _ok(client, "split_space", **SPLIT, open=opened))["room_id"]
+    member = next(iter(home.residents.values()))
+    member.room_id = other
+    before = _saved(runtime)
+    for first, second in [
+        (other, "home"),
+        ("home", "bath"),
+        ("home", "home"),
+        ("home", "missing"),
+    ]:
+        assert not (
+            await _command(client, "merge_spaces", room_id=first, other_id=second)
+        )["success"]
+        assert _saved(runtime) == before
+    result = await _ok(client, "merge_spaces", room_id="home", other_id=other)
+    assert member.room_id == runtime.lamp_room_id == "home"
+    assert home.spaces["home"].height == 8
+    assert home.lights["ceiling"].room_id == home.furniture["fridge"].room_id == "home"
+    assert all(other not in door.rooms for door in home.doors)
+    assert len(home.doors) == 2
+    assert not any(
+        op.side == "south" and op.room_id == "home" and op.kind == "open"
+        for op in home.openings.values()
+    )
+    after = _saved(runtime)
+    assert Apartment.restore(home.dump()).dump() == home.dump()
+    for direction, expected in [("undo", before), ("redo", after)]:
+        await _ok(
+            client,
+            "apply_layout_history",
+            history_id=result["history_id"],
+            direction=direction,
+        )
+        assert _saved(runtime) == expected
+    assert len(service_calls) == calls
+
+
+def test_merge_protects_devices_and_rejects_oversized_rooms():
+    home = _sample()
+    other = _split(home)
+    door = next(
+        op for op in home.openings.values() if op.kind == "open" and op.side == "south"
+    )
+    home.openings[door.id] = Opening(door.id, "home", "south", door.offset, "door")
+    home.bindings[f"opening:{door.id}"] = "binary_sensor.door"
+    before = home.dump()
+    with pytest.raises(HomeAssistantError, match="merge_bound_door"):
+        merge_spaces(home, "home", other)
+    assert home.dump() == before
+    del home.bindings[f"opening:{door.id}"]
+    home.lights["ceiling"].entity_id = "light.shared"
+    home.lights["second"] = CeilingLight("second", "home", entity_id="light.shared")
+    before = home.dump()
+    with pytest.raises(HomeAssistantError, match="duplicate_room_light"):
+        merge_spaces(home, "home", other)
+    assert home.dump() == before
+    home.spaces[other].height = 17
+    with pytest.raises(HomeAssistantError, match="invalid_merge"):
+        merge_spaces(home, "home", other)
+
+
+async def test_merge_to_the_west_keeps_automatic_lamp(hass, entry, hass_ws_client):
+    client = await hass_ws_client(hass)
+    runtime = await _running(hass, entry, client)
+    home = runtime.apartment
+    await _ok(client, "split_space", **SPLIT)
+    runtime.lamp_room_id = runtime.lamp_position = None
+    runtime.onboarding.light_id = "light.lamp"
+    await _ok(client, "merge_spaces", room_id="home", other_id="one")
+    assert home.spaces["home"].x == -3
+    assert home.openings["north"].offset == 5
+    assert _world(home, runtime._placed_lamp()) == pytest.approx((1.2, 0.8), abs=0.05)

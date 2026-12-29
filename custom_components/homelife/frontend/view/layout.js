@@ -425,6 +425,14 @@ export const dioramaLayout = `
             </form>
           </div>
         </details>
+        <details class="editor-details merge-details" hidden>
+          <summary data-diorama-text="mergeRooms"></summary>
+          <form class="plan-merge">
+            <label><span data-diorama-text="mergeOther"></span><select name="other"></select></label>
+            <p data-diorama-text="mergeHint"></p>
+            <button type="submit" data-diorama-text="mergeRooms"></button>
+          </form>
+        </details>
         <details class="editor-details split-details" hidden>
           <summary data-diorama-text="splitSection"></summary>
           <div class="editor-detail-content">
