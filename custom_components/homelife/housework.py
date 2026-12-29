@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-SHADES = ("curtain", "blinds")
 CLEAN = (
     ("vacuum_stand", "take_tool"),
     ("vacuum_stand", "clean_floor"),
@@ -15,7 +14,7 @@ LAUNDRY = (
     ("drying_rack", "fold"),
     ("wardrobe", "store"),
 )
-OBJECTS = ("vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", *SHADES)
+OBJECTS = ("vacuum_stand", "laundry_basket", "drying_rack", "wardrobe")
 
 
 @dataclass(frozen=True)

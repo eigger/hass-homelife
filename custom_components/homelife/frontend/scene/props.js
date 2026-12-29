@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { addCurtain, addWallPanel, joinBoxes } from "./wall-details.js";
+import { addShade } from "./window-shades.js";
 import { OPENING_COLORS } from "../interior-finishes.js";
 import { WALL_T, WALL_H, CONTACT_Y, YARD_Y } from "./shared.js";
 import { applyWindShader } from "./wind-shader.js";
@@ -247,7 +248,7 @@ export class ScenePropMethods {
     parent.add(g);
   }
 
-  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster, interiorSign = 1, { joinLeft = false, joinRight = false, ends = {}, color = "default" } = {}) {
+  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster, interiorSign = 1, { joinLeft = false, joinRight = false, ends = {}, color = "default", shade = null } = {}) {
     const group = new THREE.Group();
     group.position.set(wx, 0, wz);
     if (axis === "vertical") group.rotation.y = -Math.PI / 2;
@@ -317,7 +318,11 @@ export class ScenePropMethods {
     this._addBox(group, 0.022, 0.032, WALL_T * 0.74, 0, sillH + winH * 0.44, 0, this.kit.matStainless, false, false);
 
     // Interior-facing curtain rod and soft tied linen drapes (omitting interior edges on joined windows)
-    if (sillH > 0.05 && winH >= 0.45) {
+    let setShade = null;
+    if (shade && sillH > 0.05) {
+      // A window set up on its own keeps its curtain within its own width, joined or not.
+      setShade = addShade(this, group, shade, { len, sillH, winH, height, sign: interiorSign });
+    } else if (sillH > 0.05 && winH >= 0.45) {
       const zIn = interiorSign * (WALL_T / 2 + 0.109);
       const rodY = Math.min(height - 0.03, sillH + winH + 0.056);
       const rodLeft = -len / 2 + (joinLeft ? 0 : 0.017);
@@ -366,6 +371,7 @@ export class ScenePropMethods {
       false
     );
     group.userData.animTarget = {
+      shade: setShade,
       kind: "window",
       glass,
       glassW,

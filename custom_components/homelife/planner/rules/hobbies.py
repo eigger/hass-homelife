@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from ... import creativity, housework, jangdok, outings
+from ... import creativity, housework, jangdok, outings, shade
 from ...const import PET_KINDS
 from ..const import ROBOT_VACUUM, RUG_KINDS
 from ..proposal import Proposal, SeatsView, Who
@@ -224,7 +224,7 @@ def pastime(
     seed,
 ) -> Proposal | None:
     member, room_items, current_room_id = who.member, who.items, who.room_id
-    slot_base, local_day = tick.slot_base, tick.local_day
+    slot_base = tick.slot_base
     leisure_source = None
     if (
         member.kind.startswith("person_")
@@ -252,20 +252,18 @@ def pastime(
             chore = None
         if chore:
             leisure_item, leisure_step, _ = chore
-        elif hour in (7, 19):
-            for shade in room_items:
-                if shade.kind not in housework.SHADES or seats.full(shade, member.id):
-                    continue
-                stamp = shades.get(shade.id)
-                if (
-                    stamp
-                    and stamp[:2] == (local_day, hour)
-                    and stamp[2:] != (slot_base, member.id)
-                ):
-                    continue
-                leisure_item = shade
-                leisure_step = "open_shade" if hour == 7 else "close_shade"
-                break
+        elif hour in (shade.OPEN_HOUR, shade.CLOSE_HOUR) and (
+            window := _window_to_draw(tick, who, hour, shades, result)
+        ):
+            return Proposal(
+                "housework",
+                "rest",
+                current_room_id,
+                opening_id=window.id,
+                step="open_shade" if hour == shade.OPEN_HOUR else "close_shade",
+                record=(None, None),
+                leisure=True,
+            )
         if leisure_item is None and activity != "laundry":
             closed = closed_now(room_items, current_room_id, hour)
             leisure_item, leisure_step, leisure_source = _occasional_leisure(
@@ -290,7 +288,7 @@ def pastime(
                 leisure_item = leisure_step = leisure_source = None
         if leisure_item is not None:
             activity = "rest" if leisure_step in RESTFUL_STEPS else "play"
-            if chore or leisure_item.kind in housework.SHADES:
+            if chore:
                 activity = "rest"
 
             return Proposal(
@@ -302,6 +300,31 @@ def pastime(
                 record=(chore, leisure_source),
                 leisure=True,
             )
+    return None
+
+
+def _window_to_draw(tick, who, hour, shades, result):
+    """A window of the room with an unlinked layer this resident may draw now.
+
+    One resident to a window, once each morning and evening; a linked layer is a
+    device and nobody touches it.
+    """
+    home = tick.apartment
+    taken = {view["opening_id"] for view in result}
+    for opening in sorted(home.openings.values(), key=lambda item: item.id):
+        if opening.room_id != who.room_id or opening.id in taken:
+            continue
+        layers = home.shade_layers(opening.id)
+        if all(shade.key(opening.id, layer) in home.bindings for layer in layers):
+            continue
+        stamp = shades.get(opening.id)
+        if (
+            stamp
+            and stamp[:2] == (tick.local_day, hour)
+            and stamp[2:] != (tick.slot_base, who.member.id)
+        ):
+            continue
+        return opening
     return None
 
 
@@ -529,7 +552,7 @@ def interest(
         for interest in interests:
             if interest.kind == "bird":
                 win = tick.apartment.openings.get(interest.target)
-                if win not in room_windows:
+                if win not in room_windows or not tick.devices.view([win], tick.now):
                     continue
                 return Proposal(
                     "interest",

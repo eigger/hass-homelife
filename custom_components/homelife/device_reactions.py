@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from . import media
+from . import media, shade
 from .appliances import DONE, RUNNING, appliance_phase
 from .const import PET_KINDS
 from .cycles import current, watts
@@ -45,6 +45,16 @@ class Edge:
         return self.action if self.since <= now < self.until else None
 
 
+def placed(home, key):
+    """The furniture or opening a binding key stands on, if it is one."""
+    target, _, ident = key.partition(":")
+    if target == "furniture":
+        return home.furniture.get(ident)
+    if target == "shade":
+        ident = shade.split_target(ident)[0]
+    return home.openings.get(ident) if target in ("opening", "shade") else None
+
+
 def source(runtime, key, kind):
     bound = runtime.apartment.bindings.get(key)
     roles = runtime._roles.get(key, {})
@@ -58,10 +68,7 @@ def source(runtime, key, kind):
 def refresh(runtime):
     edges = {}
     for key in runtime.apartment.bindings:
-        target, _, ident = key.partition(":")
-        home = runtime.apartment
-        item = (home.furniture if target == "furniture" else home.openings).get(ident)
-        if target not in ("furniture", "opening") or not item:
+        if not (item := placed(runtime.apartment, key)):
             continue
         signature = source(runtime, key, item.kind)
         edge = runtime._device_edges.get(key)
@@ -124,7 +131,9 @@ def running_activity(runtime, item, key, state, role, platform, human, now):
     if item.kind in COVERS and state.domain == "cover":
         if state.state in ("opening", "closing"):
             return "watch_cover"
-        return "fresh_air" if item.kind == "window" and state.state == "open" else None
+        # Opening the glass airs a room; drawing a curtain does not.
+        glass = item.kind == "window" and not key.startswith("shade:")
+        return "fresh_air" if glass and state.state == "open" else None
     if key.startswith("opening:"):
         if (
             state.domain == "binary_sensor"
@@ -173,10 +182,7 @@ def changed(runtime, event):
         _, kind, entity, role, platform = edge.source
         if entity != event.data["entity_id"]:
             continue
-        target, _, ident = key.partition(":")
-        home = runtime.apartment
-        item = (home.furniture if target == "furniture" else home.openings).get(ident)
-        if not item:
+        if not (item := placed(runtime.apartment, key)):
             continue
         before, after = (
             phase(runtime, item, event.data[k], role, platform)

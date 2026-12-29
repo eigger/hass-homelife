@@ -6,6 +6,7 @@ The pure helpers take states as input so they can be tested without ``hass``.
 
 import math
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.const import (
@@ -16,10 +17,12 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import State, callback
+from homeassistant.util import dt as dt_util
 
+from . import shade
 from .const import ROOM_ID
 from .requests_rules import presence_from_state
-from .safety import EXCLUDED_COVER_CLASSES, NON_MUSIC_FURNITURE
+from .safety import NON_MUSIC_FURNITURE
 
 SOURCE_REAL = "real"
 SOURCE_ESTIMATED = "estimated"
@@ -336,6 +339,8 @@ class PerceptionMixin:
                 obj = self.apartment.furniture.get(obj_id)
             elif kind == "opening":
                 obj = self.apartment.openings.get(obj_id)
+            elif kind == "shade":
+                obj = self.apartment.openings.get(shade.split_target(obj_id)[0])
             else:
                 continue
             if obj is not None and obj.room_id and obj.room_id != outdoors:
@@ -344,38 +349,71 @@ class PerceptionMixin:
 
     @callback
     def _room_cover_states(self, room_id: str) -> list[State]:
-        """The one definition of a room's curtain: window covers and furniture covers.
+        """The linked curtains and blinds of a room's windows (shade.py).
 
-        A cover bound to a window opening or to a piece of furniture (a curtain or
-        blind) counts; one bound to a patio door does not, and neither does any
-        cover whose class is a garage, gate or door (``safety``: never requestable
-        and not a curtain). Perception, growth and the request signals all read it.
+        A window's own cover is its glass, and no furniture hangs in a window.
+        Perception, growth and the request signals all read this.
         """
-        found: list[State] = []
-        for kind, obj, entity_id in self._bound_by_room().get(room_id, []):
-            if not entity_id.startswith("cover.") or (
-                kind == "opening" and obj != "window"
-            ):
-                continue
-            state = self.hass.states.get(entity_id)
-            if state is None:
-                continue
-            # A class that is not a name could be any of the excluded ones.
-            device_class = state.attributes.get("device_class")
-            if device_class is None or (
-                isinstance(device_class, str)
-                and device_class not in EXCLUDED_COVER_CLASSES
-            ):
-                found.append(state)
-        return found
+        return [
+            state
+            for kind, _, entity_id in self._bound_by_room().get(room_id, [])
+            if kind == "shade"
+            and (state := self.hass.states.get(entity_id)) is not None
+            and shade.accepts(state)
+        ]
+
+    def _shade_positions(self, opening_id: str, clock: datetime) -> dict:
+        """How far each layer of a window is open, 0 to 100 (None: cannot say)."""
+        positions = {}
+        for layer in self.apartment.shade_layers(opening_id):
+            if entity_id := self.apartment.bindings.get(shade.key(opening_id, layer)):
+                state = self.hass.states.get(entity_id)
+                # A class that changed to a door or a garage says nothing here.
+                positions[layer] = (
+                    shade.position(state) if state and shade.accepts(state) else None
+                )
+            else:
+                positions[layer] = (
+                    100 if self._shade_shown_open(opening_id, clock) else 0
+                )
+        return positions
+
+    def _viewable_windows(self, openings, now: float) -> list:
+        """Those openings one can look out of: no curtain or blind shuts them.
+
+        Only scattered light through a sheer counts as shut. A layer that cannot
+        say does not hide the view.
+        """
+        clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        return [
+            opening
+            for opening in openings
+            if shade.light(self._shade_positions(opening.id, clock))
+            not in (shade.DARK, shade.DIFFUSE)
+        ]
+
+    def _shade_shown_open(self, opening_id: str, clock: datetime) -> bool:
+        """Whether a window's unlinked layers are drawn open right now."""
+        stamp = getattr(self, "_shades", {}).get(opening_id)
+        if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour):
+            return stamp[1] == shade.OPEN_HOUR
+        return shade.scheduled_open(clock.hour)
 
     @callback
     def _room_cover_open(self, room_id: str) -> bool | None:
-        """Whether a curtain or blind of this room is open (None: none can say)."""
+        """Whether a window with a linked shade lets light in (None: none can say)."""
+        clock = dt_util.as_local(dt_util.utcnow())
         known = [
-            is_open
-            for state in self._room_cover_states(room_id)
-            if (is_open := opening_is_open(state)) is not None
+            light != shade.DARK
+            for opening_id, kind in self.apartment.shades.items()
+            if (opening := self.apartment.openings.get(opening_id)) is not None
+            and opening.room_id == room_id
+            and any(
+                shade.key(opening_id, layer) in self.apartment.bindings
+                for layer in shade.LAYERS[kind]
+            )
+            and (light := shade.light(self._shade_positions(opening_id, clock)))
+            is not None
         ]
         return any(known) if known else None
 
@@ -535,9 +573,12 @@ class PerceptionMixin:
             items = bound.get(room_id, [])
             candidates = self._room_candidate_states(room_id, items)
             windows = [
-                states.get(entity_id)
+                state
                 for kind, obj, entity_id in items
-                if kind == "opening" and obj in WINDOW_KINDS
+                if kind == "opening"
+                and obj in WINDOW_KINDS
+                and (state := states.get(entity_id)) is not None
+                and shade.is_glass_cover(state)
             ]
             rooms[room_id] = RoomView(
                 occupied=occupancy.get(room_id, MISSING),

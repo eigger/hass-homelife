@@ -569,7 +569,6 @@
         "household_check_photo/person_casual pop": 0.067,
         "household_clean_floor/person_casual pop": 0.297,
         "household_clean_tank/person_casual pop": 0.126,
-        "household_close_shade/person_casual pop": 0.208,
         "household_cut_cloth/person_casual pop": 0.117,
         "household_feed_fish/person_casual pop": 0.206,
         "household_fold/person_casual pop": 0.354,
@@ -582,7 +581,6 @@
         "household_juice/person_casual pop": 0.063,
         "household_load/person_casual pop": 0.339,
         "household_music/person_casual pop": 0.082,
-        "household_open_shade/person_casual pop": 0.258,
         "household_scoop_litter/person_casual pop": 0.19,
         "household_sow/person_casual pop": 0.211,
         "household_wipe/person_casual pop": 0.122,
@@ -1115,7 +1113,6 @@
       "id": "self-person",
       "reason": "손이나 든 물건의 중심이 머리·몸통 타원 안으로 25% 넘게 들어간다. 화면으로 원인을 확인하지 않은 PLAY-00 도입 시점의 상태다.",
       "cases": {
-        "household_close_shade/person_casual self": 0.295,
         "pet_stroke/person_casual self": 0.334,
         "refill_water/person_casual self": 0.374,
         "refill_water/person_casual self-still": 0.292
@@ -1510,7 +1507,7 @@
         "empty_tank/robot slide": 0.06,
         "exercise_lift/person_casual slide": 0.098,
         "fold_laundry/robot slide": 0.06,
-        "fresh_air/robot slide": 0.06,
+        "fresh_air/robot slide": 0.13,
         "hot_rest/person_casual slide": 0.1,
         "hot_rest/robot slide": 0.13,
         "household_clean_floor/person_casual slide": 0.107,
@@ -1568,11 +1565,11 @@
         "wait_cooking/person_casual slide": 0.053,
         "warm_hands/robot slide": 0.06,
         "watch_machine/robot slide": 0.06,
-        "watch_stray/person_casual slide": 0.056,
+        "watch_stray/person_casual slide": 0.089,
         "water_plant/robot slide": 0.06,
         "welcome_home/person_casual slide": 0.1,
-        "window/person_casual slide": 0.052,
-        "window/robot slide": 0.06
+        "window/person_casual slide": 0.1,
+        "window/robot slide": 0.13
       }
     },
     {
@@ -1630,6 +1627,18 @@
         "shared_karaoke_bow/person_casual sink-walk": 0.022,
         "shared_karaoke_duet/person_casual sink-walk": 0.022,
         "shared_karaoke_sing+karaoke_clap/person_casual sink-walk": 0.022
+      }
+    },
+    {
+      "id": "no-piece-window",
+      "reason": "커튼 가구가 없어져 가구 없이 세우는 장면. 가구 없는 rest와 같은 다가가기 미끄러짐과, 로봇의 한 프레임 이동. 화면으로 원인을 확인하지 않은 SHADE-01 시점의 상태다.",
+      "cases": {
+        "fresh_air/person_casual slide": 0.1,
+        "fresh_air/robot pop": 0.069,
+        "household_close_shade/person_casual slide": 0.1,
+        "household_open_shade/person_casual slide": 0.1,
+        "watch_cover/person_casual slide": 0.1,
+        "window/robot pop": 0.069
       }
     }
   ]

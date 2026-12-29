@@ -183,6 +183,9 @@ class Readings:
     def __init__(self, home):
         self._home = home
 
+    def view(self, windows, now):
+        return self._home._viewable_windows(windows, now)
+
     def contact(self, key):
         return self._home._contact(key)
 

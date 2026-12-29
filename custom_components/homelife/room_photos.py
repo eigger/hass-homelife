@@ -182,7 +182,7 @@ def _photo_piece(raw: dict) -> dict | None:
     piece = {**pieces[0], "x": x, "y": y}
     if piece["rotation"] not in VALID_ROTATIONS:
         piece["rotation"] = 0
-    for key in ("shade_open", "lid_open", "trimmed"):
+    for key in ("lid_open", "trimmed"):
         if type(raw.get(key)) is bool:
             piece[key] = raw[key]
     if isinstance(snow := raw.get("snow"), dict):

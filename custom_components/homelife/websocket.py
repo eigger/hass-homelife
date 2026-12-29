@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
+from . import shade
 from .apartment import (
     FLOOR_FINISHES,
     FURNITURE_COLORS,
@@ -372,6 +373,21 @@ def websocket_move_opening(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_window_shade",
+        vol.Required("opening_id"): str,
+        vol.Required("shade"): vol.Any(None, vol.In(shade.TYPES)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_window_shade(hass, connection, msg) -> None:
+    """Choose the curtain or blind of a window."""
+    _runtime(hass).async_set_window_shade(msg["opening_id"], msg["shade"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/remove_opening", vol.Required("opening_id"): str}
 )
 @websocket_api.require_admin
@@ -487,7 +503,7 @@ def websocket_entities(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/bind_object",
-        vol.Required("target_type"): vol.In(("furniture", "opening")),
+        vol.Required("target_type"): vol.In(("furniture", "opening", "shade")),
         vol.Required("target_id"): str,
         vol.Required("entity_id"): _BINDING,
     }
@@ -507,7 +523,7 @@ def websocket_bind_object(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/toggle_object",
         vol.Optional("confirmed_unlock"): str,
         vol.Optional("expected_state"): str,
-        vol.Required("target_type"): vol.In(("furniture", "opening")),
+        vol.Required("target_type"): vol.In(("furniture", "opening", "shade")),
         vol.Required("target_id"): str,
     }
 )
@@ -529,7 +545,7 @@ async def websocket_toggle_object(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/control_object",
         vol.Required("target_type"): vol.In(
-            ("furniture", "opening", "fixture", "lamp")
+            ("furniture", "opening", "shade", "fixture", "lamp")
         ),
         vol.Required("target_id"): str,
         vol.Required("link"): str,
@@ -1285,6 +1301,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_add_opening,
         websocket_move_opening,
         websocket_remove_opening,
+        websocket_set_window_shade,
         websocket_move_door,
         websocket_remove_door,
         websocket_move_lamp,

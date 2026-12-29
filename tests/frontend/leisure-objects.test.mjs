@@ -15,7 +15,7 @@ import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "ironing_board", "cleaning_cabinet", "storage_box"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "ironing_board", "cleaning_cabinet", "storage_box"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }

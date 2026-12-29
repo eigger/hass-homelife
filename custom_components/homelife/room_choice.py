@@ -399,7 +399,9 @@ class ChoiceMixin:
             spots=tuple(spots),
             windows=frozenset(
                 op.room_id
-                for op in self.apartment.openings.values()
+                for op in self._viewable_windows(
+                    self.apartment.openings.values(), start.tick * MOVEMENT_SECONDS
+                )
                 if op.room_id in rooms and op.kind in ("window", "patio_door")
             ),
             # Where wanting light would not become a discomfort.

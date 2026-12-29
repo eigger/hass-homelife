@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import controls, cycles, device_reactions, media, safety, water_heater
+from . import controls, cycles, device_reactions, media, safety, shade, water_heater
 from .apartment import (
     CeilingLight,
 )
@@ -106,6 +106,15 @@ class LightingMixin:
             item = self.apartment.furniture.get(target_id)
             if state.domain == water_heater.HEATER_DOMAIN and not (
                 target_type == "furniture" and item and item.kind in water_heater.KINDS
+            ):
+                raise HomeAssistantError("invalid_entity")
+            if target_type == "shade" and not shade.accepts(state):
+                raise HomeAssistantError("invalid_entity")
+            # A curtain on a window is its shade, never its glass.
+            if (
+                target_type == "opening"
+                and state.domain == "cover"
+                and not shade.is_glass_cover(state)
             ):
                 raise HomeAssistantError("invalid_entity")
             if target_type == "furniture" and (

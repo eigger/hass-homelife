@@ -24,7 +24,6 @@ const STATIONS = {
   record: { reach: 0.18, level: 0.25, side: 0.1, near: 0.045 },
   alarm: { reach: 0.14, level: 0.27, side: 0.1, near: 0.045 },
   wipe: { reach: 0.18, level: 0.19, side: 0.05 },
-  shade: { reach: 0.14, step: false, near: 0.05, square: true },
   umbrella: { reach: 0.17, side: 0.1, near: 0.05, step: false },
   mist: { reach: 0.15, level: 0.27, near: 0.045 },
   refill: { reach: 0.2, level: 0.27, side: 0.08, near: 0.045 },
@@ -33,8 +32,6 @@ const STATIONS = {
 const TOUCH = [
   ["turntable", (m) => m.household_step === "music", "record", "arm"],
   ["table", (m) => m.household_step === "wipe", "wipe", "wipe"],
-  ["curtain", (m) => ["open_shade", "close_shade"].includes(m.household_step), "shade", "pull"],
-  ["blinds", (m) => ["open_shade", "close_shade"].includes(m.household_step), "shade", "pull"],
   ["alarm_clock", (m) => m.activity === "wake_alarm", "alarm", "button"],
   ["umbrella_stand", (m) => m.activity === "take_umbrella", "umbrella", "umbrella"],
   ["humidifier", (m) => m.activity === "enjoy_mist", "mist", "tank"],

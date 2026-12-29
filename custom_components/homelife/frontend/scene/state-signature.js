@@ -14,7 +14,8 @@ export function structureSignature(room) {
       s.floor ?? "default",
     ]),
     world.doors,
-    world.openings,
+    // A curtain on its way is moved on the model; only another kind of treatment builds again.
+    world.openings?.map(({ shade, ...opening }) => ({ ...opening, shade: shade?.type })),
     // A lid is moved, a tree trimmed and a meter read on the model, without building the room again.
     (world.furniture ?? []).map(({ lid_open, trimmed, energy, ...item }) => item),
     // What has become of the snowman is put on its model, like the lights of a tree.
@@ -46,6 +47,7 @@ export function liveStateSignature(room) {
     hazardRooms(room),
     world.throw ?? null,
     world.bindings ?? null,
+    (world.openings ?? []).filter((opening) => opening.shade).map((opening) => [opening.id, opening.shade.layers]),
     world.bowls ?? null,
     world.mower ?? null,
     (world.furniture ?? []).filter((item) => item.lid_open != null).map((item) => [item.id, item.lid_open]),

@@ -54,9 +54,14 @@ def _pastime(turn: Turn) -> None:
     if pastime:
         turn.activity, turn.leisure_step = pastime.activity, pastime.step
         turn.chore, turn.leisure_source = pastime.record
-        turn.target_item = home.apartment.furniture[pastime.target_id]
-        turn.leisure_item = turn.target_item
-        batch.seats.take(turn.target_item, member.id)
+        if pastime.opening_id:
+            # A window's curtain or blind is drawn standing at it: no furniture.
+            turn.target_item = turn.leisure_item = None
+            turn.welcome_door = home.apartment.openings[pastime.opening_id]
+        else:
+            turn.target_item = home.apartment.furniture[pastime.target_id]
+            turn.leisure_item = turn.target_item
+            batch.seats.take(turn.target_item, member.id)
         if turn.leisure_source not in (None, turn.target_item):
             batch.seats.take(turn.leisure_source, member.id)
     if turn.decision:

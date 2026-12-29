@@ -13,7 +13,7 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
 // The sizes a newly placed piece has (apartment.py).
 const SIZES = {
-  aquarium: [18, 10], plant: [16, 16], pet_bowl: [10, 8], kimchi_fridge: [20, 18], curtain: [20, 6], blinds: [20, 6],
+  aquarium: [18, 10], plant: [16, 16], pet_bowl: [10, 8], kimchi_fridge: [20, 18],
   cat_wand: [12, 12], pet_ball: [6, 6], humidifier: [12, 12], jangdokdae: [30, 20], pyeongsang: [40, 30], photo_booth: [32, 24], gift_boxes: [40, 30],
   kimjang_mat: [34, 26], laundry_basket: [10, 10], cat_tree: [12, 12], fridge: [24, 18],
 };
@@ -63,8 +63,7 @@ const chore = (step) => [{ activity: "play", household_step: step }];
 test("no hand or head jumps between two frames anywhere in a cycle", () => {
   const cases = [
     ["aquarium", chore("feed_fish")], ["plant", [{ activity: "check_soil" }]], ["pet_bowl", [{ activity: "refill_bowl" }], { depth: 8 }],
-    ["kimchi_fridge", [{ activity: "cook", meal_kind: "kimchi_fridge" }]], ["curtain", chore("open_shade"), { depth: 0 }],
-    ["blinds", chore("close_shade"), { depth: 0 }], ["humidifier", [{ activity: "empty_tank" }]], ["jangdokdae", chore("cover_jars")],
+    ["kimchi_fridge", [{ activity: "cook", meal_kind: "kimchi_fridge" }]], ["humidifier", [{ activity: "empty_tank" }]], ["jangdokdae", chore("cover_jars")],
     ["pyeongsang", shared("pyeongsang_eat")],
   ];
   for (const [kind, members, options] of cases) {

@@ -159,10 +159,11 @@ def test_open_detection_and_first_valid(hass):
 async def test_perceive_rooms_house_and_virtual_light(hass):
     runtime = _runtime(hass)
     runtime.apartment.lights = {"v": CeilingLight("v", "home", 50, 50, None, True)}
+    runtime.apartment.shades = {"win": "curtain"}
     runtime.apartment.bindings = {
         "furniture:bed": "sensor.t",
         "furniture:tv": "media_player.tv",
-        "furniture:cur": "cover.curtain",
+        "shade:win:curtain": "cover.curtain",
         "opening:win": "binary_sensor.win",
     }
     hass.states.async_set("sensor.t", "21.44", TEMP)
@@ -238,10 +239,11 @@ async def test_missing_and_broken_sources_never_break_residents(hass):
     assert (
         runtime.snapshot(now)["environment_view"]["house"]["weather"]["valid"] is False
     )
+    runtime.apartment.shades = {"win": "curtain"}
     runtime.apartment.bindings = {
         "furniture:bed": "sensor.gone",
         "furniture:tv": "media_player.tv",
-        "furniture:cur": "cover.curtain",
+        "shade:win:curtain": "cover.curtain",
         "opening:win": "binary_sensor.win",
     }
     for value in ("unavailable", "unknown", "abc", "nan", "inf", "-inf", ""):

@@ -2421,6 +2421,77 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
   }
 });
 
+test("a window's curtain is chosen in the editor and each layer moves on its own", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.stack || error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.firstFrameRendered);
+    await page.evaluate(() => {
+      window.fixture.state.apartment.openings = [
+        { id: "op_win", room_id: "home", side: "north", offset: 1, kind: "window" },
+      ];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.openingGroups?.has("op_win"));
+
+    await page.evaluate(() => {
+      const panel = document.querySelector("homelife-panel");
+      panel.diorama.setEditing(true);
+      panel.diorama.selectRoom("home", undefined, undefined, "op_win");
+    });
+    const form = page.locator("homelife-panel .window-shade-form");
+    await page.locator("homelife-panel .object-details > summary").click();
+    await form.locator('select[name="type"]').selectOption("double");
+    await form.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => window.fixture.calls.some(
+      (call) => call.type === "homelife/set_window_shade" && call.shade === "double" && call.opening_id === "op_win"));
+    await form.locator(".window-shade-part").waitFor();
+    assert.deepEqual(await form.locator('select[name="part"] option').evaluateAll((items) => items.map((item) => item.value)),
+      ["", "sheer", "blackout"]);
+
+    // A layer is part of the same selection: the section stays open and its button works it.
+    await page.evaluate(() => {
+      window.fixture.state.apartment.bindings["shade:op_win:sheer"] = { name: "Sheer", state: "open", domain: "cover", entity_id: "cover.sheer" };
+      window.fixture.publish();
+    });
+    await form.locator('select[name="part"]').selectOption("sheer");
+    assert.equal(await page.locator("homelife-panel .object-details").evaluate((el) => el.open), true);
+    await page.locator('homelife-panel [data-diorama-action="toggle-linked"]').click();
+    await page.waitForFunction(() => window.fixture.calls.some((call) => call.type === "homelife/toggle_object"));
+    assert.deepEqual(await page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/toggle_object")
+      .map((call) => [call.target_type, call.target_id])), [["shade", "op_win:sheer"]]);
+
+    const widths = () => page.evaluate(() => document.querySelector("homelife-panel").diorama.renderer
+      .openingGroups.get("op_win").group.getObjectsByProperty("name", "shade-panel").map((mesh) => mesh.scale.x));
+    const open = await widths();
+    assert.equal(open.length, 4);
+    await page.evaluate(() => {
+      window.fixture.state.apartment.openings[0].shade.layers.blackout.position = 0;
+      window.fixture.publish();
+    });
+    await page.waitForFunction((width) => document.querySelector("homelife-panel").diorama.renderer
+      .openingGroups.get("op_win").group.getObjectsByProperty("name", "shade-panel")[2].scale.x > width, open[2]);
+    const half = await widths();
+    assert.deepEqual(half.slice(0, 2), open.slice(0, 2));
+    await page.screenshot({ path: process.env.SHADE_SHOT || "/dev/null", type: "png" });
+
+    await form.locator('select[name="type"]').selectOption("blinds");
+    await form.locator('button[type="submit"]').click();
+    // The linked sheer would be lost, so it asks first.
+    await page.locator('homelife-panel .confirm-dialog button:not([data-diorama-action="confirm-cancel"])').click();
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer
+      .openingGroups.get("op_win").group.getObjectByName("shade-slat"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("room dragging previews placement and applies or cancels it", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -2751,8 +2822,6 @@ poseTest("the panel and card place residents at their leisure objects and releas
       [
         ["drying_rack", [18, 10], "person_active", "rest", {household_step:"hang"}],
         ["wardrobe", [18, 12], "person_casual", "rest", {household_step:"store"}],
-        ["curtain", [20, 6], "person_relaxed", "rest", {household_step:"open_shade"}],
-        ["blinds", [20, 6], "person_active", "rest", {household_step:"close_shade"}],
       ],
       [
         ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
@@ -2800,8 +2869,7 @@ poseTest("the panel and card place residents at their leisure objects and releas
         for (const [index, [kind, size, species, activity, extra, partner]] of batch.entries()) {
           const x = index % 2 ? 73 : 25;
           const y = index < 2 ? 23 : 69;
-          world.furniture.push({ id: kind, room_id: "home", kind, x, y,
-            ...(kind === "curtain" || kind === "blinds" ? { shade_open: kind === "curtain" } : {}) });
+          world.furniture.push({ id: kind, room_id: "home", kind, x, y });
           world.furniture_sizes[kind] = size;
           world.rotations[kind] = index % 2 ? 90 : 0;
           world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
@@ -2823,13 +2891,9 @@ poseTest("the panel and card place residents at their leisure objects and releas
             && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
         });
       }
-      if (batch.some(([kind]) => kind === "curtain")) {
-        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
-          const model = (kind) => renderer.furnitureGroups.get(kind).group;
-          return model("curtain").children.some(child => child.scale.x === 0.24)
-            && !model("blinds").children.some(child => child.scale.y === 0.24)
-            && model("drying_rack").userData.towels.every(towel => towel.visible);
-        }));
+      if (batch.some(([kind]) => kind === "drying_rack")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+          renderer.furnitureGroups.get("drying_rack").group.userData.towels.every(towel => towel.visible)));
       }
       if (batch.some(([kind]) => kind === "vacuum_stand")) {
         const clean = await page.evaluate(() => {
@@ -7630,7 +7694,7 @@ poseTest("HA-05 welcome, HA-15 device transitions, pet poses and dancing on pane
       ["oven", "device_start", "device_start"], ["oven", "wait_cooking", "pet_breeze"],
       ["oven", "cooking_done", "pet_bask"], ["washer", "await_finish", "pet_watch_tv"],
       ["coffee_machine", "smell_coffee", "pet_groove"], ["humidifier", "enjoy_mist", "pet_breeze"],
-      ["curtain", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
+      ["air_purifier", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
       ["entry_door", "welcome_home", "pet_welcome"],
       ["turntable", "rest", "rest"],
     ]) {

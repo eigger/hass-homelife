@@ -84,22 +84,16 @@ class MowerMixin:
     def _watch_windows(self, room_id: str, now: float) -> list:
         """The windows of a room that can be looked out of now.
 
-        Not one behind a closed cover: a window's own, or a curtain or blind of the room,
-        real or drawn.
+        Not one whose curtain or blind shuts out the view.
         """
-        if self._room_cover_open(room_id) is False:
-            return []
-        clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
-        for item in self.apartment.furniture.values():
-            if item.room_id != room_id or not self._virtual_shade(item):
-                continue
-            if not self._shade_shown_open(item.id, clock):
-                return []
         return sorted(
-            (
-                opening
-                for opening in self.apartment.openings.values()
-                if opening.room_id == room_id and opening.kind == "window"
+            self._viewable_windows(
+                (
+                    opening
+                    for opening in self.apartment.openings.values()
+                    if opening.room_id == room_id and opening.kind == "window"
+                ),
+                now,
             ),
             key=lambda opening: opening.id,
         )

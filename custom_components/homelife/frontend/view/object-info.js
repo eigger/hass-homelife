@@ -212,24 +212,28 @@ export class ViewObjectMethods {
     const op = this.opening;
     if (op) {
       const space = world.spaces.find((s) => s.id === op.room_id);
-      const binding = world.bindings?.[`opening:${op.id}`];
+      // A window is looked at as its glass, or as one layer of its curtain or blind.
+      const layer = this.selectedShadeLayer();
+      const targetType = layer ? "shade" : "opening";
+      const targetId = layer ? `${op.id}:${layer}` : op.id;
+      const binding = world.bindings?.[`${targetType}:${targetId}`];
       const canToggle = Boolean(binding && TOGGLEABLE_DOMAINS.has(binding.domain));
       const customName = world.labels?.[`opening:${op.id}`];
       const baseLabel = this.openingName(op.kind);
       return {
-        targetType: "opening",
-        id: op.id,
+        targetType,
+        id: targetId,
         kind: op.kind,
         iconKind: op.kind,
         customName,
-        label: customName || baseLabel,
+        label: (customName || baseLabel) + (layer ? ` · ${copy[`layer_${layer}`]}` : ""),
         meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, copy[op.side]].filter(Boolean).join(" · "),
         domainLabel: binding ? this.domainLabel(binding.domain) : null,
         haText: binding
           ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}${this.readRoles(binding)}`
           : copy.haUnlinked,
         canRotate: false,
-        canRename: true,
+        canRename: !layer,
         canLink: true,
         hasLink: Boolean(binding),
         canUnlink: Boolean(binding),
@@ -335,6 +339,25 @@ export class ViewObjectMethods {
     this.entityBadgeEl.textContent = `${customName || binding.name} · ${this.formatEntityState(binding)}`;
   }
 
+  selectedShadeLayer() {
+    const op = this.opening;
+    if (!op?.shade || this.shadeChoice?.openingId !== op.id) return null;
+    return this.shadeChoice.layer in op.shade.layers ? this.shadeChoice.layer : null;
+  }
+
+  async saveWindowShade(type) {
+    const op = this.opening;
+    if (!op) return;
+    const shade = type === "plain" ? null : type;
+    const kept = { curtain: ["curtain"], blinds: ["blinds"], double: ["sheer", "blackout"] }[shade] ?? [];
+    const lost = Object.keys(op.shade?.layers ?? {})
+      .filter((layer) => !kept.includes(layer))
+      .map((layer) => this.world?.bindings?.[`shade:${op.id}:${layer}`]?.name)
+      .filter(Boolean);
+    if (lost.length && !(await this.confirmAction(this.copy.confirmShadeUnlink.replace("{names}", lost.join(", ")), this.copy.applyFinish))) return;
+    await this.request("set_window_shade", { opening_id: op.id, shade });
+  }
+
   bindingTargetIsCurrent() {
     const target = this.bindingTarget;
     if (!target || !this.world?.spaces.some((room) => room.id === target.roomId)) return false;
@@ -350,6 +373,10 @@ export class ViewObjectMethods {
     if (target.mode === "bind-object") {
       if (target.targetType === "furniture") return Boolean(this.itemId === target.targetId && this.furniture);
       if (target.targetType === "opening") return Boolean(this.openingId === target.targetId && this.opening);
+      if (target.targetType === "shade") {
+        const layer = this.selectedShadeLayer();
+        return Boolean(layer && target.targetId === `${this.openingId}:${layer}`);
+      }
     }
     return false;
   }
@@ -359,8 +386,10 @@ export class ViewObjectMethods {
     const isLampMode = mode === "bind-lamp";
     const light = this.fixture;
     const roomId = this.roomId;
-    const targetType = this.furniture ? "furniture" : this.opening ? "opening" : null;
-    const targetId = targetType === "furniture" ? this.furniture.id : targetType === "opening" ? this.opening.id : null;
+    const layer = this.furniture ? null : this.selectedShadeLayer();
+    const targetType = this.furniture ? "furniture" : layer ? "shade" : this.opening ? "opening" : null;
+    const targetId = targetType === "furniture" ? this.furniture.id
+      : layer ? `${this.opening.id}:${layer}` : this.opening?.id ?? null;
     this.bindingTarget = {
       mode,
       roomId,
@@ -398,6 +427,9 @@ export class ViewObjectMethods {
         entities = entities.filter((e) => (e.domain || e.entity_id.split(".")[0]) !== "water_heater");
       }
       const only = isObjectMode && targetType === "furniture" ? SHOWN_ONLY_DOMAINS[this.furniture?.kind] : null;
+      if (targetType === "shade") {
+        entities = entities.filter((e) => (e.domain || e.entity_id.split(".")[0]) === "cover");
+      }
       if (only) {
         entities = entities.filter((e) => only.includes(e.domain || e.entity_id.split(".")[0]));
         options(domainSelect, [["", this.copy.haAllDomains], ...only.map((d) => [d, this.domainLabel(d)])],
@@ -608,7 +640,12 @@ export class ViewObjectMethods {
     } else if (this.furniture) {
       await this.request("bind_object", { target_type: "furniture", target_id: this.furniture.id, entity_id: null });
     } else if (this.opening) {
-      await this.request("bind_object", { target_type: "opening", target_id: this.opening.id, entity_id: null });
+      const layer = this.selectedShadeLayer();
+      await this.request("bind_object", {
+        target_type: layer ? "shade" : "opening",
+        target_id: layer ? `${this.opening.id}:${layer}` : this.opening.id,
+        entity_id: null,
+      });
     }
   }
 
@@ -644,7 +681,8 @@ export class ViewObjectMethods {
     } else if (this.furniture) {
       await this.toggleBoundObject("furniture", this.furniture.id);
     } else if (this.opening) {
-      await this.toggleBoundObject("opening", this.opening.id);
+      const layer = this.selectedShadeLayer();
+      await this.toggleBoundObject(layer ? "shade" : "opening", layer ? `${this.opening.id}:${layer}` : this.opening.id);
     }
   }
 

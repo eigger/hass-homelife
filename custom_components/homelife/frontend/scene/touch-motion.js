@@ -44,25 +44,6 @@ export function touchBoth(rig, points, weight = 1, lean = 0.45) {
 }
 
 const ends = [new THREE.Vector3(), new THREE.Vector3()];
-function shade(rig, contacts, station, open, t, moving) {
-  // A shade with a real state stays as that says; a plain one gives a little to the hands.
-  const real = station.userData.shadeOpen;
-  const amount = real != null ? Number(real)
-    : moving ? 0.3 * (open ? pulse(t, 0.8, 2.4, 3.8, 4.8) : pulse(t, 0.8, 1.3, 2.2, 4.4)) : 0.12;
-  const weight = moving ? pulse(t, 0, 0.7, 5.2, 5.9) : 1;
-  station.userData.working = true;
-  contacts.shade(amount);
-  const [x, y, z] = contacts.pull;
-  for (let hand = 0; hand < 2; hand++) {
-    const side = hand ? 1 : -1, aim = ends[hand];
-    // A cord is pulled down hand over hand; the curtain's two inner edges part.
-    if (contacts.cord) inRoot(rig, station, [x, y + (hand ? 0 : 0.05) - 0.2 * amount, z], aim);
-    else inRoot(rig, station, [0, y, z], aim).x += side * (0.014 + contacts.width * 0.38 * amount) * station.scale.x / rig.root.scale.x;
-  }
-  touchBoth(rig, ends, weight, 0.3);
-  rig.head.rotation.x = -0.12;
-}
-
 // The folded umbrella at the front of the stand: taken by the neck, lifted out, looked over and put
 // back where it stood.
 function umbrella(rig, contacts, station, t, moving) {
@@ -189,9 +170,7 @@ export function poseTouch(rig, activity, station, moving, time, phase) {
   const t = moving ? workTime(time, phase) : 2.5;
   station.updateWorldMatrix(true, false);
   rig.root.updateWorldMatrix(true, false);
-  if ((activity === "household_open_shade" || activity === "household_close_shade") && contacts.shade) {
-    shade(rig, contacts, station, activity === "household_open_shade", t, moving);
-  } else if (activity === "take_umbrella" && contacts.spare) umbrella(rig, contacts, station, t, moving);
+  if (activity === "take_umbrella" && contacts.spare) umbrella(rig, contacts, station, t, moving);
   else if (activity === "empty_tank" && contacts.drawer) emptyTank(rig, contacts, station, t, moving);
   else if (activity === "enjoy_mist" && contacts.drawer) enjoyMist(rig, contacts, station, t, moving);
   else if (activity === "refill_water" && contacts.fill && rig.prop) refill(rig, contacts, station, t, moving);

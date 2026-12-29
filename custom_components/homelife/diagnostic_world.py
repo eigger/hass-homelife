@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import outings
+from . import outings, shade
 from .const import ROOM_ID
 from .diagnostic_behavior import MAX_DECISIONS
 from .diagnostic_occupancy import inspect_occupancy, occupancy_inputs
@@ -99,6 +99,8 @@ def _bound_objects(room):
     for key, entity_id in home.bindings.items():
         category, _, target = key.partition(":")
         objects = home.furniture if category == "furniture" else home.openings
+        if category == "shade":
+            target = shade.split_target(target)[0]
         if obj := objects.get(target):
             yield category, obj.id, obj.room_id, entity_id
 

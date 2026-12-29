@@ -150,7 +150,8 @@ async def test_no_window_or_a_closed_curtain_means_no_look(hass, entry, clock):
     windows = [op for op in runtime.apartment.openings.values() if op.room_id == "home"]
     hass.states.async_set("cover.example", "closed", {"device_class": "curtain"})
     for window in windows:
-        runtime.async_bind_object("opening", window.id, "cover.example")
+        runtime.async_set_window_shade(window.id, "curtain")
+        runtime.async_bind_object("shade", f"{window.id}:curtain", "cover.example")
     idle(runtime)
     assert watching(runtime) == []
     hass.states.async_set("cover.example", "open", {"device_class": "curtain"})

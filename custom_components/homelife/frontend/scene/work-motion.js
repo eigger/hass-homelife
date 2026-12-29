@@ -473,7 +473,6 @@ export function resetStation(data) {
     contacts.wardrobe.inside.visible = false;
     for (const shirt of contacts.wardrobe.outfits) shirt.visible = true;
   }
-  contacts?.shade?.(data.shadeOpen ?? 0);
   if (contacts?.spare) contacts.spare.position.copy(contacts.home);
   if (contacts?.drawer) contacts.drawer.position.z = 0;
   // The next user of a rack or a canvas starts over.

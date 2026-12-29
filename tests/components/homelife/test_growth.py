@@ -366,14 +366,11 @@ def test_homes_with_different_light_music_and_sun_make_different_residents(
             furniture=[
                 Furniture("desk", "home", "desk", 40, 40),
                 Furniture("speaker", "home", "plant", 60, 40),
-                Furniture("curtain", "home", "side_table", 20, 20),
             ],
             residents=[member],
         )
-        runtime.apartment.bindings = {
-            "furniture:speaker": "media_player.speaker",
-            "furniture:curtain": "cover.curtain",
-        }
+        runtime.apartment.bindings = {"furniture:speaker": "media_player.speaker"}
+        _cover(runtime, "curtain", "home", "cover.curtain")
         hass.states.async_set("sun.sun", "above_horizon", {"elevation": 50})
         hass.states.async_set("cover.curtain", "open" if bright_home else "closed")
         hass.states.async_set(
@@ -406,6 +403,15 @@ def test_homes_with_different_light_music_and_sun_make_different_residents(
     assert dull.preferences["humidity"] == vivid.preferences["humidity"]
 
 
+def _cover(runtime, name, room, entity_id):
+    """A window in a room with a curtain linked to ``entity_id``."""
+    from custom_components.homelife.apartment import Opening
+
+    runtime.apartment.openings[name] = Opening(name, room, "north", 1, "window")
+    runtime.apartment.shades[name] = "curtain"
+    runtime.apartment.bindings[f"shade:{name}:curtain"] = entity_id
+
+
 def _home_run(hass, monkeypatch, lux, covers, days=60, *, in_study=False):
     """One resident's 60 days in a home with the given brightness and covers."""
     from custom_components.homelife.apartment import Furniture
@@ -417,8 +423,7 @@ def _home_run(hass, monkeypatch, lux, covers, days=60, *, in_study=False):
     runtime = _runtime(hass, furniture=furniture, residents=[member])
     runtime.apartment.bindings = {}
     for name, room in covers:
-        runtime.apartment.furniture[name] = Furniture(name, room, "curtain", 20, 20)
-        runtime.apartment.bindings[f"furniture:{name}"] = f"cover.{name}"
+        _cover(runtime, name, room, f"cover.{name}")
         hass.states.async_set(f"cover.{name}", "closed")
     hass.states.async_set("sun.sun", "above_horizon", {"elevation": 50})
     _readings(monkeypatch, runtime, {"home": 21.0})

@@ -7,7 +7,7 @@ export function linkedEntityForHit(hit, room, world) {
   if (!hit) return null;
   if (hit.type === "lamp") return room?.lamp?.entity_id ?? null;
   if (hit.type === "fixture") return world?.lights?.find((item) => item.id === hit.id)?.entity_id ?? null;
-  if (hit.type === "furniture" || hit.type === "opening") return world?.bindings?.[`${hit.type}:${hit.id}`]?.entity_id ?? null;
+  if (["furniture", "opening", "shade"].includes(hit.type)) return world?.bindings?.[`${hit.type}:${hit.id}`]?.entity_id ?? null;
   return null;
 }
 
