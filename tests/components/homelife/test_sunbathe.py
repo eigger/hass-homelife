@@ -133,10 +133,12 @@ async def test_closed_curtains_and_other_places_come_first(hass, entry, clock):
     runtime = entry.runtime_data
     ready(hass, runtime)
     plan = napping(runtime)
-    add(runtime, "curtain", x=80, y=8)
-    runtime._shades["curtain"] = (*_stamp(), 1)
+    for op in runtime.apartment.openings.values():
+        if op.kind == "window" and op.room_id == "home":
+            runtime.apartment.shades[op.id] = "curtain"
+            runtime._shades[op.id] = (*_stamp(), 1)
     assert shown(runtime) == plan
-    del runtime.apartment.furniture["curtain"]
+    runtime.apartment.shades.clear()
     for change in (
         {"furniture_id": "bed"},
         {"activity": "warm_floor"},

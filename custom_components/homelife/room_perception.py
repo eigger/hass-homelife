@@ -367,7 +367,11 @@ class PerceptionMixin:
         positions = {}
         for layer in self.apartment.shade_layers(opening_id):
             if entity_id := self.apartment.bindings.get(shade.key(opening_id, layer)):
-                positions[layer] = shade.position(self.hass.states.get(entity_id))
+                state = self.hass.states.get(entity_id)
+                # A class that changed to a door or a garage says nothing here.
+                positions[layer] = (
+                    shade.position(state) if state and shade.accepts(state) else None
+                )
             else:
                 positions[layer] = (
                     100 if self._shade_shown_open(opening_id, clock) else 0

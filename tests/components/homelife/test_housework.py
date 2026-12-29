@@ -1,6 +1,7 @@
 """Household routes are driven by plan ticks, never by panel reads."""
 
 from custom_components.homelife import housework
+from custom_components.homelife.apartment import Opening
 from custom_components.homelife.planner.seats import _Seats
 
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
@@ -41,6 +42,19 @@ def _start(who, phase):
     return (tick + (phase - tick - sum(map(ord, who))) % 53) * TICK
 
 
+def _windows(runtime, *kinds):
+    for index, kind in enumerate(kinds):
+        opening = Opening(f"w{index}", "home", "north", index, "window")
+        runtime.apartment.openings[opening.id] = opening
+        runtime.apartment.shades[opening.id] = kind
+
+
+def _shown(runtime, now, opening_id):
+    openings = runtime._apartment_snapshot(now)["openings"]
+    layers = next(op for op in openings if op["id"] == opening_id)["shade"]["layers"]
+    return next(iter(layers.values()))["position"]
+
+
 def test_station_loss_and_skipped_ticks_cancel(hass):
     now = _start("a", 14)
     for reason in ("delete", "rotate", "skip", "bound", "hungry"):
@@ -75,9 +89,8 @@ def test_simultaneous_users(hass):
 
 
 def test_shades_once_each_morning_and_evening(hass):
-    runtime = _runtime(
-        hass, [_person(who, energy=90) for who in ("a", "b")], ("curtain", "blinds")
-    )
+    runtime = _runtime(hass, [_person(who, energy=90) for who in ("a", "b")], ())
+    _windows(runtime, "curtain", "blinds")
     for hour, expected in ((7, "open_shade"), (19, "close_shade")):
         seen = []
         for tick in range(60):
@@ -88,12 +101,11 @@ def test_shades_once_each_morning_and_evening(hass):
                 assert read[who]["household_step"] == view["household_step"]
                 if view["household_step"]:
                     assert view["household_step"] == expected
-                    seen.append(view["furniture_kind"])
-        assert sorted(seen) == ["blinds", "curtain"]
-        assert all(
-            item["shade_open"] == (hour == 7)
-            for item in runtime._apartment_snapshot(now)["furniture"]
-        )
+                    seen.append(view["opening_id"])
+        assert sorted(seen) == ["w0", "w1"]
+        assert [_shown(runtime, now, who) for who in ("w0", "w1")] == [
+            100 if hour == 7 else 0
+        ] * 2
 
 
 def test_only_current_station_must_remain_free(hass):
@@ -120,11 +132,10 @@ def test_only_current_station_must_remain_free(hass):
 
 
 def test_unattended_shades_follow_local_time(hass):
-    runtime = _runtime(hass, [_person("a", energy=90)], ("curtain",))
+    runtime = _runtime(hass, [_person("a", energy=90)], ())
+    _windows(runtime, "curtain")
     for tick in range(10):
         _evaluate(runtime, _at(7, 1) + tick * TICK, update_plan=True)
     assert runtime._shades
     for hour in (8, 19, 20, 23):
-        assert runtime._apartment_snapshot(_at(hour, 2))["furniture"][0][
-            "shade_open"
-        ] == (hour < 20)
+        assert _shown(runtime, _at(hour, 2), "w0") == (100 if hour < 20 else 0)

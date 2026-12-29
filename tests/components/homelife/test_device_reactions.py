@@ -85,7 +85,6 @@ def test_day(hass, monkeypatch):
         ("induction", "switch.test", "on", "wait_cooking"),
         ("coffee_machine", "switch.test", "on", "smell_coffee"),
         ("humidifier", "humidifier.test", "on", "enjoy_mist"),
-        ("blinds", "cover.test", "closing", "watch_cover"),
     ],
 )
 def test_running(hass, monkeypatch, kind, entity, value, act):
@@ -183,7 +182,6 @@ def test_same_device_deadline(hass, monkeypatch):
         ("heater", "switch.h", "on", "warm_hands", "pet_bask"),
         ("tv", "media_player.tv", "playing", "tv", "pet_watch_tv"),
         ("turntable", "media_player.t", "playing", "music", "pet_groove"),
-        ("curtain", "cover.c", "opening", "watch_cover", "watch_cover"),
     ],
 )
 def test_people_and_pets(hass, monkeypatch, kind, entity, value, activity, pet):
@@ -271,15 +269,33 @@ def test_power_not_a_settings_switch(hass, monkeypatch):
     assert plans(r, due("wait_cooking"))[0]["activity"] != "wait_cooking"
 
 
+def _shade(runtime, opening_id, entity_id):
+    """A window in the room with a curtain linked to ``entity_id``."""
+    from custom_components.homelife.apartment import Opening
+
+    home = runtime.apartment
+    home.openings[opening_id] = Opening(opening_id, "home", "north", 1, "window")
+    home.shades[opening_id] = "curtain"
+    home.bindings[f"shade:{opening_id}:curtain"] = entity_id
+
+
+def test_a_drawn_curtain_is_watched_but_airs_nothing(hass, monkeypatch):
+    r = _scene(hass, monkeypatch, [])
+    _shade(r, "m", "cover.c")
+    hass.states.async_set("cover.c", "closed", timestamp=NOON - 2)
+    devices.refresh(r)
+    transition(r, "cover.c", "opening", NOON)
+    assert plans(r, NOON + 3)[0]["activity"] == "watch_cover"
+    transition(r, "cover.c", "open", NOON + 100)
+    assert plans(r, NOON + 130)[0]["activity"] != "fresh_air"
+
+
 def test_cover_deadline_schedules_a_followup(hass, monkeypatch):
     from custom_components.homelife import room
 
-    r = _scene(
-        hass,
-        monkeypatch,
-        [Furniture("m", "home", "curtain", 50, 50)],
-        bind={"m": ("cover.test", "closed", 1)},
-    )
+    r = _scene(hass, monkeypatch, [])
+    _shade(r, "m", "cover.test")
+    hass.states.async_set("cover.test", "closed", timestamp=NOON - 1)
     devices.refresh(r)
     transition(r, "cover.test", "opening", NOON)
     scheduled = []

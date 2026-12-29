@@ -202,7 +202,8 @@ async def test_the_hungry_and_a_closed_curtain_come_first(hass, entry, clock):
     assert not runtime._visitor_looks
     hass.states.async_set("cover.example", "closed", {"device_class": "curtain"})
     for window in windows(runtime):
-        runtime.async_bind_object("opening", window.id, "cover.example")
+        runtime.async_set_window_shade(window.id, "curtain")
+        runtime.async_bind_object("shade", f"{window.id}:curtain", "cover.example")
     tick(runtime)
     assert not runtime._visitor_looks
 

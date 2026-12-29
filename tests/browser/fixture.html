@@ -142,6 +142,13 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/set_window_shade") {
+      const opening = state.apartment.openings.find(({ id }) => id === data.opening_id);
+      const layers = { curtain: ["curtain"], blinds: ["blinds"], double: ["sheer", "blackout"] }[data.shade] ?? [];
+      opening.shade = data.shade ? { type: data.shade, layers: Object.fromEntries(layers.map((layer) => [layer, { position: 100 }])) } : undefined;
+      window.fixture.publish();
+      return true;
+    }
     if (data.type === "homelife/remove_door") throw Error("door_disconnects");
     if (data.type === "homelife/remove_resident") {
       state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);

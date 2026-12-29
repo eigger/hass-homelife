@@ -91,8 +91,6 @@ def _house(hass):
     runtime = _runtime(
         hass,
         furniture=[
-            Furniture("curtain", "home", "curtain", 20, 20),
-            Furniture("garage", "home", "curtain", 22, 22),
             Furniture("tv", "home", "tv", 30, 30),
             Furniture("radio", "home", "speaker", 40, 40),
         ],
@@ -100,14 +98,17 @@ def _house(hass):
     )
     runtime.apartment.openings = {
         "win": Opening("win", "home", "north", 1, "window"),
+        "den": Opening("den", "home", "north", 0, "window"),
+        "shed": Opening("shed", "home", "north", 2, "window"),
         "patio": Opening("patio", "home", "south", 1, "patio_door"),
     }
+    runtime.apartment.shades = {name: "curtain" for name in ("win", "den", "shed")}
     runtime.apartment.bindings = {
-        "furniture:curtain": "cover.curtain",
-        "furniture:garage": "cover.garage",
+        "shade:den:curtain": "cover.curtain",
+        "shade:shed:curtain": "cover.garage",
         "furniture:tv": "media_player.tv",
         "furniture:radio": "media_player.radio",
-        "opening:win": "cover.blind",
+        "shade:win:curtain": "cover.blind",
         "opening:patio": "cover.patio",
     }
     return runtime
@@ -120,17 +121,17 @@ def test_cover_definition_is_shared(hass):
     hass.states.async_set("cover.garage", "open", {"device_class": "garage"})
     hass.states.async_set("cover.patio", "open")
     ids = {s.entity_id for s in runtime._room_cover_states("home")}
-    # Window-bound and furniture covers count; a garage class and a patio door do not.
+    # Curtains of windows count; a garage class and a patio door do not.
     assert ids == {"cover.curtain", "cover.blind"}
     assert runtime._room_cover_open("home") is False
     view = runtime.perceive(datetime.now(UTC).timestamp()).rooms["home"]
     assert view.curtain.valid and view.curtain.value is False
-    # A window-bound cover alone opens the room's curtain...
+    # One window's curtain alone opens the room's...
     hass.states.async_set("cover.blind", "open")
     assert runtime._room_cover_open("home") is True
     view = runtime.perceive(datetime.now(UTC).timestamp()).rooms["home"]
     assert view.curtain.value is True
-    # ...and so does a furniture cover alone.
+    # ...and so does the other one.
     hass.states.async_set("cover.blind", "closed")
     hass.states.async_set("cover.curtain", "opening")
     assert runtime._room_cover_open("home") is True
@@ -273,10 +274,11 @@ def test_sunlight_request_needs_a_curtain_that_can_say(hass, monkeypatch, freeze
         hass,
         monkeypatch,
         freezer,
-        {"opening:win": "cover.blind"},
+        {"shade:win:curtain": "cover.blind"},
         {},
-        {"opening:win": ["sunlight"]},
+        {"shade:win:curtain": ["sunlight"]},
     )
+    house.runtime.apartment.shades = {"win": "curtain"}
     hass.states.async_set("cover.blind", "closed", {"device_class": "curtain"})
     assert ("sunlight", "cover.blind") in _run_bored(house)
 

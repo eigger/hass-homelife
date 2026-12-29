@@ -386,8 +386,6 @@ class Apartment:
     furniture: dict[str, Furniture] = field(default_factory=dict)
     openings: dict[str, Opening] = field(default_factory=dict)
     bindings: dict[str, str] = field(default_factory=dict)
-    # {window opening ID: shade type}; see shade.py.
-    shades: dict[str, str] = field(default_factory=dict)
     rotations: dict[str, int] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     residents: dict[str, ResidentMember] = field(default_factory=dict)
@@ -403,6 +401,8 @@ class Apartment:
     # Props laid out for an event for the time being (see event_props.py). They are not
     # furniture: not saved with the layout, not edited and not counted.
     props: dict[str, Furniture] = field(default_factory=dict)
+    # {window opening ID: shade type}; see shade.py.
+    shades: dict[str, str] = field(default_factory=dict)
 
     def floor_items(self) -> tuple[Furniture, ...]:
         """Everything that stands in the rooms right now, temporary props included."""
