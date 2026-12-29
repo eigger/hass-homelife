@@ -787,6 +787,7 @@
   gap: 6px;
 }
 .room-preview-status,
+.resize-status,
 .remove-room-reason,
 .binding-details,
 .binding-status {
@@ -796,6 +797,7 @@
   overflow-wrap: anywhere;
 }
 .room-preview-status:empty,
+.resize-status:empty,
 .remove-room-reason:empty,
 .binding-details:empty,
 .binding-status:empty {

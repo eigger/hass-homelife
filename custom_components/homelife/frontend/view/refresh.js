@@ -234,11 +234,15 @@ export class ViewRefreshMethods {
     if (this.resizeRoomId !== selected.id || (this.resizeDims !== resizeDims && activeEl !== resizeForm.elements.width && activeEl !== resizeForm.elements.height)) {
       resizeForm.elements.width.value = selected.width;
       resizeForm.elements.height.value = selected.height;
+      if (this.resizeRoomId !== selected.id) {
+        resizeForm.elements.sideX.value = "east";
+        resizeForm.elements.sideY.value = "south";
+      }
       this.resizeRoomId = selected.id;
       this.resizeDims = resizeDims;
     }
-    for (const input of [resizeForm.elements.width, resizeForm.elements.height]) input.disabled = this.pending;
-    this.syncResizeButton(selected);
+    const { width, height, sideX, sideY } = resizeForm.elements;
+    for (const input of [width, height, sideX, sideY]) input.disabled = this.pending;
     const nameInput = this.find("[name=roomName]");
     if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && activeEl !== nameInput)) {
       nameInput.value = this.roomName(selected);
@@ -405,7 +409,8 @@ export class ViewRefreshMethods {
     for (const selector of [".remove-room", ".remove-room-reason"]) {
       this.find(selector).hidden = roomPlacement;
     }
-    const activePreview = this.roomDragInvalid ? null : this.preview;
+    this.refreshResizePreview(selected, roomPlacement);
+    const activePreview = this.roomDragInvalid ? null : this.preview ?? this.resizeOutline;
     const previewSig = activePreview ? JSON.stringify(activePreview) : "";
     if (previewSig !== this._lastPreviewSig) {
       this._lastPreviewSig = previewSig;
@@ -718,30 +723,81 @@ export class ViewRefreshMethods {
     this.refresh();
   }
 
-  syncResizeButton(selected = this.world?.spaces.find(({ id }) => id === this.roomId)) {
+  /** What the resize form asks for, or null while it asks for nothing new. */
+  resizeRequest(selected) {
     const form = this.find(".plan-resize-room");
-    const submit = form.querySelector("[type=submit]");
-    if (!selected) {
-      submit.disabled = true;
-      return;
-    }
-    const { width, height } = form.elements;
+    if (!selected) return null;
+    const { width, height, sideX, sideY } = form.elements;
     const w = Math.trunc(width.valueAsNumber);
     const h = Math.trunc(height.valueAsNumber);
     const valid = width.validity.valid && height.validity.valid && w >= 1 && w <= MAX_ROOM_SIZE && h >= 1 && h <= MAX_ROOM_SIZE;
-    submit.disabled = this.pending || !valid || (w === selected.width && h === selected.height);
+    if (!valid || (w === selected.width && h === selected.height)) return null;
+    return { room_id: selected.id, width: w, height: h, sides: [sideX.value, sideY.value] };
+  }
+
+  /** Ask the server what the new size would do, then outline it in the answer's colour. */
+  refreshResizePreview(selected, roomPlacement) {
+    const shown = this.editing && this.editTab === "rooms" && !roomPlacement && this.find(".room-details").open;
+    const data = shown ? this.resizeRequest(selected) : null;
+    // The answer goes stale with anything it was worked out from.
+    const key = data ? JSON.stringify([data, this.world.spaces, this.world.furniture, this.world.openings, this.world.doors, this.room.lamp]) : "";
+    if (key !== this.resizeCheck.key) {
+      this.resizeCheck = { key, data, result: null };
+      if (data && this.previewResize) void this.checkResize(this.resizeCheck);
+    }
+    const { result } = this.resizeCheck;
+    const blocked = result?.blocked ?? [];
+    const lost = result?.lost_openings ?? [];
+    let status = "";
+    if (result?.error) status = this.copy[result.error] ?? this.copy.failed;
+    else if (blocked.length) status = this.copy.resizeBlocked.replace("{items}", blocked.map((id) => this.placedName(id)).join(", "));
+    else if (lost.length) status = this.copy.resizeLoses.replace("{items}", lost.map((id) => this.placedOpeningName(id)).join(", "));
+    else if (result) status = this.copy.resizeReady;
+    const node = this.find(".resize-status");
+    if (node.textContent !== status) node.textContent = status;
+    this.resizeOutline = data && result ? this.resizedRect(selected, data, Boolean(result.error) || blocked.length > 0) : null;
+    this.syncResizeButton(selected);
+  }
+
+  async checkResize(check) {
+    try {
+      check.result = await this.previewResize(check.data);
+    } catch (error) {
+      check.result = { error: error?.message ?? "failed" };
+    }
+    if (check === this.resizeCheck) this.refresh();
+  }
+
+  resizedRect(selected, { width, height, sides }, occupied) {
+    const x = width !== selected.width && sides.includes("west") ? selected.x + selected.width - width : selected.x;
+    const y = height !== selected.height && sides.includes("north") ? selected.y + selected.height - height : selected.y;
+    return { x, y, width, height, occupied };
+  }
+
+  placedName(id) {
+    const item = this.world.furniture?.find((piece) => piece.id === id);
+    if (!item) return id === "lamp" ? this.copy.lamp : id;
+    return this.world.labels?.[`furniture:${id}`] || this.furnitureName(item.kind);
+  }
+
+  placedOpeningName(id) {
+    const opening = this.world.openings?.find((item) => item.id === id);
+    return this.world.labels?.[`opening:${id}`] || (opening ? this.openingName(opening.kind) : id);
+  }
+
+  syncResizeButton(selected = this.world?.spaces.find(({ id }) => id === this.roomId)) {
+    const submit = this.find(".plan-resize-room").querySelector("[type=submit]");
+    const { result } = this.resizeCheck;
+    // Nothing is applied before the server has said what it would do.
+    const refused = this.previewResize && (!result || result.error || result.blocked.length > 0);
+    submit.disabled = this.pending || !this.resizeRequest(selected) || Boolean(refused);
   }
 
   async resizeRoom(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { width, height } = event.currentTarget.elements;
-    if (!width.validity.valid || !height.validity.valid) return;
-    const w = Math.max(1, Math.min(MAX_ROOM_SIZE, Math.trunc(width.valueAsNumber)));
-    const h = Math.max(1, Math.min(MAX_ROOM_SIZE, Math.trunc(height.valueAsNumber)));
-    if (await this.request("resize_space", { room_id: this.roomId, width: w, height: h })) {
-      this.refresh();
-    }
+    const data = this.resizeRequest(this.world?.spaces.find(({ id }) => id === this.roomId));
+    if (data && await this.request("resize_space", data)) this.refresh();
   }
 
   refreshFurniturePicker(placing = false) {

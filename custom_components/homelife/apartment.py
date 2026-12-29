@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import creativity, feelings, memory_rules, outings, safety, shade, sleep_dreams
 from .const import (
+    DOMAIN,
     MAX_RESIDENTS,
     RESIDENT_ID,
     RESIDENT_KINDS,
@@ -19,6 +20,7 @@ from .const import (
     SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
+from .keep_place import Piece, keep_place, rect_of, shift_offset
 from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
 
@@ -269,6 +271,16 @@ class Opening:
     offset: int
     kind: str
     color: str = "default"
+
+
+@dataclass
+class ResizePlan:
+    """What a resize would leave: the home, what is in the way and what is lost."""
+
+    home: Apartment
+    blocked: tuple[str, ...]
+    lost_openings: tuple[str, ...]
+    lamp: tuple[int, int] | None
 
 
 @dataclass
@@ -828,9 +840,52 @@ class Apartment:
         width: int,
         height: int,
         *,
+        sides: Iterable[str] | None = None,
         placed_lamp: Furniture | None = None,
     ) -> None:
-        """Resize an existing room while preserving doors and avoiding overlaps."""
+        """Resize a room, leaving what is in it on the same spot of the plan.
+
+        The walls named by sides move; without them the room grows or shrinks
+        wherever there is space. The lamp passed in is moved in place.
+        """
+        plan = self.plan_resize(
+            room_id, width, height, sides=sides, placed_lamp=placed_lamp
+        )
+        if plan is None:
+            return
+        if plan.blocked:
+            raise HomeAssistantError(
+                "furniture_blocks_resize",
+                translation_domain=DOMAIN,
+                translation_key="furniture_blocks_resize",
+                translation_placeholders={"items": ",".join(plan.blocked)},
+            )
+        preview = plan.home
+        self.spaces[room_id] = preview.spaces[room_id]
+        self.doors = preview.doors
+        self.openings = preview.openings
+        self.rotations = preview.rotations
+        for key, moved in preview.furniture.items():
+            self.furniture[key].x, self.furniture[key].y = moved.x, moved.y
+        for key, moved in preview.lights.items():
+            self.lights[key].x, self.lights[key].y = moved.x, moved.y
+        if placed_lamp and plan.lamp:
+            placed_lamp.x, placed_lamp.y = plan.lamp
+        self._prune_invalid_bindings()
+
+    def plan_resize(
+        self,
+        room_id: str,
+        width: int,
+        height: int,
+        *,
+        sides: Iterable[str] | None = None,
+        placed_lamp: Furniture | None = None,
+    ) -> ResizePlan | None:
+        """Work a resize out on a copy, changing nothing here.
+
+        Returns None when the size already is that.
+        """
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
         if not (
@@ -839,121 +894,205 @@ class Apartment:
         ):
             raise HomeAssistantError("invalid_room_size")
         if (space.width, space.height) == (width, height):
-            return
-        candidates = (
-            (space.x, space.y),
-            (space.x + space.width - width, space.y),
-            (space.x, space.y + space.height - height),
-            (space.x + space.width - width, space.y + space.height - height),
-        )
-        for cx, cy in candidates:
-            cand = replace(space, x=cx, y=cy, width=width, height=height)
+            return None
+        for cand in self._resize_candidates(space, width, height, sides):
             if any(
                 cand.overlaps(other)
                 for other in self.spaces.values()
                 if other.id != room_id
             ):
                 continue
-            next_doors = list(self.doors)
-            ok = True
-            for idx, door in enumerate(self.doors):
-                if room_id not in door.rooms:
-                    continue
-                other_id = door.rooms[1] if door.rooms[0] == room_id else door.rooms[0]
-                other = self.spaces.get(other_id)
-                if other is None:
-                    ok = False
-                    break
-                if (
-                    cand.x + cand.width == other.x or other.x + other.width == cand.x
-                ) and (
-                    min(cand.y + cand.height, other.y + other.height)
-                    - max(cand.y, other.y)
-                    >= 1
-                ):
-                    wall_x = max(cand.x, other.x)
-                    start = max(cand.y, other.y)
-                    end = min(cand.y + cand.height, other.y + other.height)
-                    door_y = (
-                        door.y
-                        if door.axis == "vertical"
-                        and start + 0.01 < door.y < end - 0.01
-                        else (start + end) / 2
-                    )
-                    next_doors[idx] = Door(
-                        door.rooms, wall_x, door_y, "vertical", door.color
-                    )
-                elif (
-                    cand.y + cand.height == other.y or other.y + other.height == cand.y
-                ) and (
-                    min(cand.x + cand.width, other.x + other.width)
-                    - max(cand.x, other.x)
-                    >= 1
-                ):
-                    wall_y = max(cand.y, other.y)
-                    start = max(cand.x, other.x)
-                    end = min(cand.x + cand.width, other.x + other.width)
-                    door_x = (
-                        door.x
-                        if door.axis == "horizontal"
-                        and start + 0.01 < door.x < end - 0.01
-                        else (start + end) / 2
-                    )
-                    next_doors[idx] = Door(
-                        door.rooms, door_x, wall_y, "horizontal", door.color
-                    )
-                else:
-                    ok = False
-                    break
-            if ok:
-                # Remount on a copy before checking bounds. Shrinking a room
-                # changes the percentage inset needed at its new wall.
-                from .wall_mount import remount_fixtures
-
-                preview = replace(
-                    self,
-                    spaces={**self.spaces, room_id: cand},
-                    doors=next_doors,
-                    furniture={
-                        key: replace(value) for key, value in self.furniture.items()
-                    },
-                )
-                preview._prune_invalid_openings()
-                remount_fixtures(preview, placed_lamp)
-                for item in chain(
-                    self.furniture.values(), (placed_lamp,) if placed_lamp else ()
-                ):
-                    if item.room_id != room_id:
-                        continue
-                    moved = preview.furniture.get(item.id, item)
-                    error = preview._furniture_position_error(
-                        cand,
-                        moved.kind,
-                        moved.x,
-                        moved.y,
-                        preview.rotations.get(item.id, 0),
-                        item.id,
-                        placed_lamp,
-                    )
-                    if error and error != self._furniture_position_error(
-                        space,
-                        item.kind,
-                        item.x,
-                        item.y,
-                        self.rotations.get(item.id, 0),
-                        item.id,
-                        placed_lamp,
-                    ):
-                        raise HomeAssistantError(error)
-                self._validate_space_change({**self.spaces, room_id: cand}, next_doors)
-                self.spaces[room_id] = cand
-                self.doors = next_doors
-                self.rotations = preview.rotations
-                for key, moved in preview.furniture.items():
-                    self.furniture[key].x, self.furniture[key].y = moved.x, moved.y
-                self._prune_invalid_openings()
-                return
+            if (next_doors := self._doors_after_resize(cand)) is None:
+                if sides is not None:
+                    raise HomeAssistantError("door_disconnects")
+                continue
+            return self._resized(space, cand, next_doors, placed_lamp)
         raise HomeAssistantError("room_overlap")
+
+    @staticmethod
+    def _resize_candidates(
+        space: Space, width: int, height: int, sides: Iterable[str] | None
+    ) -> list[Space]:
+        """Where the new rectangle may stand: one place when the walls are named."""
+        columns = (space.x, space.x + space.width - width)
+        rows = (space.y, space.y + space.height - height)
+        if sides is not None:
+            chosen = set(sides)
+            for changed, pair in (
+                (width != space.width, ("east", "west")),
+                (height != space.height, ("south", "north")),
+            ):
+                if changed and len(chosen.intersection(pair)) != 1:
+                    raise HomeAssistantError("invalid_resize_sides")
+            columns = (columns["west" in chosen and width != space.width],)
+            rows = (rows["north" in chosen and height != space.height],)
+        return [
+            replace(space, x=x, y=y, width=width, height=height)
+            for y in rows
+            for x in columns
+        ]
+
+    def _doors_after_resize(self, cand: Space) -> list[Door] | None:
+        """The doors with this room's new walls, or None when one loses its wall."""
+        next_doors = list(self.doors)
+        for idx, door in enumerate(self.doors):
+            if cand.id not in door.rooms:
+                continue
+            other_id = door.rooms[1] if door.rooms[0] == cand.id else door.rooms[0]
+            if (other := self.spaces.get(other_id)) is None:
+                return None
+            if (cand.x + cand.width == other.x or other.x + other.width == cand.x) and (
+                min(cand.y + cand.height, other.y + other.height) - max(cand.y, other.y)
+                >= 1
+            ):
+                wall_x = max(cand.x, other.x)
+                start = max(cand.y, other.y)
+                end = min(cand.y + cand.height, other.y + other.height)
+                door_y = (
+                    door.y
+                    if door.axis == "vertical" and start + 0.01 < door.y < end - 0.01
+                    else (start + end) / 2
+                )
+                next_doors[idx] = Door(
+                    door.rooms, wall_x, door_y, "vertical", door.color
+                )
+            elif (
+                cand.y + cand.height == other.y or other.y + other.height == cand.y
+            ) and (
+                min(cand.x + cand.width, other.x + other.width) - max(cand.x, other.x)
+                >= 1
+            ):
+                wall_y = max(cand.y, other.y)
+                start = max(cand.x, other.x)
+                end = min(cand.x + cand.width, other.x + other.width)
+                door_x = (
+                    door.x
+                    if door.axis == "horizontal" and start + 0.01 < door.x < end - 0.01
+                    else (start + end) / 2
+                )
+                next_doors[idx] = Door(
+                    door.rooms, door_x, wall_y, "horizontal", door.color
+                )
+            else:
+                return None
+        return next_doors
+
+    def _resized(
+        self,
+        space: Space,
+        cand: Space,
+        next_doors: list[Door],
+        placed_lamp: Furniture | None,
+    ) -> ResizePlan:
+        """The home as it would be with this room in its new place."""
+        # Remount on a copy before checking bounds. Shrinking a room
+        # changes the percentage inset needed at its new wall.
+        from .wall_mount import WALL_FIXTURES, remount_fixtures
+
+        room_id = space.id
+        old, new = rect_of(space), rect_of(cand)
+        preview = replace(
+            self,
+            spaces={**self.spaces, room_id: cand},
+            doors=next_doors,
+            openings={
+                key: replace(op, offset=shift_offset(old, new, op.side, op.offset))
+                if op.room_id == room_id
+                else op
+                for key, op in self.openings.items()
+            },
+            furniture={key: replace(value) for key, value in self.furniture.items()},
+            lights={key: replace(value) for key, value in self.lights.items()},
+            rotations=dict(self.rotations),
+        )
+        preview._prune_invalid_openings()
+
+        lamp = None
+        if placed_lamp and placed_lamp.room_id == room_id:
+            lamp = replace(placed_lamp)
+        pieces = [
+            Piece(
+                item.id,
+                item.x,
+                item.y,
+                item.kind,
+                self.rotations.get(item.id, 0),
+                None,
+                pull=True,
+            )
+            if item.kind in WALL_FIXTURES
+            else Piece(
+                item.id,
+                item.x,
+                item.y,
+                item.kind,
+                self.rotations.get(item.id, 0),
+                self._placement_layer(item.kind),
+            )
+            for item in self.furniture.values()
+            if item.room_id == room_id
+        ]
+        if lamp:
+            pieces.append(
+                Piece(lamp.id, lamp.x, lamp.y, lamp.kind, 0, "floor", 10, 90, pull=True)
+            )
+        pieces.extend(
+            Piece(f"light:{light.id}", light.x, light.y, low=10, high=90, pull=True)
+            for light in self.lights.values()
+            if light.room_id == room_id
+        )
+        placement = keep_place(
+            old,
+            new,
+            pieces,
+            lambda room, piece: (
+                self._furniture_footprint(room, piece.kind, piece.rotation)
+                if piece.kind
+                else (0.0, 0.0)
+            ),
+            clearance=FURNITURE_WALL_CLEARANCE,
+        )
+        for key, (x, y) in placement.positions.items():
+            if lamp and key == lamp.id:
+                lamp.x, lamp.y = x, y
+            elif key.startswith("light:"):
+                light = preview.lights[key.removeprefix("light:")]
+                light.x, light.y = x, y
+            else:
+                preview.furniture[key].x, preview.furniture[key].y = x, y
+        remount_fixtures(preview, lamp or placed_lamp)
+
+        blocked = list(placement.blocked)
+        for item in self.furniture.values():
+            if item.room_id != room_id or item.kind not in WALL_FIXTURES:
+                continue
+            moved = preview.furniture[item.id]
+            error = preview._furniture_position_error(
+                cand,
+                moved.kind,
+                moved.x,
+                moved.y,
+                preview.rotations.get(item.id, 0),
+                item.id,
+                lamp,
+            )
+            if error and error != self._furniture_position_error(
+                space,
+                item.kind,
+                item.x,
+                item.y,
+                self.rotations.get(item.id, 0),
+                item.id,
+                placed_lamp,
+            ):
+                blocked.append(item.id)
+        self._validate_space_change(preview.spaces, next_doors, preview.openings)
+        return ResizePlan(
+            preview,
+            tuple(blocked),
+            tuple(key for key in self.openings if key not in preview.openings),
+            (lamp.x, lamp.y) if lamp else None,
+        )
 
     def move_space(
         self,
@@ -1636,11 +1775,17 @@ class Apartment:
         return opening
 
     def _validate_space_change(
-        self, spaces: dict[str, Space], doors: list[Door]
+        self,
+        spaces: dict[str, Space],
+        doors: list[Door],
+        openings: dict[str, Opening] | None = None,
     ) -> None:
         """Check the graph after invalid openings would be pruned."""
         candidate = replace(
-            self, spaces=spaces, doors=doors, openings=dict(self.openings)
+            self,
+            spaces=spaces,
+            doors=doors,
+            openings=dict(self.openings if openings is None else openings),
         )
         candidate._prune_invalid_openings()
         if self._doors_connected(self.doors) and not candidate._doors_connected(doors):

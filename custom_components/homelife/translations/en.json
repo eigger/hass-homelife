@@ -39,5 +39,10 @@
         "minimal": "Minimal setup"
       }
     }
+  },
+  "exceptions": {
+    "furniture_blocks_resize": {
+      "message": "Move the furniture in the way first: {items}"
+    }
   }
 }

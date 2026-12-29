@@ -9402,6 +9402,55 @@ test("the floor plan names every room, fits any home, picks furniture and gives 
   } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 });
 
+test("resizing a room names the wall, outlines the answer and refuses what is in the way", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      await page.evaluate(() => {
+        document.querySelector("homelife-card").remove();
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.selectRoom("home");
+        d.find(".diorama-sidebar").removeAttribute("data-collapsed");
+        d.find("#edit-tab-rooms").click();
+      });
+      const panel = page.locator("homelife-panel");
+      await panel.locator(".room-details > summary").click();
+      const form = panel.locator(".plan-resize-room");
+      const status = form.locator(".resize-status");
+      const submit = form.locator("[type=submit]");
+      const outline = () => page.evaluate(() => {
+        const { activePreview: preview } = document.querySelector("homelife-panel").diorama.renderer;
+        return preview && [preview.x, preview.y, preview.width, preview.height, preview.occupied];
+      });
+      assert.equal(await submit.isDisabled(), true);
+
+      await form.locator("[name=sideX]").selectOption("west");
+      await form.locator("[name=width]").fill("2");
+      await status.filter({ hasText: "먼저 옮겨 주세요: 소파" }).waitFor();
+      assert.deepEqual(await outline(), [3, 0, 2, 8, true]);
+      assert.equal(await submit.isDisabled(), true);
+
+      await form.locator("[name=width]").fill("4");
+      await status.filter({ hasText: "가구는 지금 자리에" }).waitFor();
+      assert.deepEqual(await outline(), [1, 0, 4, 8, false]);
+      if (process.env.SPACE_SHOTS) await page.screenshot({ path: `${process.env.SPACE_SHOTS}/resize-${viewport.width}.png` });
+      await submit.click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.activePreview === null);
+      const applied = await page.evaluate(() => window.fixture.calls.filter((call) => !call.dry_run).at(-1));
+      assert.deepEqual([applied.width, applied.height, applied.sides], [4, 8, ["west", "south"]]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+});
+
 test("the folded direction buttons and the edit hint leave every room in sight", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

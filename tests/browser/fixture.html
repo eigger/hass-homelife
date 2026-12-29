@@ -184,6 +184,16 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
     }
     if (data.type === "homelife/toggle_object") return true;
     if (data.type === "homelife/remove_door") throw Error("door_disconnects");
+    if (data.type === "homelife/resize_space") {
+      // The server owns the rule; this stands in with "narrower than three cells hits the sofa".
+      const blocked = data.width < 3 ? ["sofa"] : [];
+      if (data.dry_run) return { blocked, lost_openings: [] };
+      const room = state.apartment.spaces.find(({ id }) => id === data.room_id);
+      if (data.sides.includes("west")) room.x += room.width - data.width;
+      Object.assign(room, { width: data.width, height: data.height });
+      window.fixture.publish();
+      return true;
+    }
     if (data.type === "homelife/remove_resident") {
       state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);
       window.fixture.publish();

@@ -17,12 +17,17 @@ def test_room_resize_cannot_push_rotated_furniture_into_walls():
 
     apartment = Apartment.starter(minimal=True)
     bed = apartment.add_furniture("home", "bed", 50, 50, rotation=90)
-    with pytest.raises(HomeAssistantError, match="furniture_outside_room"):
+    with pytest.raises(HomeAssistantError, match="furniture_blocks_resize"):
         apartment.resize_space("home", 1, 3)
     assert apartment.spaces["home"].width == 3
     assert apartment.rotations[bed.id] == 90
+    # Where the bed stands, two cells would cut through it.
+    with pytest.raises(HomeAssistantError, match="furniture_blocks_resize"):
+        apartment.resize_space("home", 2, 3)
+    bed.x = 30
     apartment.resize_space("home", 2, 3)
     assert apartment.spaces["home"].width == 2
+    assert bed.x == 45
 
 
 async def test_remove_fixture_and_end_room(hass, entry, hass_ws_client):
@@ -404,6 +409,8 @@ async def test_custom_room_size_and_resize_survives_reload(hass, entry, hass_ws_
     )
     assert custom["success"]
     living_id = custom["result"]["room_id"]
+    # Furniture in the part cut off would refuse the shrink; this is about sizes.
+    entry.runtime_data.apartment.furniture.clear()
 
     # Expand home to 4x4 (anchors westward/southward cleanly while preserving doors)
     assert (await _command(client, "resize_space", room_id="home", width=4, height=4))[
@@ -1636,6 +1643,7 @@ def test_resize_and_move_keep_the_door_color():
     apartment.set_door_finish(4, 1.62, "vertical", "sage")
     apartment.resize_space("hall", 1, 2)
     assert [door.color for door in apartment.doors] == ["navy", "sage"]
+    apartment.furniture.clear()
     apartment.resize_space("home", 3, 2)
     assert [door.color for door in apartment.doors] == ["navy", "sage"]
     apartment.move_space("kitchen", "hall", "south", 0, (4, 0), (3, 2))

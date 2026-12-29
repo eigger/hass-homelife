@@ -33,7 +33,7 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
+  constructor(root, { request, requestError, awaySummary, readMemoryScene, readPhoto, listLights, listEntities, listAreas, previewResize, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
@@ -46,6 +46,7 @@ export class DioramaView {
     this.listLights = listLights;
     this.listEntities = listEntities;
     this.listAreas = listAreas;
+    this.previewResize = previewResize;
     this.areas = null;
     this.areaLoading = false;
     this.areaError = false;
@@ -68,6 +69,8 @@ export class DioramaView {
     this.addKind = null;
     this.resizeRoomId = null;
     this.resizeDims = "";
+    this.resizeCheck = { key: "", data: null, result: null };
+    this.resizeOutline = null;
     this.openingDraftKind = null;
     this.movingOpening = null;
     this.mode = "";
@@ -220,7 +223,8 @@ export class DioramaView {
       this.refresh();
     });
     this.find(".plan-resize-room").addEventListener("submit", (event) => void this.resizeRoom(event));
-    this.find(".plan-resize-room").addEventListener("input", () => this.syncResizeButton());
+    this.find(".plan-resize-room").addEventListener("input", () => this.refresh());
+    this.find(".room-details").addEventListener("toggle", () => this.refresh());
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
       event.preventDefault();
       const name = event.currentTarget.elements.roomName.value.trim();
@@ -799,7 +803,7 @@ export class DioramaView {
       renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
       renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
       if (this.openingDraftKind) this.refreshOpeningPlacement();
-      renderer.setRoomPreview(this.roomDragInvalid ? null : this.preview);
+      renderer.setRoomPreview(this.roomDragInvalid ? null : this.preview ?? this.resizeOutline);
       renderer.setWeather(this.weather);
       if (this._lastCelestialInput) {
         renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });

@@ -822,13 +822,20 @@ def websocket_add_space(hass, connection, msg) -> None:
         vol.Required("room_id"): str,
         vol.Required("width"): _ROOM_DIM,
         vol.Required("height"): _ROOM_DIM,
+        vol.Optional("sides"): vol.All([vol.In(SIDES)], vol.Length(max=4)),
+        vol.Optional("dry_run"): bool,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_resize_space(hass, connection, msg) -> None:
-    """Resize an existing room."""
-    _runtime(hass).async_resize_space(msg["room_id"], msg["width"], msg["height"])
+    """Resize an existing room, or only say what resizing it would do."""
+    runtime = _runtime(hass)
+    args = (msg["room_id"], msg["width"], msg["height"], msg.get("sides"))
+    if msg.get("dry_run"):
+        connection.send_result(msg["id"], runtime.preview_resize_space(*args))
+        return
+    runtime.async_resize_space(*args)
     connection.send_result(msg["id"])
 
 

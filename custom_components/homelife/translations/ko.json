@@ -39,5 +39,10 @@
         "minimal": "최소 구성"
       }
     }
+  },
+  "exceptions": {
+    "furniture_blocks_resize": {
+      "message": "걸리는 가구를 먼저 옮겨 주세요: {items}"
+    }
   }
 }
