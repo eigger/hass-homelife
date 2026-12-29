@@ -3,6 +3,9 @@ import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
 import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard, sharesDoorway } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
 
+/** `LIMIT` of layout_history.py. */
+const LAYOUT_HISTORY_LIMIT = 20;
+
 function validSlotsForKind(world, kind, ignoreTarget = null) {
   if (!world?.spaces?.length || !kind) return [];
   const isOccupied = (cell) => {
@@ -245,6 +248,21 @@ export class ViewPlacementMethods {
     this.redoMoves = [];
   }
 
+  /** Furniture and floor plan edits share one list, undone newest first. */
+  recordLayoutHistory(historyId) {
+    this.undoMoves.push({ historyId });
+    this.redoMoves = [];
+    // The server keeps this many; what lies before an older one cannot be reached.
+    if (this.undoMoves.filter((entry) => entry.historyId).length > LAYOUT_HISTORY_LIMIT) {
+      this.undoMoves.splice(0, this.undoMoves.findIndex((entry) => entry.historyId) + 1);
+    }
+  }
+
+  clearEditHistory() {
+    this.undoMoves = [];
+    this.redoMoves = [];
+  }
+
   async confirmPlacement() {
     if (this.pending || !this.draftTargetIsCurrent() || this.refreshPlacementValidity()) return;
     const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation, historyBefore } = this.draft;
@@ -294,11 +312,15 @@ export class ViewPlacementMethods {
     const destination = undo ? this.redoMoves : this.undoMoves;
     const entry = source[source.length - 1];
     if (!entry || this.pending || this.draft) return;
-    const from = undo ? entry.after : entry.before;
-    const to = undo ? entry.before : entry.after;
-    const result = await this.request("apply_furniture_history", { item_id: entry.id, expected: from, desired: to });
+    const result = entry.historyId
+      ? await this.request("apply_layout_history", { history_id: entry.historyId, direction: undo ? "undo" : "redo" })
+      : await this.request("apply_furniture_history", {
+        item_id: entry.id,
+        expected: undo ? entry.after : entry.before,
+        desired: undo ? entry.before : entry.after,
+      });
     if (result) { source.pop(); destination.push(entry); }
-    else { this.undoMoves = []; this.redoMoves = []; }
+    else this.clearEditHistory();
     this.refresh();
   }
 

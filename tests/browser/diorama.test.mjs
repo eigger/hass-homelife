@@ -9445,6 +9445,20 @@ test("resizing a room names the wall, outlines the answer and refuses what is in
       await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.activePreview === null);
       const applied = await page.evaluate(() => window.fixture.calls.filter((call) => !call.dry_run).at(-1));
       assert.deepEqual([applied.width, applied.height, applied.sides], [4, 8, ["west", "south"]]);
+
+      // The same list as furniture edits, reachable from the room tab.
+      const width = () => page.evaluate(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width);
+      const undo = panel.locator('[data-diorama-action="undo-move"]');
+      const redo = panel.locator('[data-diorama-action="redo-move"]');
+      await undo.waitFor();
+      assert.equal(await redo.isDisabled(), true);
+      if (process.env.SPACE_SHOTS) await page.screenshot({ path: `${process.env.SPACE_SHOTS}/undo-${viewport.width}.png` });
+      await undo.click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width === 5);
+      await redo.click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.spaces.find(({ id }) => id === "home").width === 4);
+      assert.equal(await width(), 4);
+      assert.equal(await undo.isDisabled(), false);
       assert.deepEqual(errors, []);
       await page.close();
     }

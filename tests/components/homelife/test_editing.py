@@ -652,6 +652,8 @@ async def test_move_opening_and_door_survives_reload(hass, entry, hass_ws_client
         offset=0,
     )
     assert moved_door["success"]
+    # Beside the door itself, the record that undoes the move.
+    assert moved_door["result"].pop("history_id")
     assert moved_door["result"] == {
         "rooms": ["home", "hall"],
         "x": 3.0,

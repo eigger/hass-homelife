@@ -37,7 +37,15 @@ export class DioramaView {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
-    this.request = request;
+    // Every structure command answers with the record that undoes it.
+    this.request = async (command, ...rest) => {
+      const result = await request(command, ...rest);
+      if (result && command === "remove_space") this.clearEditHistory();
+      else if (result?.history_id) this.recordLayoutHistory(result.history_id);
+      else return result;
+      this.refresh();
+      return result;
+    };
     this.requestError = requestError;
     this.awaySummary = awaySummary;
     this.readMemoryScene = readMemoryScene;
