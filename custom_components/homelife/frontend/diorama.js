@@ -119,6 +119,8 @@ export class DioramaView {
     this.source = this.find("#diorama-source");
     this.hintEl = this.find(".diorama-hint");
     this.roomBadgeEl = this.find(".diorama-room-badge");
+    this.planLabelsEl = this.find(".diorama-plan-labels");
+    this.planLabels = new Map();
     this.bookReasonEl = this.find(".diorama-book-reason");
     this.entityBadgeEl = this.find(".diorama-entity-badge");
     this.thoughtEl = this.find(".diorama-thought");
@@ -424,6 +426,7 @@ export class DioramaView {
         this.fallbackEl.hidden = false;
       }
       if (this.roomBadgeEl) this.roomBadgeEl.hidden = true;
+      if (this.planLabelsEl) this.planLabelsEl.hidden = true;
       if (this.bookReasonEl) this.bookReasonEl.hidden = true;
       if (this.liveStatusEl) this.liveStatusEl.hidden = true;
     }
@@ -991,6 +994,54 @@ export class DioramaView {
     }
   }
 
+  // The floor plan names every room, and gives its size while editing. A room narrower on screen
+  // than the text loses the size and then the name; the selected room keeps its name.
+  updatePlanLabels() {
+    const layer = this.planLabelsEl;
+    if (!layer) return false;
+    const spaces = this.renderer?.isTopView && !this.viewingMode && this.copy ? this.world?.spaces : null;
+    layer.hidden = !spaces;
+    if (!spaces) return false;
+    const labels = spaces.map((space) => [space.id, this.roomName(space),
+      this.copy.planRoomSize.replace("{width}", space.width).replace("{height}", space.height)]);
+    const key = JSON.stringify(labels);
+    if (key !== this.planLabelsKey) {
+      this.planLabelsKey = key;
+      this.planLabels.clear();
+      layer.replaceChildren(...labels.map(([id, name, size]) => {
+        const el = document.createElement("div");
+        el.className = "diorama-plan-label";
+        el.dataset.room = id;
+        const box = document.createElement("span");
+        const parts = [document.createElement("strong"), document.createElement("small")];
+        parts[0].textContent = name;
+        parts[1].textContent = size;
+        box.append(...parts);
+        el.append(box);
+        this.planLabels.set(id, { el, name: parts[0], size: parts[1], widths: null });
+        return el;
+      }));
+    }
+    for (const [id, label] of this.planLabels) {
+      const pos = this.renderer.projectRoomPlan(id);
+      label.el.hidden = !pos?.visible;
+      if (!pos?.visible) continue;
+      // Measured once, while both lines are shown.
+      if (!label.widths) {
+        label.name.hidden = label.size.hidden = false;
+        const widths = [label.name.offsetWidth, label.size.offsetWidth];
+        if (widths[0]) label.widths = widths;
+      }
+      const [nameWidth, sizeWidth] = label.widths ?? [0, 0];
+      const named = id === this.roomId || pos.width >= nameWidth;
+      label.name.hidden = !named;
+      label.size.hidden = !this.editing || !named || pos.width < sizeWidth;
+      label.el.hidden = !named;
+      this._setOverlayTransform(label.el, pos.x, pos.y);
+    }
+    return true;
+  }
+
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
@@ -1004,8 +1055,9 @@ export class DioramaView {
     }
     const cache = this.overlayCache;
     const obstacles = [...cache.obstacles];
+    const plan = this.updatePlanLabels();
     if (this.roomBadgeEl && this.renderer && this.selectedRoomLabel) {
-      const pos = this.editing ? this.renderer.projectRoomLabel(this.roomId) : null;
+      const pos = this.editing && !plan ? this.renderer.projectRoomLabel(this.roomId) : null;
       if (!this.editing || !pos?.visible) {
         this.roomBadgeEl.hidden = true;
       } else {

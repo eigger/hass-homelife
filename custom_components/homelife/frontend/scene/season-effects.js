@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { followLens } from "./shared.js";
 
 // Exclude the open dollhouse footprint even when its walls are cut away.
 export function excludeInterior(material, halfSize, open) {
@@ -27,7 +28,7 @@ export function makeMotes(parent, count, map) {
   points.frustumCulled = false;
   points.raycast = () => {};
   parent.add(points);
-  return points;
+  return followLens(points);
 }
 
 function show(points, count) {

@@ -39,6 +39,39 @@ const state = {
     doors: [{rooms:["home","kitchen"],x:3,y:1.5,axis:"vertical"}], openings: [], lights: [], furniture: [], furniture_sizes: {}, bindings: {}, rotations: {}, labels: {},
     residents: [{id:"cat1",kind:"cat",name:"Nabi",current_room_id:"kitchen",activity:"play",x:50,y:50,color:"#ffbb77",player:{bond:0,can_interact:true}}, {id:"mori",kind:"mori",name:"Mori",current_room_id:"home",activity:"read",x:47,y:67,color:"#98bd5e",player:{bond:0,can_interact:true}}] }
 };
+// The check house shared by the SPACE work: nine rooms and a yard, made up for tests.
+if (new URLSearchParams(location.search).has("plan")) {
+  const room = (id, kind, name, x, y, width, height) => ({ id, kind, name, x, y, width, height, lit: false });
+  const spaces = [
+    room("home", "bedroom", "거실 겸 주방", 0, 0, 5, 8),
+    room("room1", "bedroom", "방 1", -6, 0, 3, 4),
+    room("room2", "bedroom", "방 2", -3, 0, 3, 4),
+    room("main", "bedroom", "안방", 5, 0, 4, 5),
+    room("bath", "bathroom", "욕실", 5, 5, 2, 3),
+    room("hall", "hallway", "복도", -6, 4, 6, 1),
+    room("entry", "hallway", "현관", -6, 5, 1, 3),
+    room("utility", "hallway", "다용도실", -5, 5, 5, 3),
+    room("yard", "yard", "마당", -6, 8, 11, 4),
+  ];
+  const doors = [["room1", "hall", -4.5, 4, "horizontal"], ["room2", "hall", -1.5, 4, "horizontal"],
+    ["hall", "home", 0, 4.5, "vertical"], ["home", "main", 5, 2.5, "vertical"], ["home", "bath", 5, 6.5, "vertical"],
+    ["entry", "hall", -5.5, 5, "horizontal"], ["utility", "home", 0, 6.5, "vertical"], ["home", "yard", 2.5, 8, "horizontal"]]
+    .map(([a, b, x, y, axis]) => ({ rooms: [a, b], x, y, axis }));
+  const piece = (id, kind, x, y) => ({ id, room_id: "home", kind, x, y });
+  Object.assign(state.apartment, {
+    spaces, doors,
+    furniture: [piece("sofa", "sofa", 30, 30), piece("tv", "tv", 32, 7), piece("rug", "rug", 32, 20),
+      piece("aquarium", "aquarium", 86, 12), piece("cat_tree", "cat_tree", 86, 30),
+      piece("counter", "kitchen_counter", 68, 94), piece("dishwasher", "dishwasher", 90, 82), piece("fridge", "fridge", 14, 93),
+      piece("kimchi", "kimchi_fridge", 34, 93), piece("table", "dining_table", 58, 68),
+      piece("thermostat", "thermostat", 3, 50), piece("panel", "smart_panel", 97, 50)],
+    furniture_sizes: { sofa: [42, 24], tv: [38, 16], rug: [40, 33], aquarium: [18, 10], cat_tree: [12, 12],
+      kitchen_counter: [56, 18], dishwasher: [20, 20], fridge: [24, 18], kimchi_fridge: [20, 18], dining_table: [34, 26],
+      thermostat: [12, 4], smart_panel: [14, 6] },
+    rotations: { thermostat: 90, panel: 270 },
+    residents: state.apartment.residents.map((resident) => ({ ...resident, current_room_id: "home" })),
+  });
+}
 const callbacks = new Set();
 const connection = new EventTarget();
 const deferInitialState = new URLSearchParams(location.search).has("defer-initial-state");

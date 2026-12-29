@@ -68,7 +68,8 @@ export class SceneInteractionMethods {
         x: this.lookTarget?.x ?? floor.position.x, z: this.lookTarget?.z ?? floor.position.z,
         halfAlong: (wall.edge.axis === "horizontal" ? space.width : space.height) / 2,
       } : null;
-      const cut = shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
+      // Nothing is in the way from straight above, so the floor plan keeps every wall.
+      const cut = shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway && !this.isTopView, this.editMode);
       const targetScale = cut ? 0.15 : 1;
       for (const fixture of wall.fixtures ?? []) {
         const visible = !cut && fixture.group !== this.hiddenDraftTarget;
