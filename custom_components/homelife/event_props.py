@@ -13,6 +13,7 @@ from math import hypot
 from . import birthday, christmas, holidays, kimjang, yutnori
 from .apartment import Furniture
 from .event_sites import door_points
+from .room_kinds import ROOM_KINDS
 
 # The order decides who gets the floor first when several are due.
 KINDS = (kimjang.MAT, holidays.MAT, birthday.MAT, christmas.GIFTS.MAT, yutnori.MAT)
@@ -26,7 +27,9 @@ EVENTS = (
     yutnori,
 )
 # Nobody has a party or a kimjang in the bathroom.
-BARRED_ROOMS = frozenset({"bathroom", "yard"})
+BARRED_ROOMS = frozenset(
+    kind for kind, row in ROOM_KINDS.items() if not row.event_props
+)
 # Free floor kept around the prop, in plan units.
 FURNITURE_GAP = 0.12
 # More where something comes out of a piece or drives off it.

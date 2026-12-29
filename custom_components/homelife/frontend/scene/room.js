@@ -7,7 +7,7 @@ import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, LIGHT_DISTANCE, isSharedCell, isYard, addInstances, sharedWalls, OPEN_WALL } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, LIGHT_DISTANCE, isSharedCell, isYard, addInstances, sharedWalls, OPEN_WALL, ROOM_LOOKS } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -253,15 +253,8 @@ export class SceneRoomMethods {
     this._positionFireflies();
 
     // Room floor slabs & hit targets
-    const floorMatByKind = {
-      bedroom: this.kit.matOakFloor,
-      living: this.kit.matLivingFloor,
-      hallway: this.kit.matHallFloor,
-      kitchen: this.kit.matKitchenFloor,
-      bathroom: this.kit.matBathFloor,
-    };
     const floorMat = (space) => ({ oak: this.kit.matOakFloor, tile: this.kit.matKitchenFloor, dark: this.kit.matHallFloor })[space.floor]
-      ?? floorMatByKind[space.kind] ?? this.kit.matOakFloor;
+      ?? this.kit[ROOM_LOOKS[space.kind]?.floor] ?? this.kit.matOakFloor;
     // The cells without a wall: where two floors meet, and where no corner is darkened.
     const openCells = spaces.filter((space) => !isYard(space)).flatMap((space) => sharedWalls(world, space.id)
       .flatMap((wall) => wall.cells.filter((cell) => cell.open).map((cell) => ({ ...cell, space, side: wall.side, neighbor: byId.get(wall.neighbor) }))));
@@ -888,7 +881,7 @@ export class SceneRoomMethods {
       windows.get(opening.room_id).push(group);
     }
     // Sunny window sunbeam planes
-    for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
+    for (const s of spaces.filter((sp) => ROOM_LOOKS[sp.kind]?.sunbeam)) {
       const beamMat = new THREE.MeshBasicMaterial({
         map: this.kit.texSunbeam ?? null,
         color: "#fff2c2",

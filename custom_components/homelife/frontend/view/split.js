@@ -1,7 +1,6 @@
 import { isYard } from "../scene/shared.js";
-import { options } from "./catalog.js";
+import { options, INDOOR_KINDS } from "./catalog.js";
 
-const KINDS = ["kitchen", "living", "bedroom", "bathroom", "hallway"];
 // The halves of a cut, the one that usually keeps the room first.
 const SIDES = { vertical: [["west", "wallLeft"], ["east", "wallRight"]], horizontal: [["north", "wallTop"], ["south", "wallBottom"]] };
 
@@ -44,7 +43,7 @@ export class ViewSplitMethods {
     } else {
       options(newSide, SIDES[axis.value].map(([value, key]) => [value, this.copy[key]]));
     }
-    options(kind, KINDS.map((value) => [value, this.copy[value]]));
+    options(kind, INDOOR_KINDS.map((value) => [value, this.copy[value]]));
     if (fresh) kind.value = "kitchen";
     for (const field of [axis, at, newSide, kind, open]) field.disabled = this.pending;
   }

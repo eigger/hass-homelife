@@ -30,6 +30,7 @@ from .const import MOVEMENT_SECONDS, PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .family import refresh_returning
 from .memory_book import CARD_OF, SCENE_CARDS, build_moment, build_scene
+from .room_kinds import ROOM_KINDS
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social, connected
 
@@ -434,7 +435,7 @@ class ResidentsMixin:
                 room not in beside,
                 room not in theirs,
                 -min(there[room], 2),
-                home.spaces[room].kind != "living",
+                not ((row := ROOM_KINDS.get(home.spaces[room].kind)) and row.gathers),
                 room,
             ),
         )

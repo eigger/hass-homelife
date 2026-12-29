@@ -17,10 +17,11 @@ from homeassistant.core import callback
 from .const import PET_KINDS
 from .event_sites import _crosses, door_points
 from .requests_rules import GOOD_WEATHER
+from .room_kinds import ROOM_KINDS
 from .room_perception import SUN_ENTITY_ID, normalize_weather, parse_number
 
 NAPPING = ("nap", "rest")
-ROOMS = ("bedroom", "living")
+ROOMS = tuple(kind for kind, row in ROOM_KINDS.items() if row.sunbathe)
 HEADINGS = {"north": 0, "east": 90, "south": 180, "west": 270}
 MIN_ALTITUDE = 8.0
 AZIMUTH_STEP = 15

@@ -251,6 +251,14 @@ export class DioramaView {
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && (await this.request("rename_space", { room_id: this.roomId, name }))) this.refresh();
     });
+    this.find(".plan-room-kind").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const kind = event.currentTarget.elements.spaceKind.value;
+      if (!kind || this.pending) return;
+      // The first room made a bedroom takes that word as its name, in this user's language.
+      const name = this.roomId === "home" && kind === "bedroom" ? { name: this.copy.bedroom } : {};
+      if (await this.request("set_space_kind", { room_id: this.roomId, kind, ...name })) this.refresh();
+    });
     this.find(".room-area-list").addEventListener("change", () => this.refreshRoomAreas());
     this.find(".room-area-list").addEventListener("toggle", (event) => {
       if (event.target.open) this.refreshRoomAreas();
@@ -617,7 +625,9 @@ export class DioramaView {
     const kind = roomNameKind(space);
     const rooms = world?.spaces?.filter((room) => roomNameKind(room) === kind) ?? [];
     const index = rooms.findIndex((room) => room.id === space.id);
-    return index > 0 ? `${copy[kind]} ${index + 1}` : copy[kind];
+    // A home saved by a later version may hold a kind this one has no word for.
+    const label = copy[kind] ?? copy.unknownRoom;
+    return index > 0 ? `${label} ${index + 1}` : label;
   }
 
   furnitureName(kind) {

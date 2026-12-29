@@ -85,6 +85,35 @@ def _keep_door(door: Any, now: Any) -> Any:
     return result
 
 
+def renamed(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether a command named a room, which alone does not count as a change."""
+    return any(
+        key in before["spaces"] and before["spaces"][key].name != space.name
+        for key, space in after["spaces"].items()
+    )
+
+
+def put_back_kind_edit(
+    values: dict[str, Any],
+    current: dict[str, Any],
+    expected: dict[str, Any],
+    target: dict[str, Any],
+) -> None:
+    """Names and areas are kept, unless changing the kind is what set them.
+
+    Changing a room's kind may name it or link it to an area (set_space_kind);
+    those go back with the kind unless somebody has changed them since.
+    """
+    for key, space in values.items():
+        was, now = expected.get(key), current.get(key)
+        to = target["spaces"].get(key)
+        if not (was and now and to) or (was.kind, was.name) == (to.kind, to.name):
+            continue
+        for field in ("name", "area_id"):
+            if getattr(now, field) == getattr(was, field):
+                setattr(space, field, getattr(to, field))
+
+
 def restored(current: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
     """The values to put back: the target's, keeping what is kept from the current."""
     result = {}

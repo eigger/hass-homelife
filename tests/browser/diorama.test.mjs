@@ -10287,6 +10287,68 @@ test("a wall between two rooms is taken away and stood up again from the room ta
   }
 });
 
+test("a room's kind is changed from the room tab", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/?plan&ko`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer?.interactiveFloors.length === 9);
+      await page.evaluate(() => {
+        document.querySelector("homelife-card").remove();
+        // A room nobody named is called by its kind, in the label and in the name field.
+        window.fixture.state.apartment.spaces.find(({ id }) => id === "utility").name = "";
+        window.fixture.publish();
+        const d = document.querySelector("homelife-panel").diorama;
+        d.setEditing(true);
+        d.editTab = "rooms";
+        d.roomId = "utility";
+        d.refresh();
+      });
+      const panel = page.locator("homelife-panel");
+      if (viewport.width < 500) await panel.locator(".mobile-editor-toggle").click();
+      await panel.locator(".room-details > summary").click();
+      const kind = panel.locator(".plan-room-kind [name=spaceKind]");
+      const name = panel.locator("[name=roomName]");
+      assert.equal(await kind.inputValue(), "hallway");
+      assert.equal(await name.inputValue(), "복도 3");
+      for (const box of await panel.locator(".plan-room-kind :is(select, button)").evaluateAll((list) => list.map((el) => el.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.height >= 40, JSON.stringify(box));
+      }
+      await kind.selectOption("utility");
+      await panel.locator(".plan-room-kind [type=submit]").click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.find("[name=roomName]").value === "다용도실");
+      const sent = await page.evaluate(() => window.fixture.calls.filter((call) => call.type === "homelife/set_space_kind"));
+      assert.deepEqual(sent.map(({ room_id, kind, name }) => [room_id, kind, name]), [["utility", "utility", undefined]]);
+      // The first room says which word to take when it is made a bedroom.
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.roomId = "home";
+        d.refresh();
+      });
+      await kind.selectOption("bedroom");
+      await panel.locator(".plan-room-kind [type=submit]").click();
+      await page.waitForFunction(() => window.fixture.calls.filter((call) => call.type === "homelife/set_space_kind").length === 2);
+      assert.equal(await page.evaluate(() => window.fixture.calls.at(-1).name), "침실");
+      // The yard stays what it is.
+      await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        d.roomId = "yard";
+        d.refresh();
+      });
+      assert.equal(await panel.locator(".plan-room-kind").isHidden(), true);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("a room is split in two from the room tab", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -10338,6 +10400,15 @@ test("a room is split in two from the room tab", async () => {
       assert.deepEqual(sent.map(({ room_id, axis, at, new_side, kind, open }) => [room_id, axis, at, new_side, kind, open]),
         [["home", "horizontal", 4, "south", "kitchen", true]]);
       assert.equal(await panel.locator(".split-details").evaluate((node) => node.open), false);
+      // Split without a wall: every shared cell is open, and no door stands in for it.
+      const joined = await page.evaluate(() => {
+        const world = document.querySelector("homelife-panel").diorama.world;
+        return {
+          open: world.openings.filter((op) => op.kind === "open").map(({ room_id, side, offset }) => [room_id, side, offset]),
+          doors: world.doors.filter((door) => door.rooms.includes("split")).length,
+        };
+      });
+      assert.deepEqual(joined, { open: [0, 1, 2, 3, 4].map((offset) => ["home", "south", offset]), doors: 0 });
       await shoot("after");
       assert.deepEqual(errors, []);
       await page.close();

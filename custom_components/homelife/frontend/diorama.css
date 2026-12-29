@@ -771,6 +771,7 @@
 }
 .plan-add-room,
 .plan-rename-room,
+.plan-room-kind,
 .plan-resize-room,
 .plan-binding {
   display: grid;

@@ -984,6 +984,30 @@ def websocket_rename_space(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/set_space_kind",
+        vol.Required("room_id"): str,
+        vol.Required("kind"): vol.In(ROOM_SIZES),
+        # What to call the first room of a home when it is made a bedroom.
+        vol.Optional("name"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_space_kind(hass, connection, msg) -> None:
+    """Change what kind of room a room is."""
+    _edit_layout(
+        hass,
+        connection,
+        msg,
+        "async_set_space_kind",
+        msg["room_id"],
+        msg["kind"],
+        msg.get("name"),
+    )
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/set_room_finishes",
         vol.Required("room_id"): str,
         vol.Required("wallpaper"): vol.In(WALL_FINISHES),
@@ -1487,6 +1511,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_resize_space,
         websocket_set_wall_open,
         websocket_split_space,
+        websocket_set_space_kind,
         websocket_rename_space,
         websocket_move_space,
         websocket_add_fixture,

@@ -4,6 +4,7 @@ from math import dist
 
 from .const import PET_KINDS
 from .event_sites import clear_sites, door_points, occupied_site
+from .room_kinds import ROOM_KINDS
 
 
 def _edges(home, space):
@@ -13,7 +14,8 @@ def _edges(home, space):
         for op in home.openings.values()
     )
     w, h = space.width, space.height
-    if not entrance and space.kind != "living":
+    row = ROOM_KINDS.get(space.kind)
+    if not entrance and not (row and row.parcel):
         return
     # Leave a full half-cell passage beyond the box and its approach.
     if min(w, h) < 2:
