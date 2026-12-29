@@ -61,6 +61,9 @@ class EditingMixin:
             "lamp_hidden": self.lamp_hidden,
             "lamp_light_id": self.onboarding.light_id,
             "onboarding_state": self.onboarding.state,
+            "resident_rooms": {
+                who: member.room_id for who, member in self.apartment.residents.items()
+            },
         }
 
     def _capture_layout(self) -> dict[str, Any]:
@@ -115,6 +118,11 @@ class EditingMixin:
             if name not in self._lamp_values():
                 setattr(self.apartment, name, values[name])
         self._sync_snowman()
+        # Whoever an edit moved goes back, unless they were moved again since.
+        for who, room_id in expected["resident_rooms"].items():
+            member = self.apartment.residents.get(who)
+            if member and member.room_id == room_id:
+                member.room_id = record[target]["resident_rooms"].get(who, room_id)
         for room_id in removed:
             self.apartment.leave_room(room_id)
         self.lamp_room_id = values["lamp_room_id"]
@@ -193,6 +201,13 @@ class EditingMixin:
         for who, held in list(self._choices.items()):
             if room := self._room_of(f"furniture:{held.furniture_id}"):
                 self._choices[who] = replace(held, room_id=room)
+        # Where somebody is using a thing, they are where the thing is.
+        for who, turn in list(self._activity_turns.items()):
+            activity, _, item_id, *rest = turn.key
+            if room := self._room_of(f"furniture:{item_id}"):
+                self._activity_turns[who] = replace(
+                    turn, key=(activity, room, item_id, *rest)
+                )
         for member in home.residents.values():
             reaction = member.reaction
             if reaction and (
@@ -221,8 +236,44 @@ class EditingMixin:
         # What was planned before the edit names rooms as they were.
         self._plan = None
         self._starts = {}
-        self._activity_before = {}
         self._activity_input = (None, {}, None)
+
+    def _move_users(self, room_id: str) -> None:
+        """Residents of a split room go with the piece they are using."""
+        for who, turn in self._activity_turns.items():
+            member = self.apartment.residents.get(who)
+            item = self.apartment.furniture.get(turn.key[2])
+            if item and member and member.room_id == room_id == turn.key[1]:
+                member.room_id = item.room_id
+
+    def _split_lamp(self, room_id: str) -> Furniture | None:
+        """The lamp as a split has to treat it: placed, or drawn on a bare floor.
+
+        A lamp nobody has placed stands by a desk of its room and needs no spot of
+        its own (see _lamp_room_after_split); without one it is drawn near a corner.
+        """
+        if lamp := self._placed_lamp():
+            return lamp
+        if (
+            self.lamp_hidden
+            or (self.lamp_room_id or ROOM_ID) != room_id
+            or self._lamp_desk(room_id)
+            or not (
+                self.onboarding.light_id or self.onboarding.state != OnboardingStep.DONE
+            )
+        ):
+            return None
+        return Furniture("lamp", room_id, "lamp", 24, 20)
+
+    def _lamp_desk(self, room_id: str) -> Furniture | None:
+        return next(
+            (
+                item
+                for item in self.apartment.furniture.values()
+                if item.room_id == room_id and item.kind == "desk"
+            ),
+            None,
+        )
 
     @callback
     def async_split_space(
@@ -235,13 +286,19 @@ class EditingMixin:
         opened: bool,
     ) -> str:
         """Cut a room in two; no device is ever moved by this."""
-        lamp = self._placed_lamp()
+        lamp = self._split_lamp(room_id)
+        desk = None
+        if self.lamp_position is None and (self.lamp_room_id or ROOM_ID) == room_id:
+            desk = self._lamp_desk(room_id)
         new_id = self.apartment.split_space(
             room_id, axis, at, new_side, kind, opened, placed_lamp=lamp
         )
         if lamp:
             self.lamp_room_id = lamp.room_id
             self.lamp_position = (lamp.x, lamp.y)
+        elif desk and not self.lamp_hidden and desk.room_id != room_id:
+            self.lamp_room_id = desk.room_id
+        self._move_users(room_id)
         self._sync_snowman()
         self._follow_rooms()
         self._match_unlinked_room_areas()
@@ -269,7 +326,7 @@ class EditingMixin:
                 new_side,
                 kind,
                 opened,
-                placed_lamp=self._placed_lamp(),
+                placed_lamp=self._split_lamp(room_id),
             )
         except HomeAssistantError as err:
             return {

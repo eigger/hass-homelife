@@ -10,7 +10,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import choice, creativity, meals, snowman
+from custom_components.homelife import activity, choice, creativity, meals, snowman
 from custom_components.homelife.apartment import (
     ROOM_SIZES,
     Apartment,
@@ -541,3 +541,60 @@ async def test_splitting_amid_use_talk_and_creation_runs_a_day(
     assert runtime.apartment._doors_connected(runtime.apartment.doors)
     assert new in runtime.apartment.spaces
     runtime._storage_data()
+
+
+async def test_residents_go_with_the_piece_they_are_using(hass, entry, hass_ws_client):
+    client = await hass_ws_client(hass)
+    runtime = await _running(hass, entry, client)
+    runtime._changed = lambda now: None
+    now = dt_util.utcnow().timestamp()
+    user, other = runtime.apartment.residents.values()
+    runtime._activity_turns = {
+        user.id: activity.Turn(("rest", "home", "dining", None, 0), now),
+        other.id: activity.Turn(("rest", "home", "sofa", None, 0), now),
+    }
+    result = await _ok(client, "split_space", **SPLIT)
+    new = result["room_id"]
+    assert (user.room_id, other.room_id) == (new, "home")
+    assert runtime._activity_turns[user.id].key[1] == new
+    assert runtime._activity_turns[other.id].key[1] == "home"
+    for direction, room in (("undo", "home"), ("redo", new)):
+        await _ok(
+            client,
+            "apply_layout_history",
+            history_id=result["history_id"],
+            direction=direction,
+        )
+        assert runtime.apartment.residents[user.id].room_id == room
+        assert runtime.apartment.residents[other.id].room_id == "home"
+
+
+@pytest.mark.parametrize("desk", [True, False])
+async def test_a_lamp_nobody_placed_stays_where_it_is_drawn(
+    hass, entry, hass_ws_client, desk
+):
+    client = await hass_ws_client(hass)
+    runtime = await _running(hass, entry, client)
+    runtime.lamp_room_id = runtime.lamp_position = None
+    runtime.onboarding.light_id = "light.lamp"
+    if desk:
+        runtime.apartment.furniture["desk"] = Furniture("desk", "home", "desk", 75, 16)
+    before = _saved(runtime)
+
+    # The north half, where the lamp is drawn, becomes the new room.
+    result = await _ok(client, "split_space", **{**SPLIT, "new_side": "north"})
+
+    assert runtime.lamp_room_id == result["room_id"]
+    if desk:
+        assert runtime.lamp_position is None
+    else:
+        space = runtime.apartment.spaces[runtime.lamp_room_id]
+        x, y = runtime.lamp_position
+        assert hypot(x * space.width / 100 - 1.2, y * space.height / 100 - 1.6) < 0.1
+    await _ok(
+        client,
+        "apply_layout_history",
+        history_id=result["history_id"],
+        direction="undo",
+    )
+    assert _saved(runtime) == before

@@ -44,6 +44,9 @@
     "furniture_blocks_resize": {
       "message": "Move the furniture in the way first: {items}"
     },
+    "furniture_blocks_split": {
+      "message": "Move the furniture in the way first: {items}"
+    },
     "fixtures_block_wall": {
       "message": "No wall left for: {items}"
     }

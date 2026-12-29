@@ -183,10 +183,12 @@
 | `bindings`, `labels`, `shades`, `requestable`, `rotations`, `soil_thresholds`, `bowls`, `works`, 집안일 기록, 흔적(`traces`) | 물건·창문 ID | 방 ID를 저장하지 않음 | `test_a_split_keeps_everything_in_its_place` |
 | 행사 소품(`event_props`)과 눈사람(`snowman`)의 백분율 | 방 안의 자리 | 그 자리가 있는 쪽. 크기 변경에서도 같은 계산. 편집을 거부하지 않음 | `test_props_and_the_snowman_keep_their_spot`, `test_a_resize_keeps_props_on_their_spot_and_is_not_stopped_by_them` |
 | 주민의 고른 일(`choices`), 반응(`reaction`), 식사(`_cooking`), 부탁(`requests`), 위험 알림(`notice_state.hazards`), 세계 이벤트 장면과 깃털 | 방 안의 물건 | 그 물건이 있는 방 | `test_records_about_a_thing_follow_it` |
-| 주민의 방(`residents.room_id`), 피신(`refuge`·`discomfort`) | 방 | 원래 방 | `test_records_about_a_thing_follow_it` |
+| 쓰던 가구를 따라가는 주민의 방(`residents.room_id`)과 지금 하던 일의 방(`_activity_turns`) | 방 안의 물건 | 그 가구가 있는 방. 되돌리면 원래 방 | `test_residents_go_with_the_piece_they_are_using` |
+| 그 밖의 주민의 방, 피신(`refuge`·`discomfort`) | 방 | 원래 방 | `test_records_about_a_thing_follow_it` |
 | 일지, 추억, 추억장, 소식지, 사진, 대화 전달 기록, 마당 이력, 지난 알림 | 지난 일 | 원래 방. 고치지 않음 | `test_records_about_a_thing_follow_it` |
 | 마지막 계획과 틱 시작 상태 | 방 | 버리고 다음 틱에 다시 정함 | `test_records_about_a_thing_follow_it`, `test_splitting_amid_use_talk_and_creation_runs_a_day` |
 
+- **옮기지 않은 스탠드** — 책상 옆에 그려지는 스탠드는 책상을 따라 방을 옮기고, 책상이 없으면 그려지던 바닥 자리를 저장한다.
 - **새 방의 마감** — 벽지와 바닥은 원래 방의 것을 이어받는다. 이름은 비우고 구역은 위 규칙을 따른다.
 - **완료 기준** — 5×8칸 방에 가구 25개가 있는 집을 거실과 주방으로 나눠도 가구 수, 연결, 이름이 같다. 되돌리면 저장 데이터가 원래와 같다. 가구를 쓰는 도중, 대화 도중, 창작 도중에 나눠도 오류가 없다.
 - **하지 않는 것** — 두 방 합치기, 비스듬하게 나누기.
